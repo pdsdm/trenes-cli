@@ -1,9 +1,13 @@
+import copy
 import json
 import os
 import select
+import shutil
 import sys
+import time
 import webbrowser
-from datetime import date
+from datetime import date, datetime
+from pathlib import Path
 from typing import Annotated, Optional
 
 import typer
@@ -12,13 +16,13 @@ from rich.console import Console
 from rich.markup import escape
 from rich.table import Table
 
-from . import __version__, discounts, planner, purchase, store
+from . import __version__, discounts, history, ics, optimizer, planner, purchase, store, watch
 from .errors import TrenesError, UsageError
 from .models import OPERATORS, Train, adults_text, euros, useful
 from .operators import iryo as iryo_shop
 from .operators import ouigo as ouigo_shop
 from .operators import renfe as renfe_shop
-from .schedule import Rule, Window, day_text, expand, month_range, parse_day, parse_time
+from .schedule import MADRID, Rule, Window, day_text, expand, month_range, parse_day, parse_time
 from .stations import find, normalise, resolve, short_name, title_name
 
 app = typer.Typer(no_args_is_help=True, add_completion=False, rich_markup_mode=None, pretty_exceptions_enable=False,
@@ -245,7 +249,7 @@ def search(origin: Origin, destination: Destination,
         if len(shown) < len(trains):
             out.print(f"[dim]Con --todo se ven {len(trains) - len(shown)} más: conexiones peores.[/dim]")
         if any(t.estimated for t in shown):
-            out.print("[dim]≈ Precio con descuento calculado. El precio final está en la web.[/dim]")
+            out.print("[dim]≈ Precio calculado. El precio final está en la web.[/dim]")
         if discounts.is_abroad(a, b) and any(c in discounts.FAMILY for c in travellers):
             out.print("[dim]Renfe no da el descuento de familia numerosa entre España y Francia.[/dim]")
         for r in found[direction]:
@@ -277,11 +281,19 @@ def open_search(operator: str, a, b, day: date, back: date | None, cards: list[s
         webbrowser.open(url)
 
 
+def remember(plan: dict) -> None:
+    try:
+        history.record_plan(plan)
+    except TrenesError as error:
+        err.print(f"[yellow]No he guardado el historial: {escape(error.message)}[/yellow]")
+
+
 def show_plan(plan: dict) -> None:
     a, b = planner.stations(plan)
     cards = planner.cards_of(plan)
     who = ", ".join([*plan["people"], *filter(None, [discounts.summary(cards)])]) if plan["people"] else who_text(cards)
     limit = f", máximo {euros(plan['max_price_cents'])} por persona y trayecto" if plan["max_price_cents"] else ""
+    limit += f", llegada hasta las {plan['arrive_by']}" if plan.get("arrive_by") else ""
     active = [t for t in plan["trips"] if not t["skip"]]
     with_state = any(bk["state"] != "planned" for t in active for bk in t["bookings"]) or len(active) < len(plan["trips"])
     round_trip = any(t["back"] for t in plan["trips"])
@@ -304,7 +316,7 @@ def show_plan(plan: dict) -> None:
             row += [day_text(day), f"[red]{why}[/red]" if why else train_text(train),
                     price_text(train) if train and train.cheapest else ""]
         guess = any(planner.is_estimated(trip, bk) for bk in trip["bookings"])
-        row.append(euros(planner.total(trip), guess) if trip["bookings"] else "[red]sin tren[/red]")
+        row.append(euros(planner.total(trip), guess) if planner.is_complete(trip) else "[red]sin tren[/red]")
         if with_state:
             parts = [f"[{STATE_COLOURS.get(bk['state'], 'white')}]{STATE_WORDS[bk['state']]}[/]"
                      + (f" {escape(bk['locator'])}" if bk["locator"] else "") for bk in trip["bookings"]]
@@ -313,14 +325,18 @@ def show_plan(plan: dict) -> None:
     out.print(table)
     amount = sum(planner.total(t) or 0 for t in active)
     payments = sum(len(t["bookings"]) for t in active)
-    missing = sum(not t["bookings"] for t in active)
+    missing = sum(not planner.is_complete(t) for t in active)
     guess = any(planner.is_estimated(t, bk) for t in active for bk in t["bookings"])
     out.print(f"Total {euros(amount, guess)} para {adults_text(plan['adults'])}, en {payments} pago{'s' * (payments != 1)}."
               + (f" {missing} viaje{'s' * (missing != 1)} sin tren." if missing else ""))
     if guess:
-        out.print("≈ Precio con descuento calculado. El precio final está en la web.")
-    unchecked = [t for t in active if not planner.is_locked(t)
-                 and any("iryo" in g and "sin consultar" in g for g in planner.gaps(t))]
+        out.print("≈ Precio calculado. El precio final está en la web.")
+    old = [str(t["n"]) for t in active for bk in t["bookings"] if bk["state"] == "planned" and purchase.age(t, bk)]
+    if old:
+        out.print(f"[yellow]Precio de Iryo antiguo en: {', '.join(dict.fromkeys(old))}. "
+                  f"Cópialo otra vez con `trenes iryo {plan['name']} --otra-vez`.[/yellow]")
+    unchecked = [t for t in active if any(t["checks"][d].get("iryo", {}).get("status") == "not_checked"
+                                          for d in planner.free_directions(t))]
     if unchecked:
         out.print(f"Faltan los precios de Iryo. Añádelos con `trenes iryo {plan['name']}`.")
     for trip in active:
@@ -342,6 +358,8 @@ def plan(origin: Origin, destination: Destination,
                                                             help="Euros por persona y trayecto, con descuento.")] = None,
          prefer: Annotated[str, typer.Option("--prefiere", "--prefer",
                                              help="mejor, precio, rapido, primero o ultimo")] = "mejor",
+         arrive: Annotated[Optional[str], typer.Option("--llega-antes", "--arrive-by",
+                                                       help="Última llegada, HH:MM, en cada trayecto.")] = None,
          direct: Direct = False, operators: Operators = None,
          name: Annotated[Optional[str], typer.Option("--nombre", "--name", help="Nombre del plan.")] = None,
          replace: Annotated[bool, typer.Option("--reemplazar", "--replace", help="Cambia un plan que ya existe.")] = False,
@@ -362,15 +380,18 @@ def plan(origin: Origin, destination: Destination,
     ids, travellers = party(people, adults, cards)
     title = store.check_name(name or f"{a.code}-{b.code}-{first:%Y-%m}".replace(" ", ""))
     with store.lock():
-        if title in store.plan_names():
+        if saved := store.existing_plan(title):
             if not replace:
-                raise UsageError(f"El plan {title!r} ya existe. Usa --reemplazar u otro --nombre.")
-            if any(planner.is_locked(t) for t in store.load_plan(title)["trips"]):
-                raise UsageError(f"El plan {title!r} tiene compras abiertas o pagadas. Usa otro --nombre.")
+                raise UsageError(f"El plan {saved!r} ya existe. Usa --reemplazar u otro --nombre.")
+            if any(planner.is_locked(t) for t in store.load_plan(saved)["trips"]):
+                raise UsageError(f"El plan {saved!r} tiene compras abiertas o pagadas. Usa otro --nombre.")
+            title = saved
         doc = planner.new_plan(title, a, b, go, ret, days, ids, travellers, max_price, prefer, operator_list(operators),
                                direct)
+        doc["arrive_by"] = f"{parse_time(arrive):%H:%M}" if arrive else None
         planner.refresh(doc, doc["trips"], progress)
         planner.save(doc)
+        remember(doc)
     emit(doc) if as_json else show_plan(doc)
 
 
@@ -414,6 +435,8 @@ def edit(name: PlanName, trip: TripNumber,
     with store.lock():
         doc = store.load_plan(name)
         item = planner.trip_number(doc, trip)
+        if skip and planner.is_locked(item):
+            raise UsageError(f"El viaje {trip} tiene una compra abierta o pagada. No se puede saltar.")
         if skip is not None:
             item["skip"] = skip
         for direction, service in (("out", outbound), ("back", inbound)):
@@ -431,10 +454,9 @@ def refresh(name: PlanName, as_json: Json = False) -> None:
     """Busca otra vez los viajes sin comprar."""
     with store.lock():
         doc = store.load_plan(name)
-        today = parse_day("today")
-        trips = [t for t in doc["trips"] if not t["skip"] and not planner.is_locked(t) and parse_day(t["out"]) >= today]
-        planner.refresh(doc, trips, progress)
+        planner.refresh(doc, [t for t in doc["trips"] if not t["skip"]], progress)
         planner.save(doc)
+        remember(doc)
     emit(doc) if as_json else show_plan(doc)
 
 
@@ -529,10 +551,10 @@ def iryo(name: PlanName, trip: OneTrip = None,
         items = [planner.trip_number(doc, trip)] if trip else doc["trips"]
         for item in items:
             amount = planner.total(item)
-            if item["skip"] or planner.is_locked(item) or (
+            if item["skip"] or not planner.free_directions(item) or (
                     only_above is not None and amount is not None and amount <= only_above * 100):
                 continue
-            for direction in planner.directions(item):
+            for direction in planner.free_directions(item):
                 status = item["checks"][direction].get("iryo", {}).get("status")
                 if status == "not_served" or (status != "not_checked" and not again):
                     continue
@@ -552,6 +574,7 @@ def iryo(name: PlanName, trip: OneTrip = None,
                     continue
                 planner.set_iryo(doc, item, direction, trains)
                 planner.save(doc)
+                remember(doc)
         show_plan(doc)
 
 
@@ -570,7 +593,8 @@ def buy(name: PlanName, trip: OneTrip = None,
         stuck = [t["n"] for t in items for bk in t["bookings"] if bk["state"] in ("opened", "unknown")]
         today = parse_day("today")
         work = [(t, bk) for t in items for bk in t["bookings"]
-                if bk["state"] in ("planned", "failed") and t["n"] not in stuck and parse_day(t["out"]) >= today]
+                if bk["state"] in ("planned", "failed") and t["n"] not in stuck
+                and parse_day(t[next(iter(bk["trains"]))]) >= today]
         if dry_run:
             for item, booking in work:
                 url, steps = purchase.link(doc, item, booking, with_names=False)
@@ -582,6 +606,8 @@ def buy(name: PlanName, trip: OneTrip = None,
                       f"Usa `trenes marcar {name} --viaje N --estado pagado|fallido`.")
         if not work:
             raise UsageError("No hay compras para abrir.")
+        if planner.saved_cards(doc) != planner.cards_of(doc):
+            raise UsageError(f"Ha cambiado el descuento de una persona. Ejecuta `trenes actualizar {name}`.")
         show_plan(doc)
         amount = sum(bk["total_cents"] for _, bk in work)
         if not yes and not confirm(
@@ -620,6 +646,8 @@ def run_booking(doc: dict, item: dict, booking: dict, no_wait: bool, advice: str
     if not problem and now > approved and (no_wait or not confirm(
             f"{title}: el precio ha pasado de {euros(approved)} a {euros(now)}. ¿Continuar?")):
         problem = f"el precio ha pasado de {euros(approved)} a {euros(now)}"
+    if not problem and checked.warning and (no_wait or not confirm(f"{title}: {checked.warning}. ¿Continuar?")):
+        problem = f"{checked.warning}. Cópialo otra vez con `trenes iryo {doc['name']} --otra-vez`"
     if problem:
         if no_wait:
             raise UsageError(f"{title}: {problem}. {advice}")
@@ -656,6 +684,7 @@ def mark(name: PlanName, trip: TripNumber,
          state: Annotated[str, typer.Option("--estado", "--state", help="pagado, fallido o dudoso")],
          operator: Annotated[Optional[str], typer.Option("--operador", "--operator",
                                                          help="Necesario si el viaje tiene varias compras.")] = None,
+         part: Annotated[Optional[str], typer.Option("--tramo", "--leg", help="ida o vuelta, si son dos compras.")] = None,
          locator: Annotated[Optional[str], typer.Option("--localizador", "--locator", help="Código de la compra.")] = None,
          ) -> None:
     """Apunta a mano el resultado de una compra."""
@@ -664,11 +693,15 @@ def mark(name: PlanName, trip: TripNumber,
     with store.lock():
         doc = store.load_plan(name)
         item = planner.trip_number(doc, trip)
-        hits = [bk for bk in item["bookings"] if operator in (None, bk["operator"])]
+        direction = {"ida": "out", "vuelta": "back", "out": "out", "back": "back", None: None}.get(part, "")
+        if direction == "":
+            raise UsageError("El tramo es ida o vuelta.")
+        hits = [bk for bk in item["bookings"] if operator in (None, bk["operator"])
+                and (direction is None or direction in bk["trains"])]
         opened = [bk for bk in hits if bk["state"] in ("opened", "unknown")]
         hits = opened[:1] if len(opened) == 1 else hits
         if len(hits) != 1:
-            raise UsageError("Elige una compra con --operador." if hits else "Ninguna compra coincide.")
+            raise UsageError("Elige una compra con --tramo ida o --tramo vuelta." if hits else "Ninguna compra coincide.")
         purchase.set_state(doc, hits[0], STATE_INPUT[state], locator)
         show_plan(doc)
 
@@ -708,6 +741,177 @@ def people_remove(person: Annotated[str, typer.Argument(metavar="ALIAS")]) -> No
         raise UsageError(f"No hay nadie con el alias {person!r}.")
     store.save_people(data)
     print(f"{person} quitado.")
+
+
+def saved_option(plan: dict, outcome: optimizer.Outcome) -> None:
+    for choice in outcome.choices:
+        trip = planner.trip_number(plan, choice.n)
+        for direction, key in choice.trains.items():
+            if trip["pins"].get(direction) != key:
+                trip["pins"][direction] = key
+                trip["auto_pins"] = [*trip.get("auto_pins", []), direction]
+        planner.choose(plan, trip)
+
+
+def without_auto_pins(plan: dict) -> dict:
+    clean = copy.deepcopy(plan)
+    today = parse_day("hoy").isoformat()
+    clean["trips"] = [t for t in clean["trips"] if t["out"] >= today or planner.is_locked(t)]
+    for trip in clean["trips"]:
+        for direction in trip.pop("auto_pins", []):
+            trip["pins"].pop(direction, None)
+    return clean
+
+
+def hours(minutes: int) -> str:
+    return f"{minutes // 60}h{minutes % 60:02d}"
+
+
+def print_missing(outcome: optimizer.Outcome) -> None:
+    for item in outcome.missing:
+        out.print(f"[yellow]Viaje {item.n} sin tren: {escape(item.reason)}. No está en el total.[/yellow]")
+
+
+@app.command("optimizar")
+def optimise(name: PlanName,
+             budget: Annotated[float, typer.Option("--presupuesto", min=0, help="Euros para todo el plan y todos los viajeros.")],
+             apply: Annotated[bool, typer.Option("--aplicar", help="Guarda esta combinación en el plan.")] = False,
+             as_json: Json = False) -> None:
+    """Busca los viajes más cómodos dentro de un presupuesto."""
+    with store.lock():
+        doc = store.load_plan(name)
+        outcome = optimizer.optimise(without_auto_pins(doc), round(budget * 100))
+        if apply and outcome.fits:
+            for trip in doc["trips"]:
+                for direction in trip.pop("auto_pins", []):
+                    trip["pins"].pop(direction, None)
+            saved_option(doc, outcome)
+            planner.save(doc)
+    if as_json:
+        return emit(outcome.to_dict())
+    if not outcome.fits:
+        out.print(f"[red]No cabe en {euros(outcome.budget_cents)}.[/red] Lo más barato es "
+                  f"{euros(outcome.total_cents, outcome.estimated)}. Faltan {euros(outcome.short_cents)}.")
+        print_missing(outcome)
+        raise typer.Exit(1)
+    preview = copy.deepcopy(doc)
+    if not apply:
+        saved_option(preview, outcome)
+    show_plan(preview)
+    print_missing(outcome)
+    out.print(f"Cabe en {euros(outcome.budget_cents)}. Sobran {euros(outcome.budget_cents - outcome.total_cents)}."
+              + ("" if apply else " Para guardarlo, añade --aplicar."))
+
+
+@app.command("comparar")
+def compare(name: PlanName, as_json: Json = False) -> None:
+    """Compara combinaciones, de la más barata a la más cómoda."""
+    options = optimizer.frontier(without_auto_pins(store.load_plan(name)))
+    if as_json:
+        return emit([o.to_dict() for o in options])
+    table = Table("Total", "Horas de tren", "Transbordos", "Pagos", box=box.SIMPLE_HEAD, pad_edge=False)
+    for option in options:
+        table.add_row(euros(option.total_cents, option.estimated), hours(option.minutes), str(option.changes),
+                      str(option.payments))
+    out.print(table)
+    print_missing(options[0])
+    out.print(f"Elige una con `trenes optimizar {name} --presupuesto TOTAL --aplicar`.")
+
+
+@app.command("historial")
+def price_history(name: PlanName) -> None:
+    """Muestra cómo han cambiado los precios del plan."""
+    doc = store.load_plan(name)
+    items = history.changes(doc)
+    if not items:
+        raise UsageError(f"Todavía no hay precios guardados. Ejecuta `trenes actualizar {name}`.")
+    table = Table("#", "Tren", "Primero", "Ahora", "Mínimo", "Consultas", "Desde", box=box.SIMPLE_HEAD, pad_edge=False)
+    for item in items:
+        colour = "green" if item.current_cents < item.first_cents else "red" if item.current_cents > item.first_cents else "white"
+        train = planner.train_of(planner.trip_number(doc, item.trip), item.direction, item.key)
+        table.add_row(str(item.trip), f"{planner.DIRECTION_WORDS[item.direction]} {day_text(train.leaves.date())} {train_text(train)}",
+                      euros(item.first_cents, item.estimated), f"[{colour}]{euros(item.current_cents, item.estimated)}[/]",
+                      euros(item.lowest_cents, item.estimated), str(item.observations), day_text(item.first_seen.date()))
+    out.print(table)
+
+
+@app.command("vigilar")
+def watch_prices(name: Annotated[Optional[str], typer.Argument(metavar="[PLAN]")] = None,
+                 every: Annotated[int, typer.Option("--cada", min=3, max=24, help="Horas entre consultas.")] = 6,
+                 stop: Annotated[bool, typer.Option("--parar", help="Deja de vigilar el plan.")] = False,
+                 once: Annotated[bool, typer.Option("--una-vez", help="Consulta ahora y avisa si hay cambios.")] = False,
+                 ) -> None:
+    """Consulta los precios cada pocas horas y avisa en este ordenador."""
+    if not name:
+        items = watch.scheduled()
+        for item in items:
+            print(f"{item.plan}: cada {item.every_hours} horas")
+        if not items:
+            print("No vigilas ningún plan. Empieza con `trenes vigilar PLAN`.")
+        return
+    if stop:
+        print(f"Ya no vigilo {name}." if watch.unschedule(name) else f"No vigilaba {name}.")
+        return
+    doc = store.load_plan(name)
+    if not once:
+        executable = shutil.which("trenes")
+        if not executable:
+            raise UsageError("No encuentro el comando trenes. Instálalo con `uv tool install .`.")
+        out.print(watch.schedule(doc["name"], every, executable))
+        out.print(f"El ordenador tiene que estar encendido. Para terminar: `trenes vigilar {doc['name']} --parar`.")
+        return
+    finished = check_once(doc["name"])
+    if finished:
+        watch.unschedule(doc["name"])
+
+
+def check_once(name: str) -> bool:
+    deadline = time.monotonic() + 120
+    while True:
+        try:
+            with store.lock():
+                doc = store.load_plan(name)
+                before = copy.deepcopy(doc)
+                planner.refresh(doc, [t for t in doc["trips"] if not t["skip"]], progress)
+                planner.save(doc)
+                remember(doc)
+            break
+        except store.BusyError:
+            if time.monotonic() > deadline:
+                raise
+            time.sleep(5)
+    events = watch.compare(before, doc, now=datetime.now(MADRID))
+    for event in events:
+        print(event.text)
+    if events:
+        more = f" Y {len(events) - 3} más." if len(events) > 3 else ""
+        watch.notify(f"trenes: {name}", " ".join(e.text for e in events[:3]) + more)
+    else:
+        print("Sin cambios.")
+    today = parse_day("hoy").isoformat()
+    return not any(t[d] >= today for t in doc["trips"] if not t["skip"] for d in planner.free_directions(t))
+
+
+@app.command("calendario")
+def calendar_file(name: PlanName,
+                  everything: Annotated[bool, typer.Option("--todo", help="También los viajes sin pagar.")] = False,
+                  target: Annotated[Optional[Path], typer.Option("--archivo", help="Archivo de salida.")] = None) -> None:
+    """Crea un archivo .ics con los trenes pagados."""
+    doc = store.load_plan(name)
+    if not everything and not any(bk["state"] == "paid" for t in doc["trips"] for bk in t["bookings"]):
+        raise UsageError("No hay viajes pagados. Añade --todo para incluir los demás.")
+    target = target or Path(f"{doc['name']}.ics")
+    target.write_bytes(ics.calendar(doc, only_paid=not everything).encode("utf-8"))
+    print(f"Calendario guardado en {target}.")
+
+
+@app.command("interfaz")
+def interface(name: Annotated[Optional[str], typer.Argument(metavar="[PLAN]")] = None) -> None:
+    """Abre los planes en una pantalla interactiva."""
+    from . import tui
+
+    need_terminal("interfaz")
+    tui.run(store.load_plan(name)["name"] if name else None)
 
 
 @app.command()

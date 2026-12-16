@@ -1,0 +1,208 @@
+import copy
+import json
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner
+
+from trenes import cli, planner, purchase, store
+from trenes.errors import UpstreamError, UsageError
+from trenes.operators import iryo, ouigo
+from trenes.stations import resolve
+
+MADRID, BARCELONA = resolve("Madrid"), resolve("Barcelona")
+DAY = date(2027, 2, 5)
+
+
+def call(*args, **kw):
+    return CliRunner().invoke(cli.app, list(args), catch_exceptions=False, **kw)
+
+
+@pytest.fixture
+def opened(market, monkeypatch):
+    urls = []
+    monkeypatch.setattr(cli.webbrowser, "open", lambda url: urls.append(url) or True)
+    monkeypatch.setattr(cli, "need_terminal", lambda command: None)
+    return urls
+
+
+def make(*args, name="feb", month="febrero", back="dom"):
+    call("plan", "Madrid", "Barcelona", "--ida", "vie", "--vuelta", back, "--mes", month, "--nombre", name, *args)
+
+
+def trip(name="feb", n=1):
+    return store.load_plan(name)["trips"][n - 1]
+
+
+def test_plan_name_ignores_case(opened):
+    make()
+    call("marcar", "feb", "--viaje", "1", "--estado", "pagado")
+    with pytest.raises(UsageError, match="ya existe"):
+        make(name="Feb")
+    with pytest.raises(UsageError, match="pagadas"):
+        make("--reemplazar", name="FEB")
+    assert trip()["bookings"][0]["state"] == "paid"
+
+
+def test_changed_card_needs_a_refresh(opened):
+    call("personas", "añadir", "ana", "--nombre", "A", "--apellidos", "B", "--descuento", "especial")
+    make("--para", "ana")
+    call("personas", "añadir", "ana", "--nombre", "A", "--apellidos", "B", "--descuento", "ninguno")
+    with pytest.raises(UsageError, match="Ha cambiado el descuento"):
+        call("comprar", "feb", "--viaje", "1", "--si", "--sin-esperar")
+    call("actualizar", "feb")
+    assert store.load_plan("feb")["cards"] == [None]
+    call("personas", "quitar", "ana")
+    with pytest.raises(UsageError, match="ya no está"):
+        call("comprar", "feb", "--viaje", "1", "--si", "--sin-esperar")
+    assert opened == []
+
+
+def iryo_plan(hours):
+    make()
+    doc = store.load_plan("feb")
+    item = doc["trips"][0]
+    for direction, (a, b) in {"out": (MADRID, BARCELONA), "back": (BARCELONA, MADRID)}.items():
+        day = date.fromisoformat(item[direction])
+        train = iryo.make_train(a, b, day, datetime(2027, 1, 1, 18).time(), datetime(2027, 1, 1, 21).time(), 1000, 1)
+        train.fetched_at = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
+        planner.set_iryo(doc, item, direction, [train])
+    planner.save(doc)
+
+
+def test_old_iryo_price_stops_the_purchase(opened):
+    iryo_plan(hours=72)
+    assert "Precio de Iryo antiguo en: 1" in call("ver", "feb").output
+    with pytest.raises(UsageError, match="hace 3 días"):
+        call("comprar", "feb", "--viaje", "1", "--si", "--sin-esperar")
+    assert opened == []
+
+
+def test_recent_iryo_price_is_accepted(opened):
+    iryo_plan(hours=1)
+    call("comprar", "feb", "--viaje", "1", "--si", "--sin-esperar")
+    assert len(opened) == 1 and "iryo.eu" in opened[0]
+
+
+def test_iryo_page_with_both_directions_is_rejected():
+    text = (Path(__file__).parent / "fixtures" / "iryo.txt").read_text()
+    assert "ida y vuelta" in iryo.page_problem(text + "Viaje de vuelta\n", MADRID, BARCELONA, DAY)
+    assert "varias fechas" in iryo.page_problem(text.replace("Ida 05 feb", "Ida 05 feb Vuelta 07 feb"), MADRID,
+                                                BARCELONA, DAY)
+
+
+@pytest.mark.parametrize("text, prices", [
+    ("18:30 21:30 45,00 € Ahorra 10 €", [4500]), ("18:30 21:30 45,00 €\nAñade tu mascota desde 10,00 €", [4500]),
+    ("18:30 21:30 Completo\nAñade tu mascota desde 10,00 €", []),
+    ("18:30 21:30 Completo\n19:30 22:30 20,00 € 30,00 €", [2000]),
+])
+def test_iryo_other_amounts_are_not_fares(text, prices):
+    assert [t.cheapest.total_cents for t in iryo.parse_text(text, MADRID, BARCELONA, DAY, 1)] == prices
+
+
+def test_paid_outbound_leaves_the_return_free(opened, market):
+    make()
+    call("editar", "feb", "--viaje", "1", "--ida", "renfe:18:00")
+    call("marcar", "feb", "--viaje", "1", "--tramo", "ida", "--estado", "pagado")
+    market["back"] = 4500
+    call("actualizar", "feb")
+    item = trip()
+    assert [(b["state"], b["total_cents"]) for b in item["bookings"]] == [("paid", 6000), ("planned", 4500)]
+    call("editar", "feb", "--viaje", "1", "--vuelta", "renfe:18:00")
+    assert trip()["bookings"][1]["operator"] == "renfe"
+    with pytest.raises(UsageError, match="No se puede cambiar"):
+        call("editar", "feb", "--viaje", "1", "--ida", "auto")
+
+
+def test_return_can_be_bought_after_the_outbound_day(opened, monkeypatch):
+    make()
+    call("editar", "feb", "--viaje", "1", "--ida", "renfe:18:00")
+    call("marcar", "feb", "--viaje", "1", "--tramo", "ida", "--estado", "pagado")
+    monkeypatch.setattr("trenes.schedule.today", lambda: date(2027, 2, 6))
+    call("comprar", "feb", "--viaje", "1", "--si", "--sin-esperar")
+    assert len(opened) == 1 and "outboundDate=2027-02-07" in opened[0]
+
+
+def test_declined_price_does_not_change_the_plan(opened, market):
+    make()
+    market["out"] = 5900
+    call("comprar", "feb", input="s\nn\ns\np\n\nn\nn\n")
+    first = trip()
+    trains = purchase.trains_of(first, first["bookings"][0])
+    assert sum(t.cheapest.total_cents for t in trains.values()) == first["bookings"][0]["total_cents"] == 9000
+
+
+def test_two_bookings_of_one_operator_can_be_marked(opened):
+    make("--operadores", "renfe", name="cruce", month="enero", back="lun")
+    call("marcar", "cruce", "--viaje", "1", "--tramo", "ida", "--estado", "dudoso")
+    call("marcar", "cruce", "--viaje", "1", "--tramo", "vuelta", "--estado", "pagado", "--localizador", "X1")
+    assert [(b["state"], b["locator"]) for b in trip("cruce")["bookings"]] == [("unknown", None), ("paid", "X1")]
+
+
+def test_failed_search_keeps_the_trains(opened, market):
+    make()
+    call("editar", "feb", "--viaje", "1", "--ida", "renfe:18:00")
+    market["renfe"] = "upstream_unavailable"
+    result = call("actualizar", "feb")
+    assert "uso los precios anteriores" in result.output
+    assert trip()["bookings"][0]["operator"] == "renfe"
+    with pytest.raises(UsageError, match="no se ha podido comprobar"):
+        call("comprar", "feb", "--viaje", "1", "--si", "--sin-esperar")
+
+
+def test_cuenca_is_the_fast_station():
+    assert resolve("Cuenca").code == "03208"
+
+
+def test_browser_failure_is_an_upstream_error(monkeypatch):
+    from playwright.sync_api import Error
+
+    class Broken:
+        def new_page(self):
+            raise Error("Target closed")
+
+    browser = ouigo.Browser()
+    monkeypatch.setattr(browser, "_start", lambda: Broken())
+    with pytest.raises(UpstreamError):
+        browser.fetch("https://example.test")
+
+
+def test_arrival_limit(market):
+    make("--llega-antes", "21:30")
+    assert all(b["operator"] == "renfe" for t in store.load_plan("feb")["trips"] for b in t["bookings"])
+
+
+def test_budget_is_applied_and_can_be_repeated(opened):
+    make()
+    before = copy.deepcopy(store.load_plan("feb"))
+    assert json.loads(call("optimizar", "feb", "--presupuesto", "360", "--json").output)
+    assert store.load_plan("feb") == before
+    call("optimizar", "feb", "--presupuesto", "480", "--aplicar")
+    call("optimizar", "feb", "--presupuesto", "360", "--aplicar")
+    assert sum(planner.total(t) for t in store.load_plan("feb")["trips"]) <= 36000
+    result = call("optimizar", "feb", "--presupuesto", "10")
+    assert result.exit_code == 1 and "No cabe" in result.output
+    assert "Pagos" in call("comparar", "feb").output
+
+
+def test_history_watch_and_calendar(opened, market, monkeypatch, tmp_path):
+    make()
+    sent = []
+    monkeypatch.setattr(cli.watch, "notify", lambda *text: sent.append(text) or True)
+    market["out"] = 4000
+    assert "Viaje 1" in call("vigilar", "feb", "--una-vez").output and len(sent) == 1
+    assert "Sin cambios" in call("vigilar", "feb", "--una-vez").output and len(sent) == 1
+    assert "40,00" in call("historial", "feb").output
+    with pytest.raises(UsageError, match="No hay viajes pagados"):
+        call("calendario", "feb")
+    call("marcar", "feb", "--viaje", "1", "--estado", "pagado")
+    call("calendario", "feb", "--archivo", str(tmp_path / "x.ics"))
+    assert (tmp_path / "x.ics").read_bytes().count(b"BEGIN:VEVENT") == 2
+
+
+def test_paid_trip_cannot_be_skipped(opened):
+    make()
+    call("marcar", "feb", "--viaje", "1", "--estado", "pagado")
+    with pytest.raises(UsageError, match="No se puede saltar"):
+        call("editar", "feb", "--viaje", "1", "--saltar")
