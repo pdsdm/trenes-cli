@@ -25,6 +25,7 @@ class Train:
     fares: list[Fare] = field(default_factory=list)
     service_id: str | None = None
     fetched_at: str | None = None
+    estimated: bool = False
 
     @property
     def key(self) -> str:
@@ -88,8 +89,10 @@ def useful(trains: list[Train]) -> list[Train]:
 
 
 def adults_text(count: int) -> str:
-    return "1 adult" if count == 1 else f"{count} adults"
+    return "1 adulto" if count == 1 else f"{count} adultos"
 
 
-def euros(cents: int | None) -> str:
-    return "-" if cents is None else f"{cents / 100:.2f}\u00a0€"
+def euros(cents: int | None, estimated: bool = False) -> str:
+    if cents is None:
+        return "-"
+    return ("≈" if estimated else "") + f"{cents / 100:.2f}".replace(".", ",") + "\u00a0€"

@@ -2,6 +2,7 @@ import time
 from datetime import date, datetime, timezone
 from urllib.parse import urlencode
 
+from ..discounts import CARDS
 from ..errors import ApiChangedError, BlockedError, TrenesError, UpstreamError
 from ..models import Fare, SearchResult, Train
 from ..stations import Station, ouigo_serves
@@ -19,6 +20,9 @@ def link(origin: Station, destination: Station, day: date, back: date | None, tr
         query["inboundDate"] = back.isoformat()
     for n, person in enumerate(travellers):
         query[f"passengers[{n}][type]"] = "A"
+        card = CARDS.get(person.get("card") or "")
+        if card and card.ouigo:
+            query[f"passengers[{n}][card_type]"] = card.ouigo
         if person.get("name") and person.get("surname"):
             query[f"passengers[{n}][first_name]"] = person["name"]
             query[f"passengers[{n}][last_name]"] = person["surname"]
@@ -43,7 +47,7 @@ def parse(doc: dict, direction: str) -> list[Train]:
                 end["arrival_timestamp"], start["name"], end["name"], len(segments) - 1,
                 not journey.get("full") and bool(fares), fares, journey["id"]))
     except (KeyError, TypeError, ValueError, AttributeError):
-        raise ApiChangedError("The Ouigo answer has an unexpected format.") from None
+        raise ApiChangedError("La respuesta de Ouigo tiene un formato inesperado.") from None
     return sorted(trains, key=lambda t: t.leaves)
 
 
@@ -70,7 +74,7 @@ class Browser:
             try:
                 self._browser = self._playwright.chromium.launch(channel="chrome", headless=True)
             except Error:
-                raise UpstreamError("Ouigo search needs Google Chrome. Chrome did not start.") from None
+                raise UpstreamError("Para buscar en Ouigo hace falta Google Chrome. Chrome no ha arrancado.") from None
         return self._browser
 
     def fetch(self, url: str) -> dict:
@@ -100,23 +104,23 @@ class Browser:
             while not answers and not refused and time.monotonic() < end:
                 page.wait_for_timeout(200)
             if refused:
-                raise BlockedError(f"Ouigo refused the request ({refused[0]}). Wait before you try again.")
+                raise BlockedError(f"Ouigo ha rechazado la consulta ({refused[0]}). Espera antes de volver a intentarlo.")
             if not answers:
-                raise UpstreamError("Ouigo did not answer in time.")
+                raise UpstreamError("Ouigo no ha respondido a tiempo.")
             return answers[0].json()
         except Error as err:
-            raise UpstreamError(f"The Ouigo page failed ({type(err).__name__}).") from None
+            raise UpstreamError(f"Ha fallado la página de Ouigo ({type(err).__name__}).") from None
         finally:
             page.close()
 
 
 def search(browser: Browser, origin: Station, destination: Station, day: date, back: date | None,
-           adults: int) -> list[SearchResult]:
+           cards: list[str | None]) -> list[SearchResult]:
     days = [day] + ([back] if back else [])
     if not ouigo_serves(origin, destination):
-        return [SearchResult("ouigo", d, "not_served", message="Ouigo does not serve this route.") for d in days]
+        return [SearchResult("ouigo", d, "not_served", message="Ouigo no hace esta ruta.") for d in days]
     try:
-        doc = browser.fetch(link(origin, destination, day, back, [{}] * adults))
+        doc = browser.fetch(link(origin, destination, day, back, [{"card": c} for c in cards]))
         lists = [parse(doc, "outbound")] + ([parse(doc, "inbound")] if back else [])
     except TrenesError as err:
         return [SearchResult("ouigo", d, err.kind, message=err.message) for d in days]

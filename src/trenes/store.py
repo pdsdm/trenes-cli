@@ -36,12 +36,12 @@ def read_json(path: Path, default: object) -> object:
     except FileNotFoundError:
         return default
     except ValueError:
-        raise UsageError(f"{path} is not valid JSON.") from None
+        raise UsageError(f"{path} no es un JSON válido.") from None
 
 
 def check_name(name: str) -> str:
     if not NAME.fullmatch(name):
-        raise UsageError(f"{name!r} is not a valid name. Use letters, numbers, - and _.")
+        raise UsageError(f"{name!r} no es un nombre válido. Usa letras sin tilde, números, - y _.")
     return name
 
 
@@ -56,7 +56,7 @@ def plan_names() -> list[str]:
 def load_plan(name: str) -> dict:
     plan = read_json(plan_path(name), None)
     if plan is None:
-        raise UsageError(f"There is no plan {name!r}. Plans: {', '.join(plan_names()) or 'none'}.")
+        raise UsageError(f"No hay ningún plan {name!r}. Planes: {', '.join(plan_names()) or 'ninguno'}.")
     return plan
 
 
@@ -78,9 +78,9 @@ def pick_people(text: str | None) -> list[str]:
     ids = [p.strip() for p in text.split(",") if p.strip()]
     missing = [p for p in ids if p not in people()]
     if missing:
-        raise UsageError(f"Unknown people: {', '.join(missing)}. Add them with `trenes people add`.")
+        raise UsageError(f"No conozco a: {', '.join(missing)}. Añade a cada persona con `trenes personas añadir`.")
     if len(set(ids)) != len(ids):
-        raise UsageError("A person is in the list two times.")
+        raise UsageError("Una persona está dos veces en la lista.")
     return ids
 
 
@@ -93,5 +93,5 @@ def lock():
         try:
             fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
-            raise UsageError("Another trenes command is changing plans. Wait for it to finish.") from None
+            raise UsageError("Otro comando de trenes está cambiando los planes. Espera a que termine.") from None
         yield

@@ -54,15 +54,15 @@ def _send(http: httpx.Client, method: str, url: str, **kw) -> httpx.Response:
     try:
         response = http.request(method, url, **kw)
     except httpx.TimeoutException:
-        raise UpstreamError("The Renfe legacy shop did not answer in time.") from None
+        raise UpstreamError("La web antigua de Renfe no ha respondido a tiempo.") from None
     except httpx.RequestError as err:
-        raise Retry(f"The connection to the Renfe legacy shop failed ({type(err).__name__}).") from None
+        raise Retry(f"Ha fallado la conexión con la web antigua de Renfe ({type(err).__name__}).") from None
     if response.status_code in (403, 429):
-        raise BlockedError(f"The Renfe legacy shop refused the request ({response.status_code}).")
+        raise BlockedError(f"La web antigua de Renfe ha rechazado la consulta ({response.status_code}).")
     if response.status_code in (500, 502):
-        raise Retry(f"The Renfe legacy shop has a server error ({response.status_code}).")
+        raise Retry(f"La web antigua de Renfe tiene un error en su servidor ({response.status_code}).")
     if response.status_code > 502:
-        raise UpstreamError(f"The Renfe legacy shop is not available ({response.status_code}).")
+        raise UpstreamError(f"La web antigua de Renfe no está disponible ({response.status_code}).")
     return response
 
 
@@ -70,7 +70,7 @@ def _dwr(http: httpx.Client, call: str, lines: list[str], headers: dict[str, str
     response = _send(http, "POST", f"{CALLS}/{call}.dwr", content="\n".join(lines) + "\n", headers={
         "content-type": "text/plain", "origin": HOST, "referer": HOST + RESULTS_PATH, **(headers or {})})
     if response.status_code != 200 or "html" in response.headers.get("content-type", "").lower():
-        raise BlockedError("The Renfe legacy shop sent a page in place of data.")
+        raise BlockedError("La web antigua de Renfe ha enviado una página en lugar de datos.")
     return response.text
 
 
@@ -100,16 +100,16 @@ def _fetch(http: httpx.Client, origin: Station, destination: Station, day: date,
     parts = urlsplit(target)
     if response.status_code != 302 or (parts.scheme, parts.netloc, parts.path) != ("https", "venta.renfe.com",
                                                                                   RESULTS_PATH):
-        raise BlockedError("The Renfe legacy shop did not open its results page. It can have a waiting room.")
+        raise BlockedError("La web antigua de Renfe no ha abierto los resultados. Puede haber una sala de espera.")
     page = _send(http, "GET", target, headers={"referer": f"{WWW}/"})
     if page.status_code != 200 or "trainEnlacesManager" not in page.text:
-        raise BlockedError("The Renfe legacy shop did not open its results page. It can have a waiting room.")
+        raise BlockedError("La web antigua de Renfe no ha abierto los resultados. Puede haber una sala de espera.")
     path = quote(RESULTS_PATH, safe="")
     match = SESSION_ID.search(_dwr(http, "__System.generateId", [
         "callCount=1", "c0-scriptName=__System", "c0-methodName=generateId", "c0-id=0", "batchId=0", "instanceId=0",
         f"page={path}", "scriptSessionId=", "windowName="]))
     if not match:
-        raise ApiChangedError("The Renfe legacy shop gave no session.")
+        raise ApiChangedError("La web antigua de Renfe no ha dado una sesión.")
     http.cookies.set("DWRSESSIONID", match[1], domain="venta.renfe.com", path="/vol")
     fields = {
         "origen": origin.code, "destino": destination.code, "fechaSalida": shown, "fechaVuelta": "", "trayecto": "I",
@@ -127,7 +127,7 @@ def _fetch(http: httpx.Client, origin: Station, destination: Station, day: date,
     text = _dwr(http, "trainEnlacesManager.getTrainsList", lines, {"akamai-key": summary})
     start = text.find(TRAINS_CALL)
     if start < 0:
-        raise UpstreamError("The Renfe legacy shop did not list its trains.")
+        raise UpstreamError("La web antigua de Renfe no ha dado la lista de trenes.")
     return read_literal(text, start + len(TRAINS_CALL))
 
 
@@ -136,7 +136,7 @@ def read_literal(text: str, start: int = 0) -> object:
     while True:
         token = TOKEN.match(text, i)
         if token is None:
-            raise ApiChangedError("The Renfe legacy train list is not readable.")
+            raise ApiChangedError("No se puede leer la lista de trenes de la web antigua de Renfe.")
         i, kind, part = token.end(), token.lastgroup, token.group()
         if kind == "key":
             part = json.dumps(part)
@@ -149,7 +149,7 @@ def read_literal(text: str, start: int = 0) -> object:
     try:
         return json.loads("".join(parts))
     except ValueError:
-        raise ApiChangedError("The Renfe legacy train list is not readable.") from None
+        raise ApiChangedError("No se puede leer la lista de trenes de la web antigua de Renfe.") from None
 
 
 def _at(day: date, hour: str) -> datetime:
@@ -160,13 +160,13 @@ def _at(day: date, hour: str) -> datetime:
 def parse(doc: dict, adults: int) -> list[Train]:
     try:
         if doc["listadoTrenes"] is None:
-            raise UpstreamError("The Renfe legacy shop does not list trains at this time.")
+            raise UpstreamError("La web antigua de Renfe no muestra trenes en este momento.")
         (listing,) = doc["listadoTrenes"]
         if listing.get("hayError") is True:
-            raise UpstreamError("The Renfe legacy shop reported an error for this search.")
+            raise UpstreamError("La web antigua de Renfe ha dado un error en esta búsqueda.")
         return [_train(row, adults) for row in listing.get("listviajeViewEnlaceBean") or []]
     except (KeyError, IndexError, TypeError, AttributeError, ValueError):
-        raise ApiChangedError("The Renfe legacy train list has an unexpected format.") from None
+        raise ApiChangedError("La lista de trenes de la web antigua de Renfe tiene un formato inesperado.") from None
 
 
 def _train(row: dict, adults: int) -> Train:

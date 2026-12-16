@@ -43,7 +43,7 @@ def test_plan_takes_the_cheapest_train(plan):
 
 
 def test_plan_does_not_replace(plan):
-    with pytest.raises(UsageError, match="exists"):
+    with pytest.raises(UsageError, match="ya existe"):
         call("plan", "Madrid", "Barcelona", "--out", "fri", "--month", "2027-02", "--name", "feb")
 
 
@@ -56,7 +56,7 @@ def test_price_limit_is_for_one_person(market):
 def test_failure_is_visible(market):
     market["renfe"] = "blocked"
     result = call("plan", "Madrid", "Barcelona", "--out", "fri", "--month", "2027-02", "--name", "gap")
-    assert "renfe out: blocked" in result.output
+    assert "renfe ida: consulta rechazada" in result.output
 
 
 def test_edit_pin_and_skip(plan):
@@ -69,7 +69,7 @@ def test_edit_pin_and_skip(plan):
 
 
 def test_buy_records_each_state(plan, opened):
-    result = call("buy", "feb", input="y\np\nABC123\nn\nu\np\n\n")
+    result = call("buy", "feb", input="s\np\nABC123\nn\nd\np\n\n")
     assert result.exit_code == 0
     assert states() == ["paid", "failed", "unknown", "paid"]
     assert store.load_plan("feb")["trips"][0]["bookings"][0]["locator"] == "ABC123"
@@ -77,20 +77,20 @@ def test_buy_records_each_state(plan, opened):
 
 
 def test_paid_booking_never_opens_again(plan, opened):
-    call("buy", "feb", "--trip", "1", input="y\np\n\n")
-    with pytest.raises(UsageError, match="no bookings"):
+    call("buy", "feb", "--trip", "1", input="s\np\n\n")
+    with pytest.raises(UsageError, match="No hay compras"):
         call("buy", "feb", "--trip", "1")
     plan["out"] = 100
     call("refresh", "feb")
     assert planner.total(store.load_plan("feb")["trips"][0]) == 9000
-    with pytest.raises(UsageError, match="cannot change"):
+    with pytest.raises(UsageError, match="No se puede cambiar"):
         call("edit", "feb", "--trip", "1", "--out", "renfe:18:00")
 
 
 def test_interrupted_purchase_needs_a_check(plan, opened):
     call("buy", "feb", "--trip", "1", "--yes", "--no-wait")
     assert states()[0] == "opened"
-    with pytest.raises(UsageError, match="no bookings"):
+    with pytest.raises(UsageError, match="No hay compras"):
         call("buy", "feb", "--trip", "1")
     call("mark", "feb", "--trip", "1", "--state", "failed")
     call("buy", "feb", "--trip", "1", "--yes", "--no-wait")
@@ -101,7 +101,7 @@ def test_higher_price_stops_without_approval(plan, opened):
     plan["out"] = 7000
     call("buy", "feb", "--trip", "1", input="y\nn\n")
     assert opened == [] and states()[0] == "planned"
-    with pytest.raises(UsageError, match="price changed"):
+    with pytest.raises(UsageError, match="precio ha pasado"):
         call("buy", "feb", "--trip", "1", "--yes", "--no-wait")
     assert opened == []
 
@@ -113,7 +113,7 @@ def test_dry_run_has_no_names(plan, opened):
 
 def test_iryo_prices_enter_the_plan(plan, opened, monkeypatch):
     monkeypatch.setattr(cli.iryo_shop, "read_clipboard", lambda: "18:30 21:15 12,00 €")
-    call("iryo", "feb", "--trip", "1", input="\ny\nm\n20:00-22:45 10\n\n")
+    call("iryo", "feb", "--trip", "1", input="\ns\nm\n20:00-22:45 10\n\n")
     first = store.load_plan("feb")["trips"][0]
     assert [b["operator"] for b in first["bookings"]] == ["iryo", "iryo"]
     assert planner.total(first) == 4400
@@ -128,7 +128,7 @@ def test_search_json(market):
 
 def test_no_match_says_why(market):
     result = call("plan", "Madrid", "Barcelona", "--out", "fri", "--month", "2027-02", "--max-price", "24", "--name", "low")
-    assert "cheapest is 50.00\u00a0€" in result.output and "4 trips without a match" in result.output
+    assert "desde 50,00\u00a0€" in result.output and "4 viajes sin tren" in result.output
 
 
 def test_best_counts_time_and_changes(train):
@@ -137,3 +137,27 @@ def test_best_counts_time_and_changes(train):
     slow, fast = train("ouigo", day, "10:00", "16:00", 3000), train("renfe", day, "10:00", "13:00", 4000)
     assert min((slow, fast), key=lambda t: planner._score("best", (t,), 1)) is fast
     assert min((slow, fast), key=lambda t: planner._score("price", (t,), 1)) is slow
+
+
+def test_cards_of_people_reach_the_plan_and_the_link(market, opened):
+    call("personas", "añadir", "ana", "--nombre", "Ana", "--apellidos", "Dos", "--descuento", "Familia Numerosa General")
+    call("people", "add", "pep", "--name", "Pep", "--surname", "Uno", "--discount", "ninguno")
+    call("plan", "Madrid", "Barcelona", "--ida", "viernes@tarde", "--mes", "febrero", "--para", "ana,pep", "--nombre", "f")
+    assert store.load_plan("f")["cards"] == ["familia-general", None]
+    result = call("comprar", "f", "--viaje", "1", "--si", "--sin-esperar")
+    assert "passengers%5B0%5D%5Bcard_type%5D=FAM3" in opened[0] and "%5B1%5D%5Bcard_type" not in opened[0]
+    assert "número del carné de ana" in result.output
+
+
+def test_discount_list():
+    from trenes.discounts import parse_list
+    assert parse_list("especial", 2) == (2, ["familia-especial"] * 2)
+    assert parse_list("general,ninguno", None) == (2, ["familia-general", None])
+    with pytest.raises(UsageError, match="3 adultos y 2 descuentos"):
+        parse_list("general,ninguno", 3)
+
+
+def test_renfe_round_trip_in_two_shops_needs_two_bookings(market):
+    call("plan", "Madrid", "Barcelona", "--ida", "vie", "--vuelta", "lun", "--mes", "enero", "--operadores", "renfe",
+         "--nombre", "cruce")
+    assert [len(t["bookings"]) for t in store.load_plan("cruce")["trips"]] == [2, 1]

@@ -77,4 +77,4 @@ def read_clipboard() -> str:
             return subprocess.run(command, capture_output=True, check=True, timeout=10).stdout.decode("utf-8", "replace")
         except (OSError, subprocess.SubprocessError):
             continue
-    raise UsageError("The clipboard is not readable. Enter the train by hand.")
+    raise UsageError("No se puede leer el portapapeles. Escribe el tren a mano.")

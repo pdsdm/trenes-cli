@@ -20,6 +20,7 @@ from ..stations import Station, names
 from . import renfe_legacy
 
 WEB = "https://venta.rsv.renfe.com"
+FORM = "https://www.renfe.com/es/es/buscador-billetes"
 API = "https://api.rsv.renfe.com"
 CONFIG_URL = f"{WEB}/config/arch-config.json"
 TOKEN_PATH = "/user/external-users-login/v1/tokens/public"
@@ -61,26 +62,26 @@ class Client:
             try:
                 response = self._http.request(method, url, headers=headers, json=body)
             except httpx.TimeoutException:
-                raise UpstreamError("Renfe did not answer in time.") from None
+                raise UpstreamError("Renfe no ha respondido a tiempo.") from None
             except httpx.RequestError as err:
                 if last:
-                    raise UpstreamError(f"The connection to Renfe failed ({type(err).__name__}).") from None
+                    raise UpstreamError(f"Ha fallado la conexión con Renfe ({type(err).__name__}).") from None
                 time.sleep(attempt + 1)
                 continue
             html = "html" in response.headers.get("content-type", "").lower()
             if response.status_code in (401, 403, 429) or html or 300 <= response.status_code < 400:
-                raise BlockedError(f"Renfe refused the request ({response.status_code}). Wait before you try again.")
+                raise BlockedError(f"Renfe ha rechazado la consulta ({response.status_code}). Espera antes de volver a intentarlo.")
             if response.status_code >= 500:
                 if last:
-                    raise UpstreamError(f"Renfe has a server error ({response.status_code}).")
+                    raise UpstreamError(f"Renfe tiene un error en su servidor ({response.status_code}).")
                 time.sleep(attempt + 1)
                 continue
             if response.status_code != 200:
-                raise ApiChangedError(f"Renfe rejected the request ({response.status_code}).")
+                raise ApiChangedError(f"Renfe no acepta la consulta ({response.status_code}).")
             try:
                 return response.json()
             except ValueError:
-                raise ApiChangedError("The Renfe answer is not JSON.") from None
+                raise ApiChangedError("La respuesta de Renfe no es JSON.") from None
         raise AssertionError
 
     def _session(self) -> dict[str, str]:
@@ -95,7 +96,7 @@ class Client:
                 payload = token.split(".")[1]
                 claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
             except SHAPE_ERRORS:
-                raise ApiChangedError("The Renfe session has an unexpected format.") from None
+                raise ApiChangedError("La sesión de Renfe tiene un formato inesperado.") from None
             headers = {
                 "accept": "application/json, text/plain, */*", "authorization": f"Bearer {token}", "x-api-key": key,
                 "channel": "VLP", "session-id": str(uuid.uuid4()), "origin": WEB, "referer": f"{WEB}/",
@@ -154,7 +155,7 @@ def parse_timetable(doc: dict) -> list[dict]:
             rows.append({"legs": legs, "key": _route_key([(x["service"], x["departure"]) for x in legs]),
                          "local": legs[0]["departure"].astimezone(legs[0]["tz"])})
     except SHAPE_ERRORS:
-        raise ApiChangedError("The Renfe timetable has an unexpected format.") from None
+        raise ApiChangedError("Los horarios de Renfe tienen un formato inesperado.") from None
     return rows
 
 
@@ -196,7 +197,7 @@ def parse_fares(doc: dict) -> dict[str, dict]:
             out[key] = {"fares": sorted(fares, key=lambda f: f.total_cents), "kind": " + ".join(kinds),
                         "available": (route.get("bundle_availability") or {}).get("availability") is not False}
     except SHAPE_ERRORS:
-        raise ApiChangedError("The Renfe fares have an unexpected format.") from None
+        raise ApiChangedError("Los precios de Renfe tienen un formato inesperado.") from None
     return out
 
 
@@ -212,7 +213,7 @@ def _new_shop(client: Client, origin: Station, destination: Station, day: date, 
                             batches):
             prices.update(parse_fares(answer))
     if rows and not any(r["key"] in prices for r in rows):
-        raise ApiChangedError("The Renfe fares do not match the timetable.")
+        raise ApiChangedError("Los precios de Renfe no coinciden con los horarios.")
     label = names()
     trains = []
     for row in rows:
@@ -241,17 +242,18 @@ def search(client: Client, origin: Station, destination: Station, day: date, adu
     trains = sorted((t for t in trains if t.leaves > now), key=lambda t: t.leaves)
     for train in trains:
         train.fetched_at = now.isoformat(timespec="seconds")
-    note = (f"{hidden} connection{'s' * (hidden > 1)} with a transfer between two stations in the same city "
-            f"{'are' if hidden > 1 else 'is'} not shown.") if hidden else None
+    note = (f"Hay {hidden} {'conexiones' if hidden > 1 else 'conexión'} con cambio de estación en una misma ciudad. "
+            f"No se {'muestran' if hidden > 1 else 'muestra'}.") if hidden else None
     return SearchResult("renfe", day, "ok" if trains else "no_trains", trains, note)
 
 
-def link(origin: Station, destination: Station, day: date, back: date | None = None) -> tuple[str, str]:
-    if day < FIRST_NEW_SHOP_DAY:
-        query = {"origin": origin.code, "destination": destination.code, "departure-date": day.isoformat()}
-        return (f"https://www.renfe.com/es/es/buscador-billetes?{urlencode(query)}",
-                "Set the trip type and the number of travellers, then search.")
-    query = {"originUicStationCode": origin.code, "destinationUicStationCode": destination.code}
-    if back is None:
-        query["isOneWay"] = "true"
-    return f"{WEB}/coext/search?{urlencode(query)}", "Set the dates and the number of travellers, then search."
+def same_shop(day: date, back: date) -> bool:
+    return (day < FIRST_NEW_SHOP_DAY) == (back < FIRST_NEW_SHOP_DAY)
+
+
+def link(origin: Station, destination: Station, day: date, back: date | None = None) -> tuple[str, list[str]]:
+    query = {"origin": origin.code, "destination": destination.code, "departure-date": day.isoformat()}
+    if back or day >= FIRST_NEW_SHOP_DAY:
+        query["return-date"] = (back or day).isoformat()
+    steps = [] if back else ["Marca «Solo ida»."]
+    return f"{FORM}?{urlencode(query)}", steps

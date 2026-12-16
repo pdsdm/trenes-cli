@@ -122,11 +122,11 @@ def resolve(query: str) -> Station:
     if not hits:
         known = {normalise(s.name): s.name for s in all_stations()}
         close = get_close_matches(normalise(query), list(known), n=3, cutoff=0.6)
-        hint = f" Did you mean {', '.join(known[c] for c in close)}?" if close else ""
-        raise UsageError(f"No station matches {query!r}.{hint}")
+        hint = f" ¿Quieres decir {', '.join(known[c] for c in close)}?" if close else ""
+        raise UsageError(f"Ninguna estación coincide con {query!r}.{hint}")
     rank, best = hits[0]
     tied = [s for r, s in hits if r == rank and s.group == best.group and s.main == best.main]
     if rank >= 2 and len(tied) > 1:
         options = "; ".join(f"{s.name} ({s.code})" for s in tied[:5])
-        raise UsageError(f"{query!r} matches several stations: {options}. Use a code or a longer name.")
+        raise UsageError(f"{query!r} coincide con varias estaciones: {options}. Usa un código o un nombre más largo.")
     return best

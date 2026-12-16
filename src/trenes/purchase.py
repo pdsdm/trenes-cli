@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from . import planner, store
+from . import discounts, planner, store
 from .errors import UsageError
 from .models import Train
 from .operators import iryo, ouigo, renfe
@@ -29,7 +29,7 @@ def recheck(plan: dict, trip: dict, booking: dict) -> int | None:
     for direction, key in booking["trains"].items():
         result = results[direction][0]
         if result.status not in ("ok", "no_trains"):
-            raise UsageError(f"The price check failed: {result.message or result.status}")
+            raise UsageError(f"No se ha podido comprobar el precio: {result.message or result.status}")
         train = next((t for t in result.trains if t.key == key), None)
         if train is None or train.cheapest is None:
             return None
@@ -44,7 +44,19 @@ def limit_cents(plan: dict, trip: dict, booking: dict) -> int | None:
     return plan["max_price_cents"] * plan["adults"] * len(booking["trains"])
 
 
-def link(plan: dict, trip: dict, booking: dict, with_names: bool = True) -> tuple[str, str]:
+def card_steps(plan: dict, operator: str) -> list[str]:
+    steps = []
+    for n, code in enumerate(planner.cards_of(plan)):
+        card = discounts.CARDS.get(code or "")
+        if not card or (code == "dorada" and operator != "renfe") or (code == "estudiante" and operator != "ouigo"):
+            continue
+        who = plan["people"][n] if n < len(plan["people"]) else f"la persona {n + 1}"
+        steps.append(f"Escribe el número del carné de {who} ({card.label})." if operator == "ouigo"
+                     else f"Añade el descuento de {who}: {card.label}.")
+    return steps
+
+
+def link(plan: dict, trip: dict, booking: dict, with_names: bool = True) -> tuple[str, list[str]]:
     origin, destination = planner.stations(plan)
     trains = trains_of(trip, booking)
     reverse = list(trains) == ["back"]
@@ -53,12 +65,18 @@ def link(plan: dict, trip: dict, booking: dict, with_names: bool = True) -> tupl
     day = parse_day(trip["back"] if reverse else trip["out"])
     back = parse_day(trip["back"]) if len(trains) == 2 else None
     first = trains["back" if reverse else "out"]
-    if booking["operator"] == "ouigo":
+    operator = booking["operator"]
+    cards = card_steps(plan, operator)
+    if operator == "ouigo":
         people = store.people()
-        travellers = [people.get(p, {}) for p in plan["people"]] if with_names else []
-        travellers += [{}] * (plan["adults"] - len(travellers))
+        names = [people.get(p, {}) for p in plan["people"]] if with_names else []
+        names += [{}] * (plan["adults"] - len(names))
+        travellers = [{**person, "card": card} for person, card in zip(names, planner.cards_of(plan))]
         url = ouigo.link(origin, destination, day, back, travellers, first, trains.get("back") if back else None)
-        return url, "The link selects the trains and the cheapest fare. Check the page before you pay."
-    if booking["operator"] == "iryo":
-        return iryo.link(origin, destination, day, plan["adults"]), "Select the train on the page."
-    return renfe.link(origin, destination, day, back)
+        return url, ["El enlace ya elige los trenes y la tarifa más barata.", *cards, "Revisa la página antes de pagar."]
+    if operator == "iryo":
+        return iryo.link(origin, destination, day, plan["adults"]), [*cards, "Elige el tren en la página."]
+    url, steps = renfe.link(origin, destination, day, back)
+    if plan["adults"] > 1:
+        steps.append(f"Pon {plan['adults']} personas.")
+    return url, [*steps, *cards, "Pulsa «Buscar billetes» y elige el tren."]

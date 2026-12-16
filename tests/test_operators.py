@@ -4,6 +4,7 @@ from urllib.parse import parse_qs, urlsplit
 import httpx
 import pytest
 
+from trenes import discounts
 from trenes.errors import ApiChangedError, BlockedError, UsageError
 from trenes.models import useful
 from trenes.operators import iryo, ouigo, renfe, renfe_legacy
@@ -19,7 +20,7 @@ def test_station_codes():
     assert [resolve("Valencia").code_for(o) for o in ("renfe", "ouigo", "iryo")] == ["VALEN", "7103216", "03216"]
     assert resolve("Vigo").code_for("ouigo") is None
     assert ouigo_serves(MADRID, BARCELONA) and not ouigo_serves(MADRID, resolve("Vigo"))
-    with pytest.raises(UsageError, match="Did you mean"):
+    with pytest.raises(UsageError, match="Quieres decir"):
         resolve("Barzelona Sants")
 
 
@@ -129,6 +130,32 @@ def test_renfe_full_search(fixture, monkeypatch):
 
     monkeypatch.setattr(renfe, "datetime", Clock)
     result = renfe.search(client, MADRID, BARCELONA, DAY, 2, Window.parse("06:00-07:00"))
-    assert result.status == "ok" and "1 connection with a transfer" in result.message
+    assert result.status == "ok" and "1 conexión con cambio" in result.message
     assert [(t.service, t.cheapest.total_cents) for t in result.trains][0] == ("03063", 7470)
     assert all(t.leaves.hour == 6 for t in result.trains)
+
+
+def test_renfe_link_has_the_dates():
+    url, steps = renfe.link(MADRID, BARCELONA, DAY, date(2027, 2, 7))
+    assert "departure-date=2027-02-05&return-date=2027-02-07" in url and steps == []
+    url, steps = renfe.link(MADRID, BARCELONA, DAY)
+    assert "return-date=2027-02-05" in url and "Solo ida" in steps[0]
+    assert "return-date" not in renfe.link(MADRID, BARCELONA, date(2027, 1, 15))[0]
+
+
+@pytest.mark.parametrize("cards, kind, day, cents", [
+    (["familia-general", None], "AVE", DAY, 9000), (["familia-especial"] * 2, "AVE", DAY, 5000),
+    (["dorada", None], "AVLO", DAY, 10000), (["dorada", None], "AVANT", date(2027, 2, 6), 8000),
+    (["estudiante", None], "AVE", DAY, 10000),
+])
+def test_discounts(train, cards, kind, day, cents):
+    item = train("renfe", day, "10:00", "13:00", 10000)
+    item.kind = kind
+    discounts.estimate(item, cards)
+    assert item.cheapest.total_cents == cents and item.estimated == (cents != 10000)
+
+
+def test_family_card_is_not_valid_abroad(train):
+    item = train("renfe", DAY, "10:00", "13:00", 10000)
+    discounts.estimate(item, ["familia-general"], discounts.is_abroad(BARCELONA, resolve("Marseille")))
+    assert item.cheapest.total_cents == 10000
