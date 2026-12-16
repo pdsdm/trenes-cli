@@ -85,8 +85,7 @@ class Browser:
         if wait > 0:
             time.sleep(wait)
         self._last = time.monotonic()
-        page = browser.new_page()
-        answers, refused = [], []
+        page, answers, refused = None, [], []
 
         def listen(response):
             if response.request.is_navigation_request() and response.status in (403, 429, 503):
@@ -97,8 +96,9 @@ class Browser:
                 elif response.status == 200:
                     answers.append(response)
 
-        page.on("response", listen)
         try:
+            page = browser.new_page()
+            page.on("response", listen)
             page.goto(url, wait_until="domcontentloaded", timeout=WAIT_SECONDS * 1000)
             end = time.monotonic() + WAIT_SECONDS
             while not answers and not refused and time.monotonic() < end:
@@ -111,7 +111,11 @@ class Browser:
         except Error as err:
             raise UpstreamError(f"Ha fallado la página de Ouigo ({type(err).__name__}).") from None
         finally:
-            page.close()
+            if page:
+                try:
+                    page.close()
+                except Error:
+                    self._browser = None
 
 
 def search(browser: Browser, origin: Station, destination: Station, day: date, back: date | None,

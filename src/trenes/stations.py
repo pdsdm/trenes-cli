@@ -88,6 +88,7 @@ def _rank(query: str, station: Station) -> int | None:
     return None
 
 
+PREFERRED = {"cuenca": "03208"}
 SHORT_NAMES = {
     "atocha": "Atocha", "chamartin": "Chamartín", "sants": "Sants", "joaquin sorolla": "J. Sorolla",
     "santa justa": "Santa Justa", "maria zambrano": "M. Zambrano", "julio anguita": "J. Anguita",
@@ -118,6 +119,7 @@ def find(query: str, limit: int = 20) -> list[Station]:
 
 
 def resolve(query: str) -> Station:
+    query = PREFERRED.get(normalise(query), query)
     hits = _ranked(query)
     if not hits:
         known = {normalise(s.name): s.name for s in all_stations()}

@@ -15,6 +15,8 @@ CLIENT = "eyJjbGllbnRJZCI6ImIyYyIsImNoYW5uZWwiOiIiLCJpc1JlcXVlc3RQYXJhbSI6dHJ1ZX
 ITEM = re.compile(r"(?<![\d:.,])(?P<time>[01]?\d|2[0-3]):(?P<minute>[0-5]\d)(?![\d:])(?!\s*h\b)"
                   r"|(?<![\d.,])(?P<price>\d{1,4}(?:[.,]\d{1,2})?)\s*(?:€|EUR\b)")
 CITY_ALIASES = {"alacant": "alicante"}
+FARE_NAMES = re.compile(r"(?:(?:inicial|singular|infinita|bistro|desde|eur) ?)*")
+NOT_A_FARE = re.compile(r"\b(?:complet[oa]s?|agotad[oa]s?|sin plazas|no disponible|ahorra|anade|mascota|extras?)\b")
 MAX_MINUTES = 8 * 60
 
 
@@ -38,7 +40,7 @@ def make_train(origin: Station, destination: Station, day: date, leaves: time, a
     if arrival <= departure:
         arrival += timedelta(days=1)
     return Train("iryo", f"{leaves:%H%M}", "iryo", departure.isoformat(), arrival.isoformat(), origin.name,
-                 destination.name, 0, True, [Fare("iryo", cents_each * adults)],
+                 destination.name, 0, True, [Fare("iryo", cents_each * adults)], estimated=adults > 1,
                  fetched_at=datetime.now(timezone.utc).isoformat(timespec="seconds"))
 
 
@@ -46,21 +48,25 @@ def parse_text(text: str, origin: Station, destination: Station, day: date, adul
     items = []
     for match in ITEM.finditer(text):
         if match["price"]:
-            items.append(("price", round(float(match["price"].replace(",", ".")) * 100)))
+            items.append(("price", round(float(match["price"].replace(",", ".")) * 100), match.start(), match.end()))
         else:
-            items.append(("time", time(int(match["time"]), int(match["minute"]))))
+            items.append(("time", time(int(match["time"]), int(match["minute"])), match.start(), match.end()))
     trains, i = {}, 0
     while i + 2 < len(items):
-        (a, leaves), (b, arrives), (c, _) = items[i:i + 3]
+        (a, leaves, *_), (b, arrives, _, arrived), (c, _, first, _) = items[i:i + 3]
         gap = 0
         if (a, b) == ("time", "time"):
             gap = (arrives.hour * 60 + arrives.minute - leaves.hour * 60 - leaves.minute) % (24 * 60)
         if c != "price" or not 0 < gap <= MAX_MINUTES:
             i += 1
             continue
+        if NOT_A_FARE.search(normalise(text[arrived:first])):
+            i += 2
+            continue
         end = i + 2
         prices = []
-        while end < len(items) and items[end][0] == "price":
+        while end < len(items) and items[end][0] == "price" and (not prices or FARE_NAMES.fullmatch(
+                normalise(text[items[end - 1][3]:items[end][2]]))):
             prices.append(items[end][1])
             end += 1
         positive = [p for p in prices if p >= 500]
@@ -86,7 +92,11 @@ def page_problem(text: str, origin: Station, destination: Station, day: date) ->
     adults = re.search(r"\b(\d+) adultos?\b", plain)
     if adults and adults[1] != "1":
         return f"La página es para {adults[1]} adultos. Cópiala con 1 adulto."
+    if "viaje de vuelta" in plain:
+        return "La página tiene ida y vuelta. Copia la que abre este comando, que es solo de ida."
     found = page_dates(text)
+    if len(found) > 1:
+        return "La página tiene varias fechas. Copia la que abre este comando."
     if found and (day.day, day.month) not in found:
         copied_day, copied_month = min(found)
         return f"Has copiado el {copied_day} {MONTHS[copied_month - 1][:3]}. Necesito el {day_text(day)}."
@@ -102,7 +112,8 @@ def page_problem(text: str, origin: Station, destination: Station, day: date) ->
 
 def page_dates(text: str) -> set[tuple[int, int]]:
     words = {name: n for n, month in enumerate(MONTHS, 1) for name in (month, month[:3])}
-    return {(int(d), words[m]) for d, m in re.findall(r"\b(\d{1,2}) ([a-z]+)\b", normalise(text)) if m in words}
+    dates = [(int(d), words[m]) for d, m in re.findall(r"\b(\d{1,2}) ([a-z]+)\b", normalise(text)) if m in words]
+    return set(dates)
 
 
 def read_clipboard() -> str:

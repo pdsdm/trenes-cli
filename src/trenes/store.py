@@ -7,6 +7,11 @@ from pathlib import Path
 
 from .errors import UsageError
 
+
+class BusyError(UsageError):
+    pass
+
+
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,40}")
 
 
@@ -53,8 +58,12 @@ def plan_names() -> list[str]:
     return sorted(p.stem for p in (home() / "plans").glob("*.json"))
 
 
+def existing_plan(name: str) -> str | None:
+    return next((p for p in plan_names() if p.casefold() == name.casefold()), None)
+
+
 def load_plan(name: str) -> dict:
-    plan = read_json(plan_path(name), None)
+    plan = read_json(plan_path(existing_plan(name) or name), None)
     if plan is None:
         raise UsageError(f"No hay ningún plan {name!r}. Planes: {', '.join(plan_names()) or 'ninguno'}.")
     return plan
@@ -93,5 +102,5 @@ def lock():
         try:
             fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
-            raise UsageError("Otro comando de trenes está cambiando los planes. Espera a que termine.") from None
+            raise BusyError("Otro comando de trenes está cambiando los planes. Espera a que termine.") from None
         yield
