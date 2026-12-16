@@ -3,7 +3,7 @@ from datetime import date
 import pytest
 
 from trenes.errors import UsageError
-from trenes.schedule import Rule, Window, expand, month_range
+from trenes.schedule import Rule, Window, expand, month_range, parse_day
 
 
 @pytest.fixture(autouse=True)
@@ -35,3 +35,11 @@ def test_spanish_words():
 def test_bad_rules(text):
     with pytest.raises(UsageError):
         Rule.parse(text)
+
+
+@pytest.mark.parametrize("text, day", [
+    ("viernes", date(2027, 1, 22)), ("wed", date(2027, 1, 20)), ("5/2", date(2027, 2, 5)),
+    ("19/1", date(2028, 1, 19)), ("05/02/2027", date(2027, 2, 5)), ("mañana", date(2027, 1, 21)),
+])
+def test_day_formats(text, day):
+    assert parse_day(text) == day

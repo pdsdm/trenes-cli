@@ -34,10 +34,19 @@ def parse_day(text: str) -> date:
         return today()
     if text in ("tomorrow", "manana", "mañana"):
         return today() + timedelta(days=1)
+    weekday = DAYS.get(normalise(text))
+    if weekday is not None:
+        return today() + timedelta(days=(weekday - today().weekday()) % 7)
     try:
+        if match := re.fullmatch(r"(\d{1,2})/(\d{1,2})(?:/(\d{4}))?", text):
+            day, month = int(match[1]), int(match[2])
+            if match[3]:
+                return date(int(match[3]), month, day)
+            this_year = date(today().year, month, day)
+            return this_year if this_year >= today() else date(today().year + 1, month, day)
         return date.fromisoformat(text)
     except ValueError:
-        raise UsageError(f"{text!r} is not a date. Use YYYY-MM-DD, today or tomorrow.") from None
+        raise UsageError(f"{text!r} is not a date. Use 2027-02-05, 5/2, viernes, today or tomorrow.") from None
 
 
 def parse_time(text: str) -> time:
