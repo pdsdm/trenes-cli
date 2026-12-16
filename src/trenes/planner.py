@@ -1,0 +1,222 @@
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from datetime import date, datetime, timezone
+
+from . import store
+from .errors import UsageError
+from .models import OPERATORS, SearchResult, Train
+from .operators import ouigo, renfe
+from .schedule import Rule, Window, parse_day
+from .stations import Station, iryo_serves, resolve
+
+PREFERENCES = ("price", "fastest", "earliest", "latest")
+DIRECTIONS = ("out", "back")
+LOCKED = ("opened", "paid", "unknown")
+
+
+@dataclass
+class Request:
+    origin: Station
+    destination: Station
+    day: date
+    back: date | None
+    out_window: Window
+    back_window: Window
+    adults: int
+
+
+def search(requests: list[Request], operators: list[str], progress=lambda text: None) -> list[dict]:
+    found = [{"out": [], "back": []} for _ in requests]
+
+    def renfe_one(client, index: int, direction: str) -> None:
+        r = requests[index]
+        pair = (r.origin, r.destination, r.day, r.out_window) if direction == "out" else (
+            r.destination, r.origin, r.back, r.back_window)
+        result = renfe.search(client, pair[0], pair[1], pair[2], r.adults, pair[3])
+        found[index][direction].append(result)
+        progress(f"Renfe {pair[2]}")
+
+    def renfe_all() -> None:
+        client = renfe.Client()
+        try:
+            jobs = [(i, d) for i, r in enumerate(requests) for d in DIRECTIONS if d == "out" or r.back]
+            with ThreadPoolExecutor(2) as pool:
+                list(pool.map(lambda job: renfe_one(client, *job), jobs))
+        finally:
+            client.close()
+
+    def ouigo_all() -> None:
+        with ouigo.Browser() as browser:
+            for index, r in enumerate(requests):
+                results = ouigo.search(browser, r.origin, r.destination, r.day, r.back, r.adults)
+                for direction, window, result in zip(DIRECTIONS, (r.out_window, r.back_window), results):
+                    result.trains = [t for t in result.trains if window.contains(t.leaves)]
+                    if result.status == "ok" and not result.trains:
+                        result.status = "no_trains"
+                    found[index][direction].append(result)
+                progress(f"Ouigo {r.day}")
+
+    with ThreadPoolExecutor(2) as pool:
+        jobs = [pool.submit(f) for name, f in (("renfe", renfe_all), ("ouigo", ouigo_all)) if name in operators]
+        for job in jobs:
+            job.result()
+    for r, results in zip(requests, found):
+        for direction, day in (("out", r.day), ("back", r.back)):
+            if day and "iryo" in operators:
+                served = iryo_serves(r.origin, r.destination)
+                results[direction].append(SearchResult("iryo", day, "not_checked" if served else "not_served"))
+            results[direction].sort(key=lambda x: OPERATORS.index(x.operator))
+    return found
+
+
+def stations(plan: dict) -> tuple[Station, Station]:
+    return resolve(plan["origin"]), resolve(plan["destination"])
+
+
+def request_for(plan: dict, trip: dict) -> Request:
+    origin, destination = stations(plan)
+    return Request(origin, destination, parse_day(trip["out"]), parse_day(trip["back"]) if trip["back"] else None,
+                   Rule.parse(plan["out"]).window, Rule.parse(plan["back"]).window if plan["back"] else Window(),
+                   plan["adults"])
+
+
+def new_plan(name: str, origin: Station, destination: Station, out: Rule, back: Rule | None,
+             days: list[tuple[date, date | None]], people: list[str], adults: int, max_price: float | None,
+             prefer: str, operators: list[str]) -> dict:
+    if prefer not in PREFERENCES:
+        raise UsageError(f"{prefer!r} is not a preference. Use {', '.join(PREFERENCES)}.")
+    return {
+        "version": 1, "name": name, "created": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "origin": origin.code, "destination": destination.code, "out": str(out), "back": str(back) if back else None,
+        "people": people, "adults": adults, "max_price_cents": round(max_price * 100) if max_price else None,
+        "prefer": prefer, "operators": operators,
+        "trips": [{"n": n, "out": a.isoformat(), "back": b.isoformat() if b else None, "skip": False, "pins": {},
+                   "trains": {"out": [], "back": []}, "checks": {"out": {}, "back": {}}, "bookings": []}
+                  for n, (a, b) in enumerate(days, 1)],
+    }
+
+
+def apply_results(plan: dict, trip: dict, results: dict) -> None:
+    for direction in DIRECTIONS:
+        for result in results[direction]:
+            old = [t for t in trip["trains"][direction] if t["operator"] == result.operator]
+            if result.operator == "iryo" and old:
+                continue
+            trip["trains"][direction] = [t for t in trip["trains"][direction] if t["operator"] != result.operator]
+            trip["trains"][direction] += [t.to_dict() for t in result.trains]
+            trip["checks"][direction][result.operator] = {"status": result.status, "message": result.message}
+    choose(plan, trip)
+
+
+def refresh(plan: dict, trips: list[dict], progress=lambda text: None) -> None:
+    found = search([request_for(plan, t) for t in trips], plan["operators"], progress)
+    for trip, results in zip(trips, found):
+        apply_results(plan, trip, results)
+
+
+def is_locked(trip: dict) -> bool:
+    return any(b["state"] in LOCKED for b in trip["bookings"])
+
+
+def directions(trip: dict) -> list[str]:
+    return ["out", "back"] if trip["back"] else ["out"]
+
+
+def candidates(plan: dict, trip: dict, direction: str) -> list[Train]:
+    trains = [Train.from_dict(t) for t in trip["trains"][direction]]
+    trains = [t for t in trains if t.cheapest and t.operator in plan["operators"]]
+    if pin := trip["pins"].get(direction):
+        return [t for t in trains if t.key == pin]
+    if plan["max_price_cents"] is not None:
+        trains = [t for t in trains if t.cheapest.total_cents <= plan["max_price_cents"] * plan["adults"]]
+    return trains
+
+
+def _score(prefer: str, trains: tuple[Train, ...]) -> tuple:
+    total = sum(t.cheapest.total_cents for t in trains)
+    bookings = len({t.operator for t in trains})
+    minutes = sum(t.minutes for t in trains)
+    clock = sum(t.leaves.hour * 60 + t.leaves.minute for t in trains)
+    order = {"price": (total, bookings, minutes), "fastest": (minutes, total, bookings),
+             "earliest": (clock, total, bookings), "latest": (-clock, total, bookings)}
+    return (*order[prefer], tuple(t.key for t in trains))
+
+
+def choose(plan: dict, trip: dict) -> None:
+    if is_locked(trip):
+        return
+    out = candidates(plan, trip, "out")
+    back = candidates(plan, trip, "back") if trip["back"] else []
+    options = [(a, b) for a in out for b in back if b.leaves > a.arrives] if trip["back"] else [(a,) for a in out]
+    trip["bookings"] = []
+    if not options:
+        return
+    best = min(options, key=lambda o: _score(plan["prefer"], o))
+    groups: list[list[tuple[str, Train]]] = []
+    for direction, train in zip(DIRECTIONS, best):
+        if groups and groups[-1][0][1].operator == train.operator != "iryo":
+            groups[-1].append((direction, train))
+        else:
+            groups.append([(direction, train)])
+    trip["bookings"] = [{
+        "operator": group[0][1].operator, "trains": {d: t.key for d, t in group},
+        "total_cents": sum(t.cheapest.total_cents for _, t in group), "state": "planned", "locator": None,
+        "updated": None,
+    } for group in groups]
+
+
+def train_of(trip: dict, direction: str, key: str) -> Train | None:
+    return next((Train.from_dict(t) for t in trip["trains"][direction] if t["key"] == key), None)
+
+
+def total(trip: dict) -> int | None:
+    return sum(b["total_cents"] for b in trip["bookings"]) if trip["bookings"] else None
+
+
+def gaps(trip: dict) -> list[str]:
+    notes = []
+    for direction in directions(trip):
+        for operator, check in trip["checks"][direction].items():
+            if check["status"] not in ("ok", "no_trains", "not_served"):
+                notes.append(f"{operator} {direction}: {check['status'].replace('_', ' ')}")
+    return notes
+
+
+def trip_number(plan: dict, n: int) -> dict:
+    for trip in plan["trips"]:
+        if trip["n"] == n:
+            return trip
+    raise UsageError(f"Plan {plan['name']!r} has no trip {n}.")
+
+
+def pin(plan: dict, trip: dict, direction: str, service: str) -> None:
+    if is_locked(trip):
+        raise UsageError(f"Trip {trip['n']} has an open or paid booking. It cannot change.")
+    if service == "auto":
+        trip["pins"].pop(direction, None)
+        return
+    wanted = service.lower().lstrip("0")
+    hits = [t for t in map(Train.from_dict, trip["trains"][direction])
+            if wanted in (t.key.lower(), t.service.lstrip("0"), f"{t.leaves:%H:%M}".lstrip("0"))
+            or service.lower() == f"{t.operator}:{t.leaves:%H:%M}"]
+    if len(hits) != 1:
+        problem = "No train matches" if not hits else "Several trains match"
+        options = ", ".join(f"{t.operator}:{t.leaves:%H:%M}" for t in (hits or map(Train.from_dict,
+                                                                                 trip["trains"][direction])))
+        raise UsageError(f"{problem} {service!r}. Options: {options or 'none'}.")
+    if not hits[0].cheapest:
+        raise UsageError(f"The train {service!r} is full.")
+    trip["pins"][direction] = hits[0].key
+
+
+def set_iryo(plan: dict, trip: dict, direction: str, trains: list[Train]) -> None:
+    trip["trains"][direction] = [t for t in trip["trains"][direction] if t["operator"] != "iryo"]
+    rule = Rule.parse(plan[direction])
+    inside = [t for t in trains if rule.window.contains(t.leaves)]
+    trip["trains"][direction] += [t.to_dict() for t in inside]
+    trip["checks"][direction]["iryo"] = {"status": "ok" if inside else "no_trains", "message": None}
+    choose(plan, trip)
+
+
+def save(plan: dict) -> None:
+    store.save_plan(plan)
