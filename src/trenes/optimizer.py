@@ -1,0 +1,215 @@
+from bisect import bisect_right
+from dataclasses import dataclass, field
+from datetime import datetime, time
+from operator import itemgetter
+
+from . import planner
+from .errors import UsageError
+from .models import Train
+from .schedule import parse_day
+
+
+@dataclass(frozen=True)
+class Choice:
+    n: int
+    trains: dict[str, str]
+    total_cents: int
+    minutes: int
+    changes: int
+    payments: int
+    discomfort: int
+    estimated: bool
+
+
+@dataclass(frozen=True)
+class Missing:
+    n: int
+    reason: str
+
+
+@dataclass
+class Outcome:
+    budget_cents: int | None
+    locked_cents: int
+    choices: list[Choice]
+    missing: list[Missing] = field(default_factory=list)
+
+    @property
+    def total_cents(self) -> int:
+        return self.locked_cents + sum(c.total_cents for c in self.choices)
+
+    @property
+    def minutes(self) -> int:
+        return sum(c.minutes for c in self.choices)
+
+    @property
+    def changes(self) -> int:
+        return sum(c.changes for c in self.choices)
+
+    @property
+    def payments(self) -> int:
+        return sum(c.payments for c in self.choices)
+
+    @property
+    def discomfort(self) -> int:
+        return sum(c.discomfort for c in self.choices)
+
+    @property
+    def estimated(self) -> bool:
+        return any(c.estimated for c in self.choices)
+
+    @property
+    def short_cents(self) -> int:
+        return 0 if self.budget_cents is None else max(0, self.total_cents - self.budget_cents)
+
+    @property
+    def fits(self) -> bool:
+        return not self.short_cents
+
+    def to_dict(self) -> dict:
+        return {"budget_cents": self.budget_cents, "total_cents": self.total_cents, "locked_cents": self.locked_cents,
+                "short_cents": self.short_cents, "fits": self.fits, "estimated": self.estimated,
+                "minutes": self.minutes, "changes": self.changes, "payments": self.payments,
+                "trips": [{"n": c.n, "trains": c.trains, "total_cents": c.total_cents, "minutes": c.minutes,
+                           "changes": c.changes, "payments": c.payments, "estimated": c.estimated}
+                          for c in self.choices],
+                "missing": [{"n": m.n, "reason": m.reason} for m in self.missing]}
+
+
+def _in_time(trip: dict, direction: str, train: Train, limit: time | None) -> bool:
+    if limit is None:
+        return True
+    arrives = train.arrives
+    return arrives <= datetime.combine(parse_day(trip[direction]), limit, arrives.tzinfo)
+
+
+def _front(plan: dict, trip: dict, arrive_by: dict[str, time]) -> list[Choice] | str:
+    ways = planner.directions(trip)
+    sides = []
+    for way in ways:
+        trains = planner.candidates(plan, trip, way)
+        word = planner.DIRECTION_WORDS[way]
+        if not trains:
+            return f"{word}: {planner.problem(plan, trip, way) or 'sin trenes'}"
+        trains = [t for t in trains if _in_time(trip, way, t, arrive_by.get(way))]
+        if not trains:
+            return f"{word}: ningún tren llega antes de las {arrive_by[way]:%H:%M}"
+        sides.append([(t.cheapest.total_cents, t.minutes, t.changes, t.operator, t.leaves, t.arrives, t)
+                      for t in trains])
+    joint = {o for o in plan["operators"] if len(ways) == 2 and planner.one_booking(trip, o)}
+    if len(ways) == 2:
+        pairs = [(a[0] + b[0], a[1] + b[1], a[2] + b[2], 1 if a[3] == b[3] and a[3] in joint else 2, (a[6], b[6]))
+                 for a in sides[0] for b in sides[1] if b[4] > a[5]]
+    else:
+        pairs = [(a[0], a[1], a[2], 1, (a[6],)) for a in sides[0]]
+    if not pairs:
+        return "ninguna vuelta sale después de que llegue la ida"
+    rated = [(cents, (minutes * planner.CENTS_PER_HOUR // 60 + changes * planner.CENTS_PER_CHANGE) * plan["adults"]
+              + payments * planner.CENTS_PER_BOOKING, minutes, changes, payments, trains)
+             for cents, minutes, changes, payments, trains in pairs]
+    rated.sort(key=itemgetter(0, 1))
+    front: list[Choice] = []
+    for cents, discomfort, minutes, changes, payments, trains in rated:
+        if not front or discomfort < front[-1].discomfort:
+            front.append(Choice(trip["n"], {d: t.key for d, t in zip(ways, trains)}, cents, minutes, changes, payments,
+                                discomfort, any(t.estimated for t in trains)))
+    return front
+
+
+def _prepare(plan: dict, arrive_by: dict[str, time] | None) -> tuple[int, list[list[Choice]], list[Missing]]:
+    locked, fronts, missing = 0, [], []
+    for trip in plan["trips"]:
+        if trip["skip"]:
+            continue
+        if planner.is_locked(trip):
+            locked += planner.total(trip) or 0
+            continue
+        front = _front(plan, trip, arrive_by or {})
+        if isinstance(front, str):
+            missing.append(Missing(trip["n"], front))
+        else:
+            fronts.append(front)
+    return locked, fronts, missing
+
+
+def _steps(front: list[Choice]) -> list[tuple[int, int]]:
+    hull: list[Choice] = []
+    for c in front:
+        while len(hull) > 1:
+            a, b = hull[-2:]
+            if ((a.discomfort - b.discomfort) * (c.total_cents - b.total_cents)
+                    > (b.discomfort - c.discomfort) * (b.total_cents - a.total_cents)):
+                break
+            hull.pop()
+        hull.append(c)
+    return [(b.total_cents - a.total_cents, a.discomfort - b.discomfort) for a, b in zip(hull, hull[1:])]
+
+
+def _curves(fronts: list[list[Choice]]) -> list[tuple[list[int], list[int]]]:
+    curves = [([0], [0])]
+    steps: list[tuple[int, int]] = []
+    base_cents = base_discomfort = 0
+    for front in reversed(fronts):
+        base_cents += front[0].total_cents
+        base_discomfort += front[0].discomfort
+        steps = sorted(steps + _steps(front), key=lambda s: s[0] / s[1])
+        cents, discomfort = [base_cents], [base_discomfort]
+        for cost, gain in steps:
+            cents.append(cents[-1] + cost)
+            discomfort.append(discomfort[-1] - gain)
+        curves.append((cents, discomfort))
+    return curves[::-1]
+
+
+def _solve(fronts: list[list[Choice]], room: int) -> list[Choice]:
+    curves = _curves(fronts)
+    if curves[0][0][0] > room:
+        return [front[0] for front in fronts]
+    states: list[tuple] = [(0, 0, None, None)]
+    ceiling = curves[0][1][0]
+    for front, (cents, discomfort) in zip(fronts, curves[1:]):
+        options = [(c.total_cents, c.discomfort, c) for c in front]
+        grown = [(s[0] + cost, s[1] + pain, s, c) for s in states for cost, pain, c in options
+                 if s[0] + cost + cents[0] <= room]
+        grown.sort(key=itemgetter(0, 1))
+        bounded = []
+        lowest = None
+        for state in grown:
+            if lowest is not None and state[1] >= lowest:
+                continue
+            lowest = state[1]
+            left = room - state[0]
+            at = bisect_right(cents, left) - 1
+            reached = state[1] + discomfort[at]
+            ceiling = min(ceiling, reached)
+            if at + 1 < len(cents):
+                reached -= (left - cents[at]) * (discomfort[at] - discomfort[at + 1]) // (cents[at + 1] - cents[at])
+            bounded.append((reached, state))
+        states = [state for bound, state in bounded if bound <= ceiling]
+    state = min(states, key=itemgetter(1, 0))
+    chosen = []
+    while state[2] is not None:
+        chosen.append(state[3])
+        state = state[2]
+    return chosen[::-1]
+
+
+def optimise(plan: dict, budget_cents: int, arrive_by: dict[str, time] | None = None) -> Outcome:
+    if budget_cents < 0:
+        raise UsageError("El presupuesto no puede ser negativo.")
+    locked, fronts, missing = _prepare(plan, arrive_by)
+    return Outcome(budget_cents, locked, _solve(fronts, budget_cents - locked), missing)
+
+
+def frontier(plan: dict, arrive_by: dict[str, time] | None = None, points: int = 5) -> list[Outcome]:
+    if points < 1:
+        raise UsageError("Pide al menos una alternativa.")
+    locked, fronts, missing = _prepare(plan, arrive_by)
+    low, high = sum(f[0].total_cents for f in fronts), sum(f[-1].total_cents for f in fronts)
+    rooms = [low + (high - low) * i // max(points - 1, 1) for i in range(points)]
+    found: list[Outcome] = []
+    for room in rooms:
+        outcome = Outcome(None, locked, _solve(fronts, room), missing)
+        if not found or outcome.total_cents != found[-1].total_cents:
+            found.append(outcome)
+    return found
