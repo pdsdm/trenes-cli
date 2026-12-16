@@ -88,6 +88,26 @@ def _rank(query: str, station: Station) -> int | None:
     return None
 
 
+SHORT_NAMES = {
+    "atocha": "Atocha", "chamartin": "Chamartín", "sants": "Sants", "joaquin sorolla": "J. Sorolla",
+    "santa justa": "Santa Justa", "maria zambrano": "M. Zambrano", "julio anguita": "J. Anguita",
+    "fernando zobel": "F. Zóbel", "estacio del nord": "Est. Nord", "delicias": "Delicias",
+}
+
+
+def short_name(name: str) -> str:
+    plain = normalise(name)
+    for key, value in SHORT_NAMES.items():
+        if key in plain:
+            return value
+    name = name.replace(" - ", "-").replace(" (Todas)", "")
+    return name if len(name) <= 20 else name[:19] + "…"
+
+
+def title_name(name: str) -> str:
+    return name.replace(" (Todas)", "")
+
+
 def _ranked(query: str) -> list[tuple[int, Station]]:
     hits = [(r, s) for s in all_stations() if (r := _rank(query, s)) is not None]
     return sorted(hits, key=lambda h: (h[0], not h[1].group, not h[1].main, len(h[1].name), h[1].name))

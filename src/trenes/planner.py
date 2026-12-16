@@ -4,13 +4,16 @@ from datetime import date, datetime, timezone
 
 from . import store
 from .errors import UsageError
-from .models import OPERATORS, SearchResult, Train
+from .models import OPERATORS, SearchResult, Train, euros
 from .operators import ouigo, renfe
 from .schedule import Rule, Window, parse_day
 from .stations import Station, iryo_serves, resolve
 
-PREFERENCES = ("price", "fastest", "earliest", "latest")
+PREFERENCES = ("best", "price", "fastest", "earliest", "latest")
 DIRECTIONS = ("out", "back")
+CENTS_PER_HOUR = 1200
+CENTS_PER_CHANGE = 1000
+CENTS_PER_BOOKING = 300
 LOCKED = ("opened", "paid", "unknown")
 
 
@@ -82,14 +85,14 @@ def request_for(plan: dict, trip: dict) -> Request:
 
 def new_plan(name: str, origin: Station, destination: Station, out: Rule, back: Rule | None,
              days: list[tuple[date, date | None]], people: list[str], adults: int, max_price: float | None,
-             prefer: str, operators: list[str]) -> dict:
+             prefer: str, operators: list[str], direct: bool = False) -> dict:
     if prefer not in PREFERENCES:
         raise UsageError(f"{prefer!r} is not a preference. Use {', '.join(PREFERENCES)}.")
     return {
         "version": 1, "name": name, "created": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "origin": origin.code, "destination": destination.code, "out": str(out), "back": str(back) if back else None,
         "people": people, "adults": adults, "max_price_cents": round(max_price * 100) if max_price else None,
-        "prefer": prefer, "operators": operators,
+        "prefer": prefer, "operators": operators, "direct": direct,
         "trips": [{"n": n, "out": a.isoformat(), "back": b.isoformat() if b else None, "skip": False, "pins": {},
                    "trains": {"out": [], "back": []}, "checks": {"out": {}, "back": {}}, "bookings": []}
                   for n, (a, b) in enumerate(days, 1)],
@@ -127,17 +130,21 @@ def candidates(plan: dict, trip: dict, direction: str) -> list[Train]:
     trains = [t for t in trains if t.cheapest and t.operator in plan["operators"]]
     if pin := trip["pins"].get(direction):
         return [t for t in trains if t.key == pin]
+    if plan.get("direct"):
+        trains = [t for t in trains if not t.changes]
     if plan["max_price_cents"] is not None:
         trains = [t for t in trains if t.cheapest.total_cents <= plan["max_price_cents"] * plan["adults"]]
     return trains
 
 
-def _score(prefer: str, trains: tuple[Train, ...]) -> tuple:
+def _score(prefer: str, trains: tuple[Train, ...], adults: int) -> tuple:
     total = sum(t.cheapest.total_cents for t in trains)
     bookings = len({t.operator for t in trains})
     minutes = sum(t.minutes for t in trains)
     clock = sum(t.leaves.hour * 60 + t.leaves.minute for t in trains)
-    order = {"price": (total, bookings, minutes), "fastest": (minutes, total, bookings),
+    comfort = minutes * CENTS_PER_HOUR // 60 + sum(t.changes for t in trains) * CENTS_PER_CHANGE
+    order = {"best": (total + comfort * adults + bookings * CENTS_PER_BOOKING, total),
+             "price": (total, bookings, minutes), "fastest": (minutes, total, bookings),
              "earliest": (clock, total, bookings), "latest": (-clock, total, bookings)}
     return (*order[prefer], tuple(t.key for t in trains))
 
@@ -151,7 +158,7 @@ def choose(plan: dict, trip: dict) -> None:
     trip["bookings"] = []
     if not options:
         return
-    best = min(options, key=lambda o: _score(plan["prefer"], o))
+    best = min(options, key=lambda o: _score(plan["prefer"], o, plan["adults"]))
     groups: list[list[tuple[str, Train]]] = []
     for direction, train in zip(DIRECTIONS, best):
         if groups and groups[-1][0][1].operator == train.operator != "iryo":
@@ -163,6 +170,25 @@ def choose(plan: dict, trip: dict) -> None:
         "total_cents": sum(t.cheapest.total_cents for _, t in group), "state": "planned", "locator": None,
         "updated": None,
     } for group in groups]
+
+
+def problem(plan: dict, trip: dict, direction: str) -> str | None:
+    if candidates(plan, trip, direction):
+        return None
+    trains = [Train.from_dict(t) for t in trip["trains"][direction]]
+    if not trains:
+        failed = any(c["status"] not in ("ok", "no_trains", "not_served", "not_checked")
+                     for c in trip["checks"][direction].values())
+        return "search failed" if failed else "no trains in the window"
+    priced = [t for t in trains if t.cheapest and not (plan.get("direct") and t.changes)]
+    if not priced:
+        return "no direct trains" if any(t.cheapest for t in trains) else "nothing available"
+    return f"cheapest is {euros(min(t.cheapest.total_cents for t in priced))}"
+
+
+def best_single(plan: dict, trip: dict, direction: str) -> Train | None:
+    return min(candidates(plan, trip, direction), key=lambda t: _score(plan["prefer"], (t,), plan["adults"]),
+               default=None)
 
 
 def train_of(trip: dict, direction: str, key: str) -> Train | None:

@@ -33,7 +33,10 @@ trenes mark february --trip 1 --state paid --locator ABC123
 
 - Windows: `16:00-21:00`, or `morning`, `afternoon`, `night`, `any` (`mañana`, `tarde`, `noche`). `tarde` is 15:00-21:00. `noche` is 19:00-23:59.
 - `--max-price` is for one person and one direction.
-- `--prefer` is `price`, `fastest`, `earliest` or `latest`.
+- `--prefer` is `best`, `price`, `fastest`, `earliest` or `latest`. `best` is the default. It adds to the price 12 € for each hour of travel and 10 € for each change, for each person, and 3 € for each extra payment.
+- `--direct` shows only trains without changes.
+- Dates: `2027-02-05`, `5/2`, `viernes`, `today`, `tomorrow`.
+- `search` hides a connection when another train is better in time, price and changes. `--all` shows it. `--open iryo` opens the page of the operator.
 - All totals are for all travellers.
 - `--json` is available on `search`, `plan`, `show`, `edit`, `refresh`, `plans` and `stations`.
 

@@ -124,3 +124,16 @@ def test_iryo_prices_enter_the_plan(plan, opened, monkeypatch):
 def test_search_json(market):
     data = json.loads(call("search", "Madrid", "Barcelona", "-d", "2027-02-05", "--json").output)
     assert {r["operator"]: r["status"] for r in data["out"]} == {"renfe": "ok", "ouigo": "ok", "iryo": "not_checked"}
+
+
+def test_no_match_says_why(market):
+    result = call("plan", "Madrid", "Barcelona", "--out", "fri", "--month", "2027-02", "--max-price", "24", "--name", "low")
+    assert "cheapest is 50.00\u00a0€" in result.output and "4 trips without a match" in result.output
+
+
+def test_best_counts_time_and_changes(train):
+    from datetime import date
+    day = date(2027, 2, 5)
+    slow, fast = train("ouigo", day, "10:00", "16:00", 3000), train("renfe", day, "10:00", "13:00", 4000)
+    assert min((slow, fast), key=lambda t: planner._score("best", (t,), 1)) is fast
+    assert min((slow, fast), key=lambda t: planner._score("price", (t,), 1)) is slow

@@ -5,16 +5,19 @@ from datetime import date
 from typing import Annotated, Optional
 
 import typer
+from rich import box
 from rich.console import Console
 from rich.markup import escape
 from rich.table import Table
 
 from . import __version__, planner, purchase, store
 from .errors import TrenesError, UsageError
-from .models import OPERATORS, Train, euros
+from .models import OPERATORS, Train, adults_text, euros, useful
 from .operators import iryo as iryo_shop
+from .operators import ouigo as ouigo_shop
+from .operators import renfe as renfe_shop
 from .schedule import Rule, Window, expand, month_range, parse_day, parse_time
-from .stations import find, resolve
+from .stations import find, normalise, resolve, short_name, title_name
 
 app = typer.Typer(no_args_is_help=True, add_completion=False, rich_markup_mode=None, pretty_exceptions_enable=False,
                   help="Search, plan and buy trains in Spain: Renfe, Ouigo and Iryo.")
@@ -26,6 +29,7 @@ err = Console(stderr=True)
 Json = Annotated[bool, typer.Option("--json", help="Print JSON.")]
 For = Annotated[Optional[str], typer.Option("--for", help="People, separated by commas.")]
 Adults = Annotated[Optional[int], typer.Option("--adults", min=1, max=9, help="Number of adults without names.")]
+Direct = Annotated[bool, typer.Option("--direct", help="Only trains without changes.")]
 Operators = Annotated[Optional[str], typer.Option("--operators", help="renfe,ouigo,iryo")]
 COLOURS = {"renfe": "magenta", "ouigo": "cyan", "iryo": "red"}
 STATE_COLOURS = {"paid": "green", "opened": "yellow", "unknown": "yellow", "failed": "red"}
@@ -62,10 +66,56 @@ def label(operator: str) -> str:
     return f"[{COLOURS[operator]}]{operator}[/]"
 
 
-def train_text(train: Train | None) -> str:
-    if train is None:
-        return "-"
-    return f"{label(train.operator)} {train.leaves:%H:%M}-{train.arrives:%H:%M} {euros(train.cheapest and train.cheapest.total_cents)}"
+def kind_text(train: Train) -> str:
+    kinds = dict.fromkeys(k.strip().upper().removeprefix("AVE ") for k in train.kind.split("+"))
+    return f"[{COLOURS[train.operator]}]{escape('+'.join(kinds))}[/]"
+
+
+def service_text(train: Train) -> str:
+    return kind_text(train) + ("" if train.operator == "iryo" else f" {train.service}")
+
+
+def duration(train: Train) -> str:
+    return f"{train.minutes // 60}h{train.minutes % 60:02d}"
+
+
+def changes_text(train: Train) -> str:
+    return f"{train.changes} change{'s' * (train.changes > 1)}" if train.changes else "direct"
+
+
+def train_text(train: Train) -> str:
+    changes = f" {changes_text(train)}" if train.changes else ""
+    return f"{train.leaves:%H:%M}-{train.arrives:%H:%M} {kind_text(train)}{changes}"
+
+
+def train_table(trains: list[Train], title: str, chosen: str | None = None, sort: str = "time") -> Table:
+    priced = [t for t in trains if t.cheapest]
+    low = min((t.cheapest.total_cents for t in priced), default=None)
+    quick = min((t.minutes for t in priced), default=None)
+    ends = {"From": [short_name(t.origin) for t in trains], "To": [short_name(t.destination) for t in trains]}
+    varying = [k for k, values in ends.items() if len(set(values)) > 1]
+    fixed = [f"{k.lower()} {values[0]}" for k, values in ends.items()
+             if k not in varying and values and normalise(values[0]) not in normalise(title)]
+    table = Table("Departs", "Arrives", "Time", "", "Train", *varying, title=", ".join([title, *map(escape, fixed)]),
+                  box=box.SIMPLE_HEAD, title_justify="left", title_style="bold",
+                  pad_edge=False, padding=(0, 1, 0, 0))
+    table.add_column("Price", justify="right", no_wrap=True)
+    table.add_column("")
+    for t in sorted(trains, key=lambda t: t.leaves if sort == "time" else
+                    (t.cheapest is None, t.cheapest.total_cents if t.cheapest else 0, t.leaves)):
+        marks = []
+        if t.key == chosen:
+            marks.append("[bold]selected[/bold]")
+        if t.cheapest and t.cheapest.total_cents == low:
+            marks.append("[green]cheapest[/green]")
+        if t.cheapest and t.minutes == quick:
+            marks.append("[blue]fastest[/blue]")
+        names = {"From": short_name(t.origin), "To": short_name(t.destination)}
+        table.add_row(f"{t.leaves:%H:%M}", f"{t.arrives:%H:%M}", duration(t), changes_text(t), service_text(t),
+                      *(escape(names[k]) for k in varying),
+                      euros(t.cheapest.total_cents) if t.cheapest else "[dim]not available[/dim]", ", ".join(marks),
+                      style=None if t.cheapest else "dim")
+    return table
 
 
 @app.command()
@@ -84,12 +134,15 @@ def stations(query: str, as_json: Json = False) -> None:
 
 @app.command()
 def search(origin: str, destination: str,
-           day: Annotated[str, typer.Option("--date", "-d", help="YYYY-MM-DD, today or tomorrow.")],
+           day: Annotated[str, typer.Option("--date", "-d", help="2027-02-05, 5/2, viernes, today or tomorrow.")],
            back: Annotated[Optional[str], typer.Option("--return", "-r", help="Return date.")] = None,
            after: Annotated[str, typer.Option(help="Earliest departure, HH:MM.")] = "00:00",
            before: Annotated[str, typer.Option(help="Latest departure, HH:MM.")] = "23:59",
            people: For = None, adults: Adults = None, operators: Operators = None,
-           sort: Annotated[str, typer.Option(help="time or price")] = "time", as_json: Json = False) -> None:
+           sort: Annotated[str, typer.Option(help="time or price")] = "time", direct: Direct = False,
+           everything: Annotated[bool, typer.Option("--all", help="Also connections that another train beats.")] = False,
+           open_page: Annotated[Optional[str], typer.Option("--open", help="Open the page of an operator.")] = None,
+           as_json: Json = False) -> None:
     """Search one date, or one round trip."""
     a, b = resolve(origin), resolve(destination)
     first, last = parse_day(day), parse_day(back) if back else None
@@ -98,9 +151,14 @@ def search(origin: str, destination: str,
     _, count = party(people, adults)
     if sort not in ("time", "price"):
         raise UsageError("Sort is time or price.")
+    if open_page and open_page not in OPERATORS:
+        raise UsageError(f"Operators are {', '.join(OPERATORS)}.")
     window = Window(parse_time(after), parse_time(before))
     request = planner.Request(a, b, first, last, window, window, count)
     found = planner.search([request], operator_list(operators), progress)[0]
+    if direct:
+        for r in [r for results in found.values() for r in results]:
+            r.trains = [t for t in r.trains if not t.changes]
     if as_json:
         emit({"origin": a.to_dict(), "destination": b.to_dict(), "adults": count,
               "out": [r.to_dict() for r in found["out"]], "back": [r.to_dict() for r in found["back"]]})
@@ -108,54 +166,83 @@ def search(origin: str, destination: str,
         if as_json or not when:
             continue
         x, y = (a, b) if direction == "out" else (b, a)
-        table = Table("Train", "Departs", "Arrives", "Time", "From", "Changes", f"Total, {count} adult(s)",
-                      title=f"{escape(x.name)} → {escape(y.name)}  {when:%a %d %b %Y}")
         trains = [t for r in found[direction] for t in r.trains]
-        trains.sort(key=lambda t: t.leaves if sort == "time" else
-                    (t.cheapest is None, t.cheapest.total_cents if t.cheapest else 0, t.leaves))
-        for t in trains:
-            price = euros(t.cheapest.total_cents) if t.cheapest else "full"
-            table.add_row(f"{label(t.operator)} {t.service}", f"{t.leaves:%H:%M}", f"{t.arrives:%H:%M}",
-                          f"{t.minutes // 60}h{t.minutes % 60:02d}", escape(t.origin), str(t.changes), price)
-        out.print(table)
+        shown = trains if everything else useful(trains)
+        title = f"{escape(title_name(x.name))} → {escape(title_name(y.name))}, {when:%a %d %b %Y}, {adults_text(count)}"
+        if shown:
+            out.print(train_table(shown, title, sort=sort))
+        else:
+            out.print(f"[bold]{title}[/bold]: no trains.")
+        if len(shown) < len(trains):
+            out.print(f"[dim]Use --all to see {len(trains) - len(shown)} more: worse connections.[/dim]")
         for r in found[direction]:
-            if r.status == "not_checked":
-                out.print(f"{label('iryo')}: prices are only on its page:")
-                print(iryo_shop.link(x, y, when, count))
-            elif r.status not in ("ok", "not_served"):
-                out.print(f"{label(r.operator)}: {escape(r.message or 'no trains in this window')}")
+            if r.status == "not_checked" and open_page != "iryo":
+                out.print(f"{label('iryo')}: prices are only on its page. Add --open iryo to see it.")
+            elif r.status not in ("ok", "not_served", "not_checked", "no_trains"):
+                out.print(f"{label(r.operator)}: {escape(r.message or r.status)}")
+            elif r.message and r.status != "not_served":
+                out.print(f"[dim]{escape(r.message)}[/dim]")
+    if open_page:
+        open_search(open_page, a, b, first, last, count)
     results = [r for d in found.values() for r in d if r.status not in ("not_checked", "not_served")]
     if results and all(r.status not in ("ok", "no_trains") for r in results):
         raise typer.Exit(5)
 
 
+def open_search(operator: str, a, b, day: date, back: date | None, adults: int) -> None:
+    if not a.code_for(operator) or not b.code_for(operator):
+        raise UsageError(f"{operator} does not serve this route.")
+    if operator == "iryo":
+        urls = [iryo_shop.link(a, b, day, adults)] + ([iryo_shop.link(b, a, back, adults)] if back else [])
+    elif operator == "ouigo":
+        urls = [ouigo_shop.link(a, b, day, back, [{}] * adults)]
+    else:
+        urls = [renfe_shop.link(a, b, day, back)[0]]
+    for url in urls:
+        webbrowser.open(url)
+
+
 def show_plan(plan: dict) -> None:
     a, b = planner.stations(plan)
-    who = ", ".join(plan["people"]) or f"{plan['adults']} adult(s)"
-    limit = f", max {euros(plan['max_price_cents'])} each way per person" if plan["max_price_cents"] else ""
-    table = Table("#", "Out", "", "Back", "", "Total", "State",
-                  title=f"{plan['name']}: {escape(a.name)} → {escape(b.name)}, {who}{limit}")
+    who = ", ".join(plan["people"]) or adults_text(plan["adults"])
+    limit = f", limit {euros(plan['max_price_cents'])} for one person and direction" if plan["max_price_cents"] else ""
+    active = [t for t in plan["trips"] if not t["skip"]]
+    with_state = any(bk["state"] != "planned" for t in active for bk in t["bookings"]) or len(active) < len(plan["trips"])
+    round_trip = any(t["back"] for t in plan["trips"])
+    out.print(f"[bold]{plan['name']}: {escape(title_name(a.name))} → {escape(title_name(b.name))}, {who}{limit}[/bold]")
+    table = Table("#", "Out", "", "", *(["Back", "", ""] if round_trip else []), "Total",
+                  *(["State"] if with_state else []), box=box.SIMPLE_HEAD, pad_edge=False, padding=(0, 1, 0, 0))
+    for index in (1, 2, 4, 5) if round_trip else (1, 2):
+        table.columns[index].no_wrap = index in (1, 4)
+        table.columns[index].min_width = 9 if index in (1, 4) else 11
+    for index in (3, 6, 7) if round_trip else (3, 4):
+        table.columns[index].justify = "right"
+        table.columns[index].no_wrap = True
     for trip in plan["trips"]:
         chosen = {d: planner.train_of(trip, d, key) for bk in trip["bookings"] for d, key in bk["trains"].items()}
-        if trip["skip"]:
-            state = "[dim]skipped[/dim]"
-        elif not trip["bookings"]:
-            state = "[red]no match[/red]"
-        else:
-            state = ", ".join(f"[{STATE_COLOURS.get(bk['state'], 'white')}]{bk['state']}[/]"
-                              + (f" {escape(bk['locator'])}" if bk["locator"] else "") for bk in trip["bookings"])
-        table.add_row(str(trip["n"]), f"{date.fromisoformat(trip['out']):%a %d %b}", train_text(chosen.get("out")),
-                      f"{date.fromisoformat(trip['back']):%a %d %b}" if trip["back"] else "-",
-                      train_text(chosen.get("back")), euros(planner.total(trip)), state)
+        row = [str(trip["n"])]
+        for d in ("out", "back") if round_trip else ("out",):
+            train = chosen.get(d) or planner.best_single(plan, trip, d)
+            why = None if train else planner.problem(plan, trip, d)
+            day = date.fromisoformat(trip[d])
+            row += [f"{day:%a} {day.day} {day:%b}", f"[red]{why}[/red]" if why else train_text(train),
+                    euros(train.cheapest.total_cents) if train and train.cheapest else ""]
+        row.append(euros(planner.total(trip)) if trip["bookings"] else "[red]no match[/red]")
+        if with_state:
+            parts = [f"[{STATE_COLOURS.get(bk['state'], 'white')}]{bk['state']}[/]"
+                     + (f" {escape(bk['locator'])}" if bk["locator"] else "") for bk in trip["bookings"]]
+            row.append("skipped" if trip["skip"] else ", ".join(dict.fromkeys(parts)))
+        table.add_row(*row, style="dim" if trip["skip"] else None)
     out.print(table)
-    active = [t for t in plan["trips"] if not t["skip"]]
     amount = sum(planner.total(t) or 0 for t in active)
     payments = sum(len(t["bookings"]) for t in active)
-    out.print(f"Total {euros(amount)}. Payments: {payments}.")
+    missing = sum(not t["bookings"] for t in active)
+    out.print(f"Total {euros(amount)} for {adults_text(plan['adults'])}, in {payments} payment{'s' * (payments != 1)}."
+              + (f" {missing} trip{'s' * (missing != 1)} without a match." if missing else ""))
     unchecked = [t for t in active if not planner.is_locked(t)
                  and any("iryo" in g and "not checked" in g for g in planner.gaps(t))]
     if unchecked:
-        out.print(f"Iryo prices are not in {len(unchecked)} trip(s). Add them with `trenes iryo {plan['name']}`.")
+        out.print(f"Iryo prices are not included. Add them with `trenes iryo {plan['name']}`.")
     for trip in active:
         for note in planner.gaps(trip):
             if "not checked" not in note:
@@ -171,7 +258,8 @@ def plan(origin: str, destination: str,
          end: Annotated[Optional[str], typer.Option("--to", help="Last date, in place of --month.")] = None,
          people: For = None, adults: Adults = None,
          max_price: Annotated[Optional[float], typer.Option(min=1, help="Euros, one person, one direction.")] = None,
-         prefer: Annotated[str, typer.Option(help="price, fastest, earliest or latest")] = "price",
+         prefer: Annotated[str, typer.Option(help="best, price, fastest, earliest or latest")] = "best",
+         direct: Direct = False,
          operators: Operators = None, name: Annotated[Optional[str], typer.Option(help="Plan name.")] = None,
          replace: Annotated[bool, typer.Option("--replace", help="Replace a plan with the same name.")] = False,
          as_json: Json = False) -> None:
@@ -194,7 +282,8 @@ def plan(origin: str, destination: str,
                 raise UsageError(f"The plan {title!r} exists. Use --replace or a different --name.")
             if any(planner.is_locked(t) for t in store.load_plan(title)["trips"]):
                 raise UsageError(f"The plan {title!r} has open or paid bookings. Use a different --name.")
-        doc = planner.new_plan(title, a, b, go, ret, days, ids, count, max_price, prefer, operator_list(operators))
+        doc = planner.new_plan(title, a, b, go, ret, days, ids, count, max_price, prefer, operator_list(operators),
+                               direct)
         planner.refresh(doc, doc["trips"], progress)
         planner.save(doc)
     emit(doc) if as_json else show_plan(doc)
@@ -220,12 +309,10 @@ def show(name: str, trip: Annotated[Optional[int], typer.Option(help="Show all t
         return show_plan(doc)
     item = planner.trip_number(doc, trip)
     for direction in planner.directions(item):
-        table = Table("Option", "Arrives", "Time", "Total", title=f"Trip {trip} {direction}: {item[direction]}")
-        for t in sorted(map(Train.from_dict, item["trains"][direction]), key=lambda t: t.leaves):
-            table.add_row(f"{t.operator}:{t.leaves:%H:%M}", f"{t.arrives:%H:%M}",
-                          f"{t.minutes // 60}h{t.minutes % 60:02d}",
-                          euros(t.cheapest.total_cents) if t.cheapest else "full")
-        out.print(table)
+        trains = useful([Train.from_dict(t) for t in item["trains"][direction]])
+        chosen = next((bk["trains"][direction] for bk in item["bookings"] if direction in bk["trains"]), None)
+        out.print(train_table(trains, f"Trip {trip} {direction}, {date.fromisoformat(item[direction]):%a %d %b %Y}", chosen))
+    out.print(f"Change a train with `trenes edit {name} --trip {trip} --out renfe:18:27`.")
 
 
 @app.command()
@@ -404,7 +491,7 @@ def run_booking(doc: dict, item: dict, booking: dict, no_wait: bool) -> None:
     purchase.set_state(doc, booking, "opened")
     out.print(f"\n[bold]{title}: {euros(now)}[/bold]")
     for direction, train in purchase.trains_of(item, booking).items():
-        out.print(f"  {direction} {item[direction]} {train_text(train)} {train.service}")
+        out.print(f"  {direction} {item[direction]} {train_text(train)} {train.service} {euros(train.cheapest.total_cents)}")
     out.print(note)
     if not webbrowser.open(url):
         purchase.set_state(doc, booking, "planned")

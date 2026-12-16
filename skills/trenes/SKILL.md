@@ -13,6 +13,7 @@ Change the request into exact flags, run the CLI, and report the result.
 - `tarde` is 15:00-21:00 and `noche` is 19:00-23:59. Use exact times if the user gives them.
 - "todo el mes": `--month YYYY-MM`. Other periods: `--from` and `--to`.
 - Known travellers: `--for pep,ana`. Run `trenes people list` first. Other cases: `--adults N`.
+- "Lo más barato": `--prefer price`. "Lo más rápido": `--prefer fastest`. "Sin transbordos": `--direct`.
 - Ask only for a missing origin, destination or period.
 
 ## Commands
