@@ -9,35 +9,38 @@ Change the request into exact flags, run the CLI, and report the result.
 
 ## Map the request
 
-- "viernes por la tarde": `--out viernes@tarde`. "domingo por la noche": `--back domingo@noche`.
+- "viernes por la tarde": `--ida viernes@tarde`. "domingo por la noche": `--vuelta domingo@noche`.
 - `tarde` is 15:00-21:00 and `noche` is 19:00-23:59. Use exact times if the user gives them.
-- "todo el mes": `--month YYYY-MM`. Other periods: `--from` and `--to`.
-- Known travellers: `--for pep,ana`. Run `trenes people list` first. Other cases: `--adults N`.
-- "Lo más barato": `--prefer price`. "Lo más rápido": `--prefer fastest`. "Sin transbordos": `--direct`.
+- "todo el mes": `--mes febrero` or `--mes 2027-02`. Other periods: `--desde` and `--hasta`.
+- Known travellers: `--para pep,ana`. Run `trenes personas lista` first. Other cases: `--adultos N`.
+- "Familia numerosa": `--descuento familia-general` or `familia-especial`. Ask which category if it is not known. One value is for all adults. Use `familia-general,ninguno` when only the first adult has it. With `--para`, the discount comes from the stored person.
+- Other discounts: `dorada` (Renfe only) and `estudiante` (Ouigo only).
+- "Lo más barato": `--prefiere precio`. "Lo más rápido": `--prefiere rapido`. "Sin transbordos": `--directo`.
 - Ask only for a missing origin, destination or period.
 
 ## Commands
 
 ```sh
-trenes search Madrid Barcelona -d 2027-02-05 -r 2027-02-07 --json
-trenes plan Madrid Barcelona --out viernes@tarde --back domingo@noche --month 2027-02 --for pep,ana --name february --json
-trenes show february --trip 2
-trenes edit february --trip 2 --back renfe:20:30
-trenes refresh february
+trenes buscar Madrid Barcelona -d 2027-02-05 -r 2027-02-07 --json
+trenes plan Madrid Barcelona --ida viernes@tarde --vuelta domingo@noche --mes 2027-02 --para pep,ana --nombre feb --json
+trenes ver feb --viaje 2
+trenes editar feb --viaje 2 --vuelta renfe:20:30
+trenes actualizar feb
 ```
 
-Prices in JSON are in cents, for all travellers.
+Prices in JSON are in cents, for all travellers. `estimated: true` means that the CLI calculated the discount.
 
 ## Report
 
 - Give the total, the trains and the number of payments.
 - Say which operators failed or have no price. Do not say that a train is the cheapest of all if Iryo has the status `not_checked`.
-- For Iryo prices, ask the user to run `trenes iryo february` in a terminal.
+- For Iryo prices, ask the user to run `trenes iryo feb` in a terminal.
+- Say that a price with `estimated: true` is approximate.
 
 ## Purchase
 
 - Open a purchase only when the user approves that trip and its price in the conversation.
-- Open one booking: `trenes buy february --trip 1 --yes --no-wait`.
+- Open one booking: `trenes comprar feb --viaje 1 --si --sin-esperar`.
 - The user pays on the page. Never complete a payment.
-- Ask for the result, then run `trenes mark february --trip 1 --state paid --locator CODE`.
-- If the result is not clear, use `--state unknown` and do not open the booking again.
+- Ask for the result, then run `trenes marcar feb --viaje 1 --estado pagado --localizador CODE`.
+- If the result is not clear, use `--estado dudoso` and do not open the booking again.

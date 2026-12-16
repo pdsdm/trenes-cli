@@ -1,74 +1,93 @@
 # trenes
 
-Search, plan and buy trains in Spain from the terminal: Renfe, Ouigo and Iryo.
+Busca, planifica y compra trenes en España desde la terminal: Renfe, Ouigo e Iryo.
 
-Give one rule, for example "Friday afternoon out, Sunday night back, all month". The CLI finds each date, compares the operators and opens each booking for you to pay.
+Das una regla, por ejemplo «viernes por la tarde, vuelta el domingo por la noche, todo el mes». La CLI encuentra las fechas, compara los operadores y abre cada compra para que pagues.
 
-> Unofficial. Not affiliated with Renfe, Ouigo or Iryo. Their sites can change at any time.
+> No oficial. Sin relación con Renfe, Ouigo o Iryo. Sus webs pueden cambiar en cualquier momento.
 
-## Install
+## Instalar
 
-You need Python 3.12, [uv](https://docs.astral.sh/uv/) and Google Chrome on macOS or Linux. Ouigo search uses Chrome.
+Necesitas Python 3.12, [uv](https://docs.astral.sh/uv/) y Google Chrome, en macOS o Linux. Chrome se usa para buscar en Ouigo.
 
 ```sh
 uv tool install .
 trenes --help
 ```
 
-## Use
+## Usar
 
 ```sh
-trenes people add ana --name Ana --surname "García López"
-trenes search Madrid Barcelona -d 2027-02-05 -r 2027-02-07 --after 16:00
-trenes plan Madrid Barcelona --out viernes@tarde --back domingo@noche \
-  --month 2027-02 --for ana --max-price 60 --name february
-trenes iryo february
-trenes show february --trip 2
-trenes edit february --trip 2 --back renfe:20:30
-trenes edit february --trip 3 --skip
-trenes refresh february
-trenes buy february
-trenes mark february --trip 1 --state paid --locator ABC123
+trenes personas añadir ana --nombre Ana --apellidos "García López" --descuento familia-general
+trenes buscar Madrid Barcelona -d viernes --desde 16:00
+trenes buscar Madrid Barcelona -d 5/2 -r 7/2 --adultos 2 --descuento familia-general,ninguno
+trenes plan Madrid Barcelona --ida viernes@tarde --vuelta domingo@noche --mes febrero \
+  --para ana --max 60 --nombre feb
+trenes iryo feb
+trenes ver feb --viaje 2
+trenes editar feb --viaje 2 --vuelta renfe:20:30
+trenes editar feb --viaje 3 --saltar
+trenes actualizar feb
+trenes comprar feb
+trenes marcar feb --viaje 1 --estado pagado --localizador ABC123
 ```
 
-- Windows: `16:00-21:00`, or `morning`, `afternoon`, `night`, `any` (`mañana`, `tarde`, `noche`). `tarde` is 15:00-21:00. `noche` is 19:00-23:59.
-- `--max-price` is for one person and one direction.
-- `--prefer` is `best`, `price`, `fastest`, `earliest` or `latest`. `best` is the default. It adds to the price 12 € for each hour of travel and 10 € for each change, for each person, and 3 € for each extra payment.
-- `--direct` shows only trains without changes.
-- Dates: `2027-02-05`, `5/2`, `viernes`, `today`, `tomorrow`.
-- `search` hides a connection when another train is better in time, price and changes. `--all` shows it. `--open iryo` opens the page of the operator.
-- All totals are for all travellers.
-- `--json` is available on `search`, `plan`, `show`, `edit`, `refresh`, `plans` and `stations`.
+- Franjas: `16:00-21:00`, o `mañana` (06:00-13:00), `tarde` (15:00-21:00), `noche` (19:00-23:59) y `cualquiera`.
+- Fechas: `2027-02-05`, `5/2`, `viernes`, `hoy`, `mañana`. Meses: `febrero` o `2027-02`.
+- `--max` es por persona y trayecto, con el descuento incluido.
+- `--prefiere` es `mejor`, `precio`, `rapido`, `primero` o `ultimo`. `mejor` suma al precio 12 € por hora de viaje y 10 € por transbordo, por persona, y 3 € por cada pago.
+- `--directo` muestra solo trenes sin transbordo.
+- `buscar` oculta una conexión si otro tren es mejor en hora, precio y transbordos. `--todo` la muestra. `--abrir iryo` abre la web del operador.
+- Los totales son para todos los viajeros.
+- `--json` funciona en `buscar`, `plan`, `ver`, `editar`, `actualizar`, `planes` y `estaciones`. Los precios van en céntimos.
+- Los nombres en inglés (`search`, `buy`, `--back`…) también funcionan.
 
-## Operators
+## Descuentos
 
-| | Prices | Purchase link |
+| Descuento | Renfe | Ouigo | Iryo |
+|---|---|---|---|
+| `familia-general` | 20 % | 20 % | 20 % |
+| `familia-especial` | 50 % | 50 % | 50 % |
+| `dorada` | 25 %. Avant en fin de semana y regionales, 40 %. Avlo, nada | No | No |
+| `estudiante` (ISIC) | No | 10 % | No |
+
+- Ouigo da el precio final y el enlace ya lleva el descuento.
+- En Renfe e Iryo la CLI calcula el precio y lo marca con `≈`. Añades el descuento en la web, y allí ves el precio final.
+- La familia numerosa no tiene descuento de Renfe en los trenes entre España y Francia.
+- La CLI no pide ni guarda el número del carné. Lo escribes en la web.
+
+## Operadores
+
+| | Precios | Enlace de compra |
 |---|---|---|
-| Renfe | Automatic | Route. Also the date before 25 January 2027 |
-| Ouigo | Automatic, with Chrome | Train, fare, travellers and names |
-| Iryo | You copy the page, the CLI reads the clipboard | Route and date |
+| Renfe | Automáticos | Ruta y fechas. Eliges personas, descuento y tren |
+| Ouigo | Automáticos, con Chrome | Trenes, tarifa, viajeros, nombres y descuento |
+| Iryo | Copias la página y la CLI lee el portapapeles | Ruta y fecha |
 
-Iryo blocks automated browsers. `trenes iryo` opens its page in your normal browser. Select all, copy, and press Enter. The CLI reads the text and asks you to confirm the trains. You can also enter a train by hand.
+Iryo bloquea los navegadores automáticos. `trenes iryo` abre su web en tu navegador normal. Selecciona todo, copia y pulsa Intro. La CLI te pide confirmar los trenes. También puedes escribir un tren a mano.
 
-## Purchase
+Renfe usa dos webs: la antigua hasta el 24 de enero de 2027 y la nueva desde el 25. Una ida y vuelta que cruza esa fecha necesita dos compras.
 
-`trenes buy` checks each price again, opens the page and waits for your answer. You always pay on the operator's page. The CLI does not store card data and does not press a payment button.
+## Comprar
 
-A complete Ouigo link creates a temporary booking on the Ouigo site. Open it only when you want to buy.
+`trenes comprar` comprueba otra vez cada precio, abre la web, te dice los pasos y espera tu respuesta. Siempre pagas en la web del operador. La CLI no guarda datos de tarjetas bancarias y no pulsa ningún botón de pago.
 
-The CLI records each booking before it opens the page. It does not open a booking again until you give its result.
+Un enlace completo de Ouigo crea una reserva temporal en su web. Ábrelo solo si quieres comprar.
 
-## Limits
+La CLI apunta cada compra antes de abrir la web. No la abre otra vez hasta que das el resultado.
 
-- Adults only. No discount cards, children or seat selection.
-- A booking can have 9 travellers.
-- The terms of an operator can prohibit automated search. The [Ouigo terms](https://www.ouigo.com/es/condiciones-generales-de-venta-ouigo) prohibit robots that extract site content. Use `--operators renfe,iryo` to leave Ouigo out.
-- The fare conditions are not compared. Read them on the page before you pay.
+## Límites
 
-## Data
+- Solo adultos. Sin niños ni elección de asiento.
+- Un descuento por persona.
+- Una compra admite 9 viajeros.
+- Las condiciones de un operador pueden prohibir la búsqueda automática. Las [condiciones de Ouigo](https://www.ouigo.com/es/condiciones-generales-de-venta-ouigo) prohíben los robots que extraen contenido. Usa `--operadores renfe,iryo` para no consultar Ouigo.
+- La CLI no compara las condiciones de las tarifas. Léelas en la web antes de pagar.
 
-Plans and travellers are in `~/.config/trenes`. Only your user can read the files. There is no server and no telemetry. A Ouigo purchase link contains the names of the travellers.
+## Datos
 
-## Credits
+Los planes y los viajeros están en `~/.config/trenes`. Solo tu usuario puede leerlos. No hay servidor ni telemetría. Un enlace de compra de Ouigo contiene los nombres de los viajeros y su tipo de descuento.
 
-Parts of the code come from [renfe-cli](https://github.com/luisgonzaleznf/renfe-cli) by Luis González and [ouigo-iryo](https://github.com/zheng2026/ouigo-iryo) by Jade Zheng. Both use the MIT licence. See `licenses/`.
+## Créditos
+
+Partes del código vienen de [renfe-cli](https://github.com/luisgonzaleznf/renfe-cli), de Luis González, y de [ouigo-iryo](https://github.com/zheng2026/ouigo-iryo), de Jade Zheng. Los dos usan la licencia MIT. Mira `licenses/`.
