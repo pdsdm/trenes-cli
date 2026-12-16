@@ -40,8 +40,8 @@ Operators = Annotated[Optional[str], typer.Option("--operadores", "--operators",
 Origin = Annotated[str, typer.Argument(metavar="ORIGEN")]
 Destination = Annotated[str, typer.Argument(metavar="DESTINO")]
 PlanName = Annotated[str, typer.Argument(metavar="PLAN")]
-TripNumber = Annotated[int, typer.Option("--viaje", "--trip", help="Número del viaje.")]
-OneTrip = Annotated[Optional[int], typer.Option("--viaje", "--trip", help="Solo este viaje.")]
+TripNumber = Annotated[int, typer.Option("--viaje", "--trip", min=1, help="Número del viaje.")]
+OneTrip = Annotated[Optional[int], typer.Option("--viaje", "--trip", min=1, help="Solo este viaje.")]
 COLOURS = {"renfe": "magenta", "ouigo": "cyan", "iryo": "red"}
 STATE_COLOURS = {"paid": "green", "opened": "yellow", "unknown": "yellow", "failed": "red"}
 STATE_WORDS = {"planned": "pendiente", "opened": "abierto", "paid": "pagado", "failed": "no pagado", "unknown": "dudoso"}
@@ -408,6 +408,7 @@ def edit(name: PlanName, trip: TripNumber,
                                                       help="Quita o recupera el viaje.")] = None,
          outbound: Annotated[Optional[str], typer.Option("--ida", "--out", help="renfe:18:27, o auto")] = None,
          inbound: Annotated[Optional[str], typer.Option("--vuelta", "--back", help="ouigo:20:28, o auto")] = None,
+         no_limit: Annotated[bool, typer.Option("--sin-maximo", help="Acepta un tren que supera el máximo.")] = False,
          as_json: Json = False) -> None:
     """Salta un viaje o elige otro tren."""
     with store.lock():
@@ -419,7 +420,7 @@ def edit(name: PlanName, trip: TripNumber,
             if service:
                 if direction == "back" and not item["back"]:
                     raise UsageError("Este viaje no tiene vuelta.")
-                planner.pin(doc, item, direction, service)
+                planner.pin(doc, item, direction, service, no_limit)
         planner.choose(doc, item)
         planner.save(doc)
     emit(doc) if as_json else show_plan(doc)
@@ -569,7 +570,7 @@ def buy(name: PlanName, trip: OneTrip = None,
         stuck = [t["n"] for t in items for bk in t["bookings"] if bk["state"] in ("opened", "unknown")]
         today = parse_day("today")
         work = [(t, bk) for t in items for bk in t["bookings"]
-                if bk["state"] in ("planned", "failed") and parse_day(t["out"]) >= today]
+                if bk["state"] in ("planned", "failed") and t["n"] not in stuck and parse_day(t["out"]) >= today]
         if dry_run:
             for item, booking in work:
                 url, steps = purchase.link(doc, item, booking, with_names=False)
@@ -586,38 +587,45 @@ def buy(name: PlanName, trip: OneTrip = None,
         if not yes and not confirm(
                 f"¿Abrir {len(work)} compra{'s' * (len(work) != 1)} por {euros(amount)}? Pagas en cada web"):
             return
-        for item, booking in work:
-            run_booking(doc, item, booking, no_wait)
+        for item in dict((t["n"], t) for t, _ in work).values():
+            buy_trip(doc, item, [bk for t, bk in work if t is item], no_wait)
             if no_wait:
                 return
         show_plan(doc)
 
 
-def run_booking(doc: dict, item: dict, booking: dict, no_wait: bool) -> None:
+def buy_trip(doc: dict, item: dict, bookings: list[dict], no_wait: bool) -> None:
+    advice = f"Ejecuta `trenes actualizar {doc['name']}`."
+    for booking in bookings if len(bookings) > 1 else []:
+        if problem := purchase.check(doc, item, booking).problem:
+            text = f"Viaje {item['n']}, {booking['operator']}: {problem}. No abro ninguna compra de este viaje. {advice}"
+            if no_wait:
+                raise UsageError(text)
+            err.print(escape(text))
+            return
+    for index, booking in enumerate(bookings):
+        state = run_booking(doc, item, booking, no_wait, advice)
+        if no_wait or state == "unknown":
+            return
+        if state != "paid" and index + 1 < len(bookings) and not confirm(
+                f"Viaje {item['n']}: falta una parte. ¿Abrir la otra compra de este viaje?"):
+            return
+
+
+def run_booking(doc: dict, item: dict, booking: dict, no_wait: bool, advice: str) -> str:
     title = f"Viaje {item['n']}, {booking['operator']}"
     approved = booking["total_cents"]
-    try:
-        now = purchase.recheck(doc, item, booking)
-    except UsageError as error:
-        if no_wait:
-            raise
-        err.print(f"{title}: {escape(error.message)} La compra sigue pendiente.")
-        return
-    limit = purchase.limit_cents(doc, item, booking)
-    problem = None
-    if now is None:
-        problem = "el tren está completo o ya no existe"
-    elif limit is not None and now > limit:
-        problem = f"el precio es ahora {euros(now)}, mayor que el máximo"
-    elif now > approved and (no_wait or not confirm(
+    checked = purchase.check(doc, item, booking)
+    problem, now = checked.problem, checked.total_cents
+    if not problem and now > approved and (no_wait or not confirm(
             f"{title}: el precio ha pasado de {euros(approved)} a {euros(now)}. ¿Continuar?")):
         problem = f"el precio ha pasado de {euros(approved)} a {euros(now)}"
     if problem:
         if no_wait:
-            raise UsageError(f"{title}: {problem}. Ejecuta `trenes actualizar {doc['name']}`.")
-        err.print(f"{title}: {problem}. La compra sigue pendiente. Ejecuta `trenes actualizar {doc['name']}`.")
-        return
-    booking["total_cents"] = now
+            raise UsageError(f"{title}: {problem}. {advice}")
+        err.print(escape(f"{title}: {problem}. La compra sigue pendiente. {advice}"))
+        return booking["state"]
+    purchase.accept(item, booking, checked)
     url, steps = purchase.link(doc, item, booking)
     purchase.set_state(doc, booking, "opened")
     out.print(f"\n[bold]{title}: {booking_price(item, booking)}[/bold]")
@@ -631,7 +639,7 @@ def run_booking(doc: dict, item: dict, booking: dict, no_wait: bool) -> None:
         raise UsageError("No se ha abierto el navegador.")
     if no_wait:
         out.print(f"Después de pagar, ejecuta `trenes marcar {doc['name']} --viaje {item['n']} --estado pagado`.")
-        return
+        return "opened"
     answer = ""
     while answer not in ("p", "n", "d"):
         answer = typer.prompt("Resultado: [p]agado, [n]o pagado, [d]udoso").strip().lower()[:1]
@@ -640,6 +648,7 @@ def run_booking(doc: dict, item: dict, booking: dict, no_wait: bool) -> None:
         purchase.set_state(doc, booking, "paid", locator or None)
     else:
         purchase.set_state(doc, booking, "failed" if answer == "n" else "unknown")
+    return booking["state"]
 
 
 @command("marcar", "mark")

@@ -152,9 +152,8 @@ def candidates(plan: dict, trip: dict, direction: str) -> list[Train]:
     return trains
 
 
-def _score(prefer: str, trains: tuple[Train, ...], adults: int) -> tuple:
+def _score(prefer: str, trains: tuple[Train, ...], adults: int, bookings: int = 1) -> tuple:
     total = sum(t.cheapest.total_cents for t in trains)
-    bookings = len({t.operator for t in trains})
     minutes = sum(t.minutes for t in trains)
     clock = sum(t.leaves.hour * 60 + t.leaves.minute for t in trains)
     comfort = minutes * CENTS_PER_HOUR // 60 + sum(t.changes for t in trains) * CENTS_PER_CHANGE
@@ -168,6 +167,11 @@ def one_booking(trip: dict, operator: str) -> bool:
     return operator == "ouigo" or operator == "renfe" and renfe.same_shop(parse_day(trip["out"]), parse_day(trip["back"]))
 
 
+def payments(trip: dict, trains: tuple[Train, ...]) -> int:
+    together = len(trains) == 2 and trains[0].operator == trains[1].operator and one_booking(trip, trains[0].operator)
+    return 1 if together else len(trains)
+
+
 def choose(plan: dict, trip: dict) -> None:
     if is_locked(trip):
         return
@@ -177,7 +181,7 @@ def choose(plan: dict, trip: dict) -> None:
     trip["bookings"] = []
     if not options:
         return
-    best = min(options, key=lambda o: _score(plan["prefer"], o, plan["adults"]))
+    best = min(options, key=lambda o: _score(plan["prefer"], o, plan["adults"], payments(trip, o)))
     groups: list[list[tuple[str, Train]]] = []
     for direction, train in zip(DIRECTIONS, best):
         if groups and groups[-1][0][1].operator == train.operator and one_booking(trip, train.operator):
@@ -238,11 +242,19 @@ def trip_number(plan: dict, n: int) -> dict:
     raise UsageError(f"El plan {plan['name']!r} no tiene el viaje {n}.")
 
 
-def pin(plan: dict, trip: dict, direction: str, service: str) -> None:
+def above_limit(plan: dict, trip: dict, direction: str, train: Train) -> bool:
+    limit = plan["max_price_cents"]
+    return (limit is not None and direction not in trip.get("no_limit", [])
+            and train.cheapest.total_cents > limit * plan["adults"])
+
+
+def pin(plan: dict, trip: dict, direction: str, service: str, no_limit: bool = False) -> None:
     if is_locked(trip):
         raise UsageError(f"El viaje {trip['n']} tiene una compra abierta o pagada. No se puede cambiar.")
+    free = [d for d in trip.get("no_limit", []) if d != direction]
     if service == "auto":
         trip["pins"].pop(direction, None)
+        trip["no_limit"] = free
         return
     wanted = service.lower().lstrip("0")
     hits = [t for t in map(Train.from_dict, trip["trains"][direction])
@@ -255,7 +267,11 @@ def pin(plan: dict, trip: dict, direction: str, service: str) -> None:
         raise UsageError(f"{problem} {service!r}. Opciones: {options or 'ninguna'}.")
     if not hits[0].cheapest:
         raise UsageError(f"El tren {service!r} está completo.")
+    if not no_limit and above_limit(plan, {}, direction, hits[0]):
+        raise UsageError(f"Ese tren cuesta {euros(hits[0].cheapest.total_cents)} y supera el máximo del plan. "
+                         "Añade --sin-maximo si lo quieres de todos modos.")
     trip["pins"][direction] = hits[0].key
+    trip["no_limit"] = free + [direction] * no_limit
 
 
 def set_iryo(plan: dict, trip: dict, direction: str, trains: list[Train]) -> None:

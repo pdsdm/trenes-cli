@@ -8,12 +8,13 @@ from urllib.parse import quote
 from ..errors import UsageError
 from ..models import Fare, Train
 from ..schedule import MADRID, MONTHS, day_text
-from ..stations import Station, normalise
+from ..stations import IRYO_CODES, Station, names, normalise
 
 BASE = "https://iryo.eu/es/booking/travels"
 CLIENT = "eyJjbGllbnRJZCI6ImIyYyIsImNoYW5uZWwiOiIiLCJpc1JlcXVlc3RQYXJhbSI6dHJ1ZX0%3D"
 ITEM = re.compile(r"(?<![\d:.,])(?P<time>[01]?\d|2[0-3]):(?P<minute>[0-5]\d)(?![\d:])(?!\s*h\b)"
                   r"|(?<![\d.,])(?P<price>\d{1,4}(?:[.,]\d{1,2})?)\s*(?:€|EUR\b)")
+CITY_ALIASES = {"alacant": "alicante"}
 MAX_MINUTES = 8 * 60
 
 
@@ -70,6 +71,16 @@ def parse_text(text: str, origin: Station, destination: Station, day: date, adul
     return sorted(trains.values(), key=lambda t: t.leaves)
 
 
+def _city(station: Station) -> str:
+    plain = normalise(station.name).split()
+    return next((CITY_ALIASES.get(w, w) for w in plain if CITY_ALIASES.get(w, w) not in ("camp", "de")), "")
+
+
+def _cities() -> set[str]:
+    label = names()
+    return {_city(Station(code, label[code])) for code in IRYO_CODES if code in label}
+
+
 def page_problem(text: str, origin: Station, destination: Station, day: date) -> str | None:
     plain = normalise(text)
     adults = re.search(r"\b(\d+) adultos?\b", plain)
@@ -79,9 +90,12 @@ def page_problem(text: str, origin: Station, destination: Station, day: date) ->
     if found and (day.day, day.month) not in found:
         copied_day, copied_month = min(found)
         return f"Has copiado el {copied_day} {MONTHS[copied_month - 1][:3]}. Necesito el {day_text(day)}."
-    cities = [normalise(s.name).split()[0] for s in (origin, destination)]
-    places = [plain.find(city) for city in cities]
-    if min(places) >= 0 and places[0] > places[1]:
+    words = plain.split()
+    seen = [city for city in map(CITY_ALIASES.get, words, words) if city in _cities()]
+    wanted = [_city(origin), _city(destination)]
+    if seen and not set(wanted) <= set(seen):
+        return "La página es de otra ruta."
+    if seen and seen.index(wanted[0]) > seen.index(wanted[1]):
         return "Has copiado el sentido contrario."
     return None
 

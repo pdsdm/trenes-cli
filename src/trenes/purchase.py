@@ -1,8 +1,8 @@
+from dataclasses import dataclass
 from datetime import datetime, timezone
 
 from . import discounts, planner, store
-from .errors import UsageError
-from .models import Train
+from .models import Train, euros
 from .operators import iryo, ouigo, renfe
 from .schedule import parse_day
 
@@ -21,27 +21,36 @@ def trains_of(trip: dict, booking: dict) -> dict[str, Train | None]:
     return {d: planner.train_of(trip, d, key) for d, key in booking["trains"].items()}
 
 
-def recheck(plan: dict, trip: dict, booking: dict) -> int | None:
-    if booking["operator"] == "iryo":
-        return booking["total_cents"]
-    results = planner.search([planner.request_for(plan, trip)], [booking["operator"]])[0]
-    total = 0
-    for direction, key in booking["trains"].items():
-        result = results[direction][0]
-        if result.status not in ("ok", "no_trains"):
-            raise UsageError(f"No se ha podido comprobar el precio: {result.message or result.status}")
-        train = next((t for t in result.trains if t.key == key), None)
-        if train is None or train.cheapest is None:
-            return None
-        trip["trains"][direction] = [train.to_dict() if t["key"] == key else t for t in trip["trains"][direction]]
-        total += train.cheapest.total_cents
-    return total
+@dataclass
+class Check:
+    total_cents: int | None
+    trains: dict[str, Train]
+    problem: str | None = None
 
 
-def limit_cents(plan: dict, trip: dict, booking: dict) -> int | None:
-    if plan["max_price_cents"] is None or any(d in trip["pins"] for d in booking["trains"]):
-        return None
-    return plan["max_price_cents"] * plan["adults"] * len(booking["trains"])
+def check(plan: dict, trip: dict, booking: dict) -> Check:
+    trains = trains_of(trip, booking)
+    if booking["operator"] != "iryo":
+        results = planner.search([planner.request_for(plan, trip)], [booking["operator"]])[0]
+        for direction, key in booking["trains"].items():
+            result = results[direction][0]
+            if result.status not in ("ok", "no_trains"):
+                return Check(None, {}, f"no se ha podido comprobar el precio. {result.message or result.status}")
+            trains[direction] = next((t for t in result.trains if t.key == key), None)
+    if any(t is None or t.cheapest is None for t in trains.values()):
+        return Check(None, {}, "el tren está completo o ya no existe")
+    total = sum(t.cheapest.total_cents for t in trains.values())
+    for direction, train in trains.items():
+        if planner.above_limit(plan, trip, direction, train):
+            return Check(total, trains, f"la {planner.DIRECTION_WORDS[direction]} cuesta ahora "
+                                        f"{euros(train.cheapest.total_cents)}, más que el máximo")
+    return Check(total, trains)
+
+
+def accept(trip: dict, booking: dict, checked: Check) -> None:
+    for direction, train in checked.trains.items():
+        trip["trains"][direction] = [train.to_dict() if t["key"] == train.key else t for t in trip["trains"][direction]]
+    booking["total_cents"] = checked.total_cents
 
 
 def card_steps(plan: dict, operator: str) -> list[str]:
