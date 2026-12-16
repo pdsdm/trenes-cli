@@ -1,0 +1,584 @@
+import asyncio
+import copy
+import time
+from collections.abc import Callable
+from datetime import date
+
+from rich.text import Text
+from textual import on, work
+from textual.app import App, ComposeResult
+from textual.binding import Binding
+from textual.events import Resize
+from textual.screen import Screen
+from textual.widgets import DataTable, Footer, Static
+
+from . import discounts, history, planner, store
+from .errors import TrenesError, UsageError
+from .models import Train, adults_text, euros, useful
+from .schedule import day_text, parse_day
+from .stations import short_name, title_name
+
+COLOURS = {"renfe": "#d7a0ff", "ouigo": "#5fd7ff", "iryo": "#ff9e64"}
+RED = "#ff6b6b"
+STATE_COLOURS = {"paid": "green", "opened": "yellow", "unknown": "yellow", "failed": RED}
+STATE_WORDS = {"planned": "pendiente", "opened": "abierto", "paid": "pagado", "failed": "no pagado",
+               "unknown": "dudoso"}
+WIDE = 110
+SAVE_TRIES = 10
+SAVE_PAUSE = 0.5
+
+
+class ReplacedError(TrenesError):
+    pass
+
+
+def current(name: str, created: str | None) -> dict:
+    plan = store.load_plan(name)
+    if plan.get("created") != created:
+        raise ReplacedError(f"Otro comando ha reemplazado el plan {name!r}. Vuelve a la lista y ábrelo otra vez.")
+    return plan
+
+
+def change(name: str, created: str | None, n: int, action: Callable[[dict, dict], None]) -> dict:
+    with store.lock():
+        plan = current(name, created)
+        action(plan, planner.trip_number(plan, n))
+        planner.save(plan)
+    return plan
+
+
+def merge_prices(fresh: dict, trips: list[dict]) -> dict:
+    with store.lock():
+        plan = current(fresh["name"], fresh.get("created"))
+        planner.update_cards(plan)
+        if planner.cards_of(plan) != planner.cards_of(fresh):
+            raise ReplacedError("Los descuentos han cambiado durante la búsqueda. Actualiza los precios otra vez.")
+        for new in trips:
+            trip = planner.trip_number(plan, new["n"])
+            for direction in planner.free_directions(trip):
+                kept = [t for t in trip["trains"][direction] if t["operator"] == "iryo"]
+                trip["trains"][direction] = [t for t in new["trains"][direction] if t["operator"] != "iryo"] + kept
+                trip["checks"][direction] = {**new["checks"][direction], **{
+                    k: v for k, v in trip["checks"][direction].items() if k == "iryo"}}
+            planner.choose(plan, trip)
+        planner.save(plan)
+    return plan
+
+
+def fetch_prices(name: str, created: str | None, progress: Callable[[str], None]) -> dict:
+    with store.lock():
+        plan = copy.deepcopy(current(name, created))
+    today = parse_day("today").isoformat()
+    trips = [t for t in plan["trips"] if not t["skip"] and any(t[d] >= today for d in planner.free_directions(t))]
+    if not trips:
+        raise UsageError("No hay viajes sin comprar para actualizar.")
+    planner.refresh(plan, trips, progress)
+    for attempt in range(1, SAVE_TRIES + 1):
+        try:
+            return merge_prices(plan, trips)
+        except UsageError as error:
+            if attempt == SAVE_TRIES:
+                raise UsageError(f"Los precios nuevos no se han guardado. {error.message}") from None
+            time.sleep(SAVE_PAUSE)
+    raise AssertionError
+
+
+def toggle_skip(plan: dict, trip: dict) -> None:
+    if not trip["skip"] and planner.is_locked(trip):
+        raise UsageError(f"El viaje {trip['n']} tiene una compra abierta o pagada. No se puede saltar.")
+    trip["skip"] = not trip["skip"]
+
+
+def chosen_trains(trip: dict) -> dict[str, Train | None]:
+    return {d: planner.train_of(trip, d, key) for b in trip["bookings"] for d, key in b["trains"].items()}
+
+
+def no_train_reason(plan: dict, trip: dict) -> str:
+    reasons = [f"{planner.DIRECTION_WORDS[d]}: {why}" for d in planner.directions(trip)
+               if (why := planner.problem(plan, trip, d))]
+    return ". ".join(reasons) or "la vuelta sale antes de que llegue la ida"
+
+
+def trip_price(trip: dict) -> str:
+    return euros(planner.total(trip), any(planner.is_estimated(trip, b) for b in trip["bookings"]))
+
+
+def train_price(train: Train) -> str:
+    return euros(train.cheapest.total_cents, train.estimated) if train.cheapest else "completo"
+
+
+def train_name(train: Train) -> Text:
+    kinds = dict.fromkeys(k.strip().upper().removeprefix("AVE ") for k in train.kind.split("+"))
+    name = Text().append("+".join(kinds), COLOURS[train.operator])
+    return name.append("" if train.operator == "iryo" else f" {train.service}")
+
+
+def changes(train: Train) -> str:
+    return f"{train.changes} transb." if train.changes else "directo"
+
+
+def duration(train: Train) -> str:
+    return f"{train.minutes // 60}h{train.minutes % 60:02d}"
+
+
+def hours(train: Train) -> str:
+    return f"{train.leaves:%H:%M}-{train.arrives:%H:%M}"
+
+
+def state_text(trip: dict) -> Text:
+    if trip["skip"]:
+        return Text("saltado")
+    if not trip["bookings"]:
+        return Text("sin tren", RED)
+    states = dict.fromkeys(b["state"] for b in trip["bookings"])
+    words = [Text(STATE_WORDS[s], STATE_COLOURS.get(s, "")) for s in states]
+    return Text(", ").join(words if planner.is_complete(trip) else [*words, Text("incompleto", RED)])
+
+
+def plan_totals(plan: dict) -> str:
+    active = [t for t in plan["trips"] if not t["skip"]]
+    bookings = [(t, b) for t in active for b in t["bookings"]]
+    missing = sum(not planner.is_complete(t) for t in active)
+    end = "s" * (missing != 1)
+    amount = euros(sum(b["total_cents"] for _, b in bookings), any(planner.is_estimated(t, b) for t, b in bookings))
+    return (f"Total {amount} para {adults_text(plan['adults'])}, en {len(bookings)} pago{'s' * (len(bookings) != 1)}."
+            + (f" {missing} viaje{end} sin tren o incompleto{end}." if missing else ""))
+
+
+def route_text(plan: dict) -> str:
+    a, b = planner.stations(plan)
+    return f"{title_name(a.name)} → {title_name(b.name)}"
+
+
+def who_text(plan: dict) -> str:
+    cards = discounts.summary(planner.cards_of(plan))
+    limit = f"máx. {euros(plan['max_price_cents'])} por persona y trayecto" if plan["max_price_cents"] else ""
+    arrive = f"llegada hasta las {plan['arrive_by']}" if plan.get("arrive_by") else ""
+    return ", ".join(filter(None, (*(plan["people"] or [adults_text(plan["adults"])]), cards, limit, arrive)))
+
+
+class Table(DataTable):
+    def __init__(self, id: str):
+        super().__init__(id=id, cursor_type="row", zebra_stripes=False)
+
+    def fill(self, columns: list[str], rows: list[tuple[str, list]], row_key: str | None = None) -> None:
+        keys = [key for key, _ in rows]
+        if row_key not in keys and self.is_valid_row_index(self.cursor_row):
+            row_key = self.ordered_rows[self.cursor_row].key.value
+        self.clear(columns=True)
+        self.add_columns(*columns)
+        for key, cells in rows:
+            self.add_row(*cells, key=key)
+        if row_key in keys:
+            self.move_cursor(row=keys.index(row_key), animate=False)
+
+    @property
+    def selected(self) -> str | None:
+        return self.ordered_rows[self.cursor_row].key.value if self.is_valid_row_index(self.cursor_row) else None
+
+
+class OpenTable(Table):
+    BINDINGS = [Binding("enter", "select_cursor", "Abrir")]
+
+
+class ChooseTable(Table):
+    BINDINGS = [Binding("enter", "select_cursor", "Elegir")]
+
+
+class PlanApp(App[None]):
+    ENABLE_COMMAND_PALETTE = False
+    TITLE = "trenes"
+    BINDINGS = [Binding("q", "leave", "Salir"), Binding("ctrl+q", "leave", show=False, priority=True),
+                Binding("ctrl+c", "leave", show=False, priority=True)]
+    CSS = """
+    .title { text-style: bold; padding: 0 1; height: 1; }
+    .text { padding: 0 1; height: auto; }
+    .heading { text-style: bold; padding: 0 1; height: 1; color: $accent; }
+    .status { padding: 0 1; height: auto; max-height: 4; }
+    .status.error { color: $text-error; background: $error-muted; }
+    #detail { min-height: 3; border-top: solid $primary; }
+    Table { height: 1fr; }
+    """
+
+    def __init__(self, plan_name: str | None = None):
+        super().__init__()
+        self.plan_name = plan_name
+        self.plan: dict | None = None
+        self.refreshing: str | None = None
+        self.leaving = False
+        self.status, self.failed = "", False
+
+    def on_mount(self) -> None:
+        self.push_screen(PlansScreen())
+        if self.plan_name:
+            self.open_plan(self.plan_name)
+
+    def open_plan(self, name: str) -> None:
+        try:
+            self.plan = store.load_plan(name)
+        except TrenesError as error:
+            return self.say(error.message, True)
+        self.say("")
+        self.push_screen(PlanScreen())
+
+    def say(self, text: str, failed: bool = False) -> None:
+        self.status, self.failed = text, failed
+        for screen in self.screen_stack:
+            if isinstance(screen, BaseScreen) and screen.is_mounted:
+                screen.show_status()
+
+    def show_plan(self, plan: dict) -> None:
+        if self.plan and self.plan["name"] == plan["name"]:
+            self.plan = plan
+            for screen in self.screen_stack:
+                if isinstance(screen, BaseScreen) and screen.is_mounted:
+                    screen.draw()
+
+    def edit(self, n: int, action: Callable[[dict, dict], None], done: Callable[[dict], str]) -> None:
+        try:
+            plan = change(self.plan["name"], self.plan.get("created"), n, action)
+        except TrenesError as error:
+            return self.say(error.message, True)
+        self.show_plan(plan)
+        self.say(done(planner.trip_number(plan, n)))
+
+    def skip_trip(self, n: int) -> None:
+        self.edit(n, toggle_skip, lambda trip: f"Viaje {n} {'saltado' if trip['skip'] else 'recuperado'}.")
+
+    @work(exclusive=False)
+    async def refresh_prices(self) -> None:
+        if self.refreshing:
+            return self.say(f"Ya se están buscando los precios de {self.refreshing}.")
+        name, created = self.plan["name"], self.plan.get("created")
+        self.refreshing = name
+        self.say(f"Buscando precios de {name}. Puedes seguir usando el plan.")
+        loop = asyncio.get_running_loop()
+
+        def progress(text: str) -> None:
+            loop.call_soon_threadsafe(self.say, f"Buscando precios de {name}: consultado {text}.")
+
+        try:
+            plan = await asyncio.to_thread(fetch_prices, name, created, progress)
+        except TrenesError as error:
+            self.say(error.message, True)
+        except Exception as error:
+            self.say(f"No se han podido actualizar los precios: {error or type(error).__name__}", True)
+        else:
+            self.show_plan(plan)
+            try:
+                history.record_plan(plan)
+            except TrenesError as error:
+                return self.say(f"Precios actualizados, pero no he guardado el historial: {error.message}", True)
+            failures = sum(bool(failed_checks(t)) for t in plan["trips"] if not t["skip"])
+            note = f" Hay consultas fallidas en {failures} viaje{'s' * (failures != 1)}." if failures else ""
+            self.say(f"Precios de {name} actualizados.{note}", bool(failures))
+        finally:
+            self.refreshing = None
+            self.leaving = False
+
+    def action_leave(self) -> None:
+        if self.refreshing and not self.leaving:
+            self.leaving = True
+            return self.say("Hay una búsqueda de precios en marcha. Pulsa q otra vez para salir. "
+                            "La terminal queda libre cuando termine la búsqueda.")
+        self.exit()
+
+
+def failed_checks(trip: dict) -> list[str]:
+    return [note for note in planner.gaps(trip) if "sin consultar" not in note]
+
+
+class BaseScreen(Screen[None]):
+    app: PlanApp
+
+    def on_mount(self) -> None:
+        self.draw()
+        self.show_status()
+
+    def on_resize(self, event: Resize) -> None:
+        self.call_after_refresh(self.draw)
+
+    def show_status(self) -> None:
+        for item in self.query(".status").results(Static):
+            item.update(Text(self.app.status))
+            item.display = bool(self.app.status)
+            item.set_class(self.app.failed, "error")
+
+    def draw(self) -> None:
+        raise NotImplementedError
+
+    def action_back(self) -> None:
+        if not self.app.refreshing:
+            self.app.say("")
+        self.app.pop_screen()
+
+
+class PlansScreen(BaseScreen):
+    def compose(self) -> ComposeResult:
+        yield Static("Planes guardados", classes="title")
+        yield OpenTable("plans")
+        yield Static(id="empty", classes="text")
+        yield Static(classes="status")
+        yield Footer()
+
+    def on_screen_resume(self) -> None:
+        self.draw()
+
+    def draw(self) -> None:
+        rows = []
+        for name in store.plan_names():
+            try:
+                plan = store.load_plan(name)
+                active = [t for t in plan["trips"] if not t["skip"]]
+                paid = sum(bool(t["bookings"]) and all(b["state"] == "paid" for b in t["bookings"]) for t in active)
+                cells = [name, route_text(plan), Text(str(len(active)), justify="right"),
+                         Text(str(paid), justify="right")]
+            except TrenesError as error:
+                cells = [name, Text(error.message, RED), "", ""]
+            rows.append((name, [Text(c) if isinstance(c, str) else c for c in cells]))
+        self.query_one(Table).fill(["Plan", "Ruta", "Viajes", "Pagados"], rows)
+        self.query_one(Table).display = bool(rows)
+        self.query_one("#empty", Static).update("" if rows else Text("No hay planes. Crea uno con `trenes plan`."))
+
+    @on(DataTable.RowSelected)
+    def open(self, event: DataTable.RowSelected) -> None:
+        self.app.open_plan(event.row_key.value)
+
+
+class PlanScreen(BaseScreen):
+    BINDINGS = [Binding("s", "skip", "Saltar/recuperar"), Binding("r", "refresh", "Actualizar precios"),
+                Binding("escape", "back", "Planes")]
+
+    def compose(self) -> ComposeResult:
+        yield Static(id="title", classes="title")
+        yield Static(id="who", classes="text")
+        yield OpenTable("trips")
+        yield Static(id="detail", classes="text")
+        yield Static(id="totals", classes="text")
+        yield Static(classes="status")
+        yield Footer()
+
+    def train_cell(self, trip: dict, direction: str, train: Train | None, wide: bool) -> Text:
+        day = date.fromisoformat(trip[direction])
+        cell = Text(f"{f'{day.day} {day_text(day).split()[2]}':<7}")
+        train = train or planner.best_single(self.app.plan, trip, direction)
+        if not train:
+            cell.append(planner.problem(self.app.plan, trip, direction) or "sin tren", RED)
+        else:
+            cell.append(f"{hours(train) if wide else f'{train.leaves:%H:%M}'} ")
+            cell.append_text(train_name(train) if wide else Text(train.operator, COLOURS[train.operator]))
+            if wide:
+                cell.append(f" {train_price(train)}")
+        if direction in trip["pins"]:
+            cell.append(" fijo", "bold")
+        if not wide:
+            cell.truncate(24, overflow="ellipsis")
+        return cell
+
+    def draw(self) -> None:
+        plan, wide = self.app.plan, self.app.size.width >= WIDE
+        round_trip = any(t["back"] for t in plan["trips"])
+        ways = ("out", "back") if round_trip else ("out",)
+        columns = ["#"]
+        for d in ways:
+            weekdays = {day_text(date.fromisoformat(t[d])).split()[0] for t in plan["trips"] if t[d]}
+            columns.append(planner.DIRECTION_WORDS[d].capitalize()
+                           + (f" ({weekdays.pop()})" if len(weekdays) == 1 else ""))
+        rows = []
+        for trip in plan["trips"]:
+            chosen = chosen_trains(trip)
+            cells = [Text(str(trip["n"])), *(self.train_cell(trip, d, chosen.get(d), wide) if trip[d] else Text("")
+                                             for d in ways),
+                     Text(trip_price(trip), justify="right"), state_text(trip)]
+            if trip["skip"]:
+                cells = [Text(c.plain, "dim", justify=c.justify) for c in cells]
+            rows.append((str(trip["n"]), cells))
+        self.query_one("#title", Static).update(Text(f"{plan['name']}: {route_text(plan)}"))
+        self.query_one("#who", Static).update(Text(who_text(plan)))
+        self.query_one(Table).fill([*columns, "Total", "Estado"], rows)
+        guess = any(planner.is_estimated(t, b) for t in plan["trips"] if not t["skip"] for b in t["bookings"])
+        totals = Text(plan_totals(plan), "bold")
+        if guess:
+            totals.append("\n≈ Precio calculado. El precio final está en la web.", "not bold")
+        if any("iryo" in n and "sin consultar" in n for t in plan["trips"] if not t["skip"] and not planner.is_locked(t)
+               for n in planner.gaps(t)):
+            totals.append(f"\nFaltan los precios de Iryo: trenes iryo {plan['name']}", "not bold")
+        totals.append(f"\nPara comprar, sal y ejecuta: trenes comprar {plan['name']}", "not bold")
+        self.query_one("#totals", Static).update(totals)
+        self.draw_detail()
+
+    @on(DataTable.RowHighlighted)
+    def draw_detail(self) -> None:
+        if not (selected := self.query_one(Table).selected):
+            return
+        plan = self.app.plan
+        trip = planner.trip_number(plan, int(selected))
+        chosen, lines = chosen_trains(trip), []
+        for d in planner.directions(trip):
+            train = chosen.get(d) or planner.best_single(plan, trip, d)
+            line = Text(f"{planner.DIRECTION_WORDS[d].capitalize():<7}{day_text(date.fromisoformat(trip[d]))}  ")
+            if train:
+                line.append(f"{hours(train)} ").append_text(train_name(train))
+                line.append(f" {changes(train)} {train_price(train)}")
+            else:
+                line.append(planner.problem(plan, trip, d) or "sin tren", RED)
+            if d in trip["pins"]:
+                line.append(" fijado", "bold")
+            lines.append(line)
+        if trip["bookings"]:
+            codes = [f"{b['operator']} {STATE_WORDS[b['state']]}" + (f" {b['locator']}" if b["locator"] else "")
+                     for b in trip["bookings"]]
+            lines.append(Text(f"{len(codes)} pago{'s' * (len(codes) != 1)}: {', '.join(codes)}"))
+        if not planner.is_complete(trip) and not any(planner.problem(plan, trip, d) for d in planner.directions(trip)):
+            lines.append(Text(f"Falta un tren: {no_train_reason(plan, trip)}.", RED))
+        if notes := failed_checks(trip):
+            lines.append(Text(", ".join(notes), "yellow"))
+        self.query_one("#detail", Static).update(Text("\n").join(lines))
+
+    @on(DataTable.RowSelected)
+    def open(self, event: DataTable.RowSelected) -> None:
+        if not self.app.refreshing:
+            self.app.say("")
+        self.app.push_screen(TrainsScreen(int(event.row_key.value)))
+
+    def action_skip(self) -> None:
+        if selected := self.query_one(Table).selected:
+            self.app.skip_trip(int(selected))
+
+    def action_refresh(self) -> None:
+        self.app.refresh_prices()
+
+
+class TrainsScreen(BaseScreen):
+    BINDINGS = [Binding("tab", "app.focus_next", "Ida/vuelta"), Binding("a", "auto", "Auto"),
+                Binding("m", "over_limit", "Sin máx."), Binding("r", "refresh", "Precios"),
+                Binding("escape", "back", "Volver")]
+
+    def __init__(self, n: int):
+        super().__init__()
+        self.n = n
+        self.started = False
+
+    def compose(self) -> ComposeResult:
+        yield Static(id="title", classes="title")
+        for direction in planner.directions(planner.trip_number(self.app.plan, self.n)):
+            yield Static(id=f"heading-{direction}", classes="heading")
+            yield ChooseTable(direction)
+        yield Static(id="detail", classes="text")
+        yield Static(classes="status")
+        yield Footer()
+
+    @property
+    def trip(self) -> dict:
+        return planner.trip_number(self.app.plan, self.n)
+
+    def trains(self, direction: str, keep: str | None) -> list[Train]:
+        everything = [Train.from_dict(t) for t in self.trip["trains"][direction]]
+        wanted = {t.key for t in useful(everything)} | {keep}
+        return sorted((t for t in everything if t.key in wanted), key=lambda t: t.leaves)
+
+    def draw(self) -> None:
+        trip = self.trip
+        title = Text(f"{self.app.plan['name']}, viaje {self.n}: {trip_price(trip)}, ").append_text(state_text(trip))
+        self.query_one("#title", Static).update(title)
+        chosen, wide = chosen_trains(trip), self.app.size.width >= WIDE
+        for direction in planner.directions(trip):
+            pin = trip["pins"].get(direction)
+            current_key = train.key if (train := chosen.get(direction)) else pin
+            trains = self.trains(direction, current_key)
+            priced = [t for t in trains if t.cheapest]
+            low = min((t.cheapest.total_cents for t in priced), default=None)
+            quick = min((t.minutes for t in priced), default=None)
+            rows = []
+            for t in trains:
+                marks = [word for word, yes in (
+                    ("fijado", t.key == pin), ("elegido", t.key == current_key != pin),
+                    ("barato", t.cheapest and t.cheapest.total_cents == low),
+                    ("rápido", t.cheapest and t.minutes == quick),
+                    ("> máximo", t.cheapest and planner.above_limit(self.app.plan, {}, direction, t))) if yes]
+                name = train_name(t)
+                if not wide:
+                    name.truncate(16, overflow="ellipsis")
+                stops = f" {changes(t) if wide else f'{t.changes} tr.'}" if t.changes else ""
+                cells = [Text("●" if t.key == current_key else " "), Text(hours(t)),
+                         Text(duration(t) + stops), name,
+                         Text(train_price(t), justify="right"), Text(", ".join(marks))]
+                if not t.cheapest:
+                    cells = [Text(c.plain, "dim", justify=c.justify) for c in cells]
+                elif t.key == current_key:
+                    for cell in cells:
+                        cell.stylize("bold")
+                rows.append((t.key, cells))
+            table = self.query_one(f"#{direction}", Table)
+            table.fill(["", "Horario", "Dura", "Tren", "Precio", ""], rows, None if self.started else current_key)
+            day = day_text(date.fromisoformat(trip[direction]), True)
+            heading = f"{planner.DIRECTION_WORDS[direction].capitalize()}, {day}"
+            why = planner.problem(self.app.plan, trip, direction)
+            if why and pin:
+                why += ". Pulsa a para elegir otro"
+            self.query_one(f"#heading-{direction}", Static).update(
+                Text(heading).append(f": {why}" if why else "", RED))
+        self.started = True
+        self.draw_detail()
+
+    @on(DataTable.RowHighlighted)
+    def draw_detail(self) -> None:
+        table = self.active
+        train = planner.train_of(self.trip, table.id, table.selected) if table.selected else None
+        text = Text("Sin trenes.")
+        if train:
+            text = train_name(train).append(f", {short_name(train.origin)} → {short_name(train.destination)}, "
+                                            f"{duration(train)}, {changes(train)}\n{train_price(train)}")
+            if train.cheapest:
+                text.append(f" en total, tarifa {train.cheapest.name}")
+            if train.estimated:
+                text.append(". ≈ Descuento calculado")
+        self.query_one("#detail", Static).update(text)
+
+    def on_descendant_focus(self) -> None:
+        self.draw_detail()
+
+    @property
+    def active(self) -> Table:
+        return self.focused if isinstance(self.focused, Table) else self.query(Table).first(Table)
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        return action != "over_limit" or self.app.plan["max_price_cents"] is not None
+
+    def pin(self, direction: str, service: str, no_limit: bool = False) -> None:
+        def action(plan: dict, trip: dict) -> None:
+            train = planner.train_of(trip, direction, service)
+            if train and train.cheapest and not no_limit and direction in planner.free_directions(trip) \
+                    and planner.above_limit(plan, {}, direction, train):
+                raise UsageError(f"Ese tren cuesta {train_price(train)} y supera el máximo. Pulsa m para aceptarlo.")
+            planner.pin(plan, trip, direction, service, no_limit)
+            planner.choose(plan, trip)
+
+        def done(trip: dict) -> str:
+            word = planner.DIRECTION_WORDS[direction].capitalize()
+            train = chosen_trains(trip).get(direction)
+            if not train:
+                return f"{word} cambiada. Falta un tren: {no_train_reason(self.app.plan, trip)}."
+            return f"{word} {'automática' if service == 'auto' else 'fijada'}: {hours(train)} {train.operator}."
+
+        self.app.edit(self.n, action, done)
+
+    @on(DataTable.RowSelected)
+    def choose(self, event: DataTable.RowSelected) -> None:
+        self.pin(event.data_table.id, event.row_key.value)
+
+    def action_over_limit(self) -> None:
+        if selected := self.active.selected:
+            self.pin(self.active.id, selected, True)
+
+    def action_auto(self) -> None:
+        self.pin(self.active.id, "auto")
+
+    def action_refresh(self) -> None:
+        self.app.refresh_prices()
+
+
+def run(plan_name: str | None = None) -> None:
+    if plan_name:
+        store.load_plan(plan_name)
+    PlanApp(plan_name).run()
