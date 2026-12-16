@@ -34,13 +34,34 @@ trenes marcar feb --viaje 1 --estado pagado --localizador ABC123
 
 - Franjas: `16:00-21:00`, o `mañana` (06:00-13:00), `tarde` (15:00-21:00), `noche` (19:00-23:59) y `cualquiera`.
 - Fechas: `2027-02-05`, `5/2`, `viernes`, `hoy`, `mañana`. Meses: `febrero` o `2027-02`.
-- `--max` es por persona y trayecto, con el descuento incluido.
+- `--max` es por persona y trayecto, con el descuento incluido. `editar` no acepta un tren más caro sin `--sin-maximo`.
 - `--prefiere` es `mejor`, `precio`, `rapido`, `primero` o `ultimo`. `mejor` suma al precio 12 € por hora de viaje y 10 € por transbordo, por persona, y 3 € por cada pago.
 - `--directo` muestra solo trenes sin transbordo.
 - `buscar` oculta una conexión si otro tren es mejor en hora, precio y transbordos. `--todo` la muestra. `--abrir iryo` abre la web del operador.
 - Los totales son para todos los viajeros.
 - `--json` funciona en `buscar`, `plan`, `ver`, `editar`, `actualizar`, `planes` y `estaciones`. Los precios van en céntimos.
 - Los nombres en inglés (`search`, `buy`, `--back`…) también funcionan.
+
+## Presupuesto, avisos y calendario
+
+```sh
+trenes plan Madrid Barcelona --ida viernes@tarde --vuelta domingo@tarde --mes febrero \
+  --para ana --llega-antes 23:00 --nombre casa
+trenes comparar casa
+trenes optimizar casa --presupuesto 250 --aplicar
+trenes historial casa
+trenes vigilar casa --cada 6
+trenes vigilar casa --parar
+trenes calendario casa
+trenes interfaz casa
+```
+
+- `--presupuesto` es para todo el plan y todos los viajeros. `optimizar` busca menos horas, menos transbordos y menos pagos sin pasar de ese total. Sin `--aplicar` solo muestra el resultado.
+- `--llega-antes` es la última hora de llegada de cada trayecto.
+- `historial` usa los precios que guardas con `plan`, `actualizar`, `iryo` y `vigilar`. No predice precios.
+- `vigilar` usa launchd en macOS y cron en Linux. El ordenador tiene que estar encendido y conectado. No consulta Iryo. `--una-vez` consulta ahora.
+- `calendario` crea un archivo `.ics` con los trenes pagados. `--todo` incluye los demás.
+- `interfaz` abre una pantalla para revisar y cambiar planes con el teclado. Las compras se hacen con `trenes comprar`.
 
 ## Descuentos
 
@@ -74,6 +95,10 @@ Renfe usa dos webs: la antigua hasta el 24 de enero de 2027 y la nueva desde el 
 
 Un enlace completo de Ouigo crea una reserva temporal en su web. Ábrelo solo si quieres comprar.
 
+Si un viaje necesita dos compras, la CLI comprueba las dos antes de abrir la primera. Usa `trenes marcar PLAN --viaje 1 --tramo ida --estado pagado` para apuntar una sola.
+
+Un precio de Iryo con más de 12 horas necesita tu confirmación o una copia nueva.
+
 La CLI apunta cada compra antes de abrir la web. No la abre otra vez hasta que das el resultado.
 
 ## Límites
@@ -86,7 +111,7 @@ La CLI apunta cada compra antes de abrir la web. No la abre otra vez hasta que d
 
 ## Datos
 
-Los planes y los viajeros están en `~/.config/trenes`. Solo tu usuario puede leerlos. No hay servidor ni telemetría. Un enlace de compra de Ouigo contiene los nombres de los viajeros y su tipo de descuento.
+Los planes, los viajeros y el historial están en `~/.config/trenes`. Solo tu usuario puede leerlos. No hay servidor ni telemetría. Un enlace de compra de Ouigo contiene los nombres de los viajeros y su tipo de descuento.
 
 ## Créditos
 
