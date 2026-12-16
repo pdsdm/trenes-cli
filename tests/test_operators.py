@@ -5,6 +5,7 @@ import httpx
 import pytest
 
 from trenes.errors import ApiChangedError, BlockedError, UsageError
+from trenes.models import useful
 from trenes.operators import iryo, ouigo, renfe, renfe_legacy
 from trenes.schedule import Window
 from trenes.stations import ouigo_serves, resolve
@@ -88,3 +89,46 @@ def test_iryo_text():
     assert [(f"{t.leaves:%H:%M}", f"{t.arrives:%H:%M}", t.cheapest.total_cents) for t in trains] == [
         ("07:00", "09:45", 8300), ("16:30", "19:10", 19800)]
     assert iryo.parse_text("no trains here", MADRID, BARCELONA, DAY, 1) == []
+
+
+def test_renfe_transfer_leg_does_not_hide_the_route(fixture):
+    doc = fixture("renfe_timetable")
+    transfer = {"origin_stop_code": "17000", "destination_stop_code": "60000"}
+    doc["travel_options"].append({"travel_path": [transfer]})
+    doc["travel_options"].append(doc["travel_options"][0])
+    assert len(renfe.parse_timetable(doc)) == 3
+
+
+def test_worse_connections_are_hidden(train):
+    direct = train("ouigo", DAY, "10:00", "13:00", 3000)
+    slow, early, full = (train("renfe", DAY, a, b, c) for a, b, c in (
+        ("09:00", "14:00", 4000), ("06:00", "09:00", 4000), ("11:00", "12:30", 2000)))
+    slow.changes = early.changes = full.changes = 1
+    full.available = False
+    assert useful([direct, slow, early, full]) == [direct, early]
+
+
+def test_renfe_full_search(fixture, monkeypatch):
+    monkeypatch.setattr(renfe, "SEARCH_SPACING", 0)
+    timetable = fixture("renfe_timetable")
+    timetable["travel_options"].append({"travel_path": [{"origin_stop_code": "17000"}]})
+    answers = {
+        "arch-config.json": {"arch": {"security": {"apiKey": "key"}}},
+        "public": {"accessToken": "a.e30.c", "expiresIn": 1800},
+        "search-travel": timetable,
+        "journey-search": fixture("renfe_fares"),
+    }
+    client = renfe.Client(httpx.MockTransport(
+        lambda request: httpx.Response(200, json=answers[request.url.path.rsplit("/", 1)[1]])))
+    monkeypatch.setattr(renfe, "FIRST_NEW_SHOP_DAY", date(2000, 1, 1))
+
+    class Clock(renfe.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2027, 1, 20, tzinfo=tz)
+
+    monkeypatch.setattr(renfe, "datetime", Clock)
+    result = renfe.search(client, MADRID, BARCELONA, DAY, 2, Window.parse("06:00-07:00"))
+    assert result.status == "ok" and "1 connection with a transfer" in result.message
+    assert [(t.service, t.cheapest.total_cents) for t in result.trains][0] == ("03063", 7470)
+    assert all(t.leaves.hour == 6 for t in result.trains)

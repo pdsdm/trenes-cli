@@ -69,5 +69,27 @@ class SearchResult:
                 "message": self.message, "trains": [t.to_dict() for t in self.trains]}
 
 
+def useful(trains: list[Train]) -> list[Train]:
+    def beaten(train: Train) -> bool:
+        if not train.changes:
+            return False
+        if not train.cheapest:
+            return True
+        mine = (train.changes, -train.leaves.timestamp(), train.arrives.timestamp(), train.cheapest.total_cents)
+        for other in trains:
+            if other is train or not other.cheapest:
+                continue
+            theirs = (other.changes, -other.leaves.timestamp(), other.arrives.timestamp(), other.cheapest.total_cents)
+            if theirs != mine and all(a <= b for a, b in zip(theirs, mine)):
+                return True
+        return False
+
+    return [t for t in trains if not beaten(t)]
+
+
+def adults_text(count: int) -> str:
+    return "1 adult" if count == 1 else f"{count} adults"
+
+
 def euros(cents: int | None) -> str:
-    return "-" if cents is None else f"{cents / 100:.2f} €"
+    return "-" if cents is None else f"{cents / 100:.2f}\u00a0€"

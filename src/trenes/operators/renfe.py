@@ -135,9 +135,11 @@ def timetable_request(origin: Station, destination: Station, day: date) -> dict:
 
 
 def parse_timetable(doc: dict) -> list[dict]:
-    rows = []
+    rows, seen = [], set()
     try:
         for option in doc["travel_options"]:
+            if any(not p.get("service_name") for p in option["travel_path"]):
+                continue
             legs = [{
                 "origin": p["origin_stop_code"], "destination": p["destination_stop_code"],
                 "departure": _utc(p["departure_datetime"]), "arrival": _utc(p["arrival_datetime"]),
@@ -145,11 +147,19 @@ def parse_timetable(doc: dict) -> list[dict]:
                 "tz": ZoneInfo(p.get("departure_datetime_timezone") or "Europe/Madrid"),
                 "arrival_tz": ZoneInfo(p.get("arrival_datetime_timezone") or "Europe/Madrid"),
             } for p in option["travel_path"]]
+            start = ("+".join(x["service"] for x in legs), legs[0]["departure"])
+            if start in seen:
+                continue
+            seen.add(start)
             rows.append({"legs": legs, "key": _route_key([(x["service"], x["departure"]) for x in legs]),
                          "local": legs[0]["departure"].astimezone(legs[0]["tz"])})
     except SHAPE_ERRORS:
         raise ApiChangedError("The Renfe timetable has an unexpected format.") from None
     return rows
+
+
+def transfers(doc: dict) -> int:
+    return sum(any(not p.get("service_name") for p in o["travel_path"]) for o in doc["travel_options"])
 
 
 def fares_request(origin: Station, destination: Station, day: date, rows: list[dict], adults: int) -> dict:
@@ -191,15 +201,16 @@ def parse_fares(doc: dict) -> dict[str, dict]:
 
 
 def _new_shop(client: Client, origin: Station, destination: Station, day: date, adults: int,
-              window: Window) -> list[Train]:
-    rows = parse_timetable(client.post(TIMETABLE_PATH, timetable_request(origin, destination, day)))
+              window: Window) -> tuple[list[Train], int]:
+    doc = client.post(TIMETABLE_PATH, timetable_request(origin, destination, day))
+    rows, hidden = parse_timetable(doc), transfers(doc)
     rows = [r for r in rows if window.contains(r["local"])]
     batches = [rows[i:i + FARE_BATCH] for i in range(0, len(rows), FARE_BATCH)]
     prices: dict[str, dict] = {}
     with ThreadPoolExecutor(3) as pool:
-        for doc in pool.map(lambda b: client.post(FARES_PATH, fares_request(origin, destination, day, b, adults)),
+        for answer in pool.map(lambda b: client.post(FARES_PATH, fares_request(origin, destination, day, b, adults)),
                             batches):
-            prices.update(parse_fares(doc))
+            prices.update(parse_fares(answer))
     if rows and not any(r["key"] in prices for r in rows):
         raise ApiChangedError("The Renfe fares do not match the timetable.")
     label = names()
@@ -212,24 +223,27 @@ def _new_shop(client: Client, origin: Station, destination: Station, day: date, 
             last["arrival"].astimezone(last["arrival_tz"]).isoformat(), label.get(first["origin"], first["origin"]),
             label.get(last["destination"], last["destination"]), len(row["legs"]) - 1,
             hit["available"] and bool(hit["fares"]), hit["fares"]))
-    return trains
+    return trains, hidden
 
 
 def search(client: Client, origin: Station, destination: Station, day: date, adults: int,
            window: Window = Window()) -> SearchResult:
     wait_turn()
+    hidden = 0
     try:
         if day < FIRST_NEW_SHOP_DAY:
             trains = [t for t in renfe_legacy.search(origin, destination, day, adults) if window.contains(t.leaves)]
         else:
-            trains = _new_shop(client, origin, destination, day, adults, window)
+            trains, hidden = _new_shop(client, origin, destination, day, adults, window)
     except TrenesError as err:
         return SearchResult("renfe", day, err.kind, message=err.message)
     now = datetime.now(timezone.utc)
     trains = sorted((t for t in trains if t.leaves > now), key=lambda t: t.leaves)
     for train in trains:
         train.fetched_at = now.isoformat(timespec="seconds")
-    return SearchResult("renfe", day, "ok" if trains else "no_trains", trains)
+    note = (f"{hidden} connection{'s' * (hidden > 1)} with a transfer between two stations in the same city "
+            f"{'are' if hidden > 1 else 'is'} not shown.") if hidden else None
+    return SearchResult("renfe", day, "ok" if trains else "no_trains", trains, note)
 
 
 def link(origin: Station, destination: Station, day: date, back: date | None = None) -> tuple[str, str]:
