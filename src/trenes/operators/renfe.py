@@ -1,0 +1,243 @@
+import base64
+import json
+import re
+import threading
+import time
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, datetime, timedelta, timezone
+from datetime import time as clock
+from urllib.parse import urlencode
+from zoneinfo import ZoneInfo
+
+import httpx
+
+from .. import __version__
+from ..errors import ApiChangedError, BlockedError, TrenesError, UpstreamError
+from ..models import Fare, SearchResult, Train
+from ..schedule import MADRID, Window
+from ..stations import Station, names
+from . import renfe_legacy
+
+WEB = "https://venta.rsv.renfe.com"
+API = "https://api.rsv.renfe.com"
+CONFIG_URL = f"{WEB}/config/arch-config.json"
+TOKEN_PATH = "/user/external-users-login/v1/tokens/public"
+TIMETABLE_PATH = "/browsing/traveloptions/v1/search-travel"
+FARES_PATH = "/browsing/journey/v1/orientations/journey-search"
+FIRST_NEW_SHOP_DAY = date(2027, 1, 25)
+USER_AGENT = f"trenes-cli/{__version__}"
+SEARCH_SPACING = 1.0
+FARE_BATCH = 3
+TERMINAL = re.compile(r"[A-Za-z0-9_.:-]{1,64}")
+SHAPE_ERRORS = (KeyError, IndexError, TypeError, AttributeError, ValueError)
+
+_pace = threading.Lock()
+_last_search = [0.0]
+
+
+def wait_turn() -> None:
+    with _pace:
+        wait = SEARCH_SPACING - (time.monotonic() - _last_search[0])
+        if wait > 0:
+            time.sleep(wait)
+        _last_search[0] = time.monotonic()
+
+
+class Client:
+    def __init__(self, transport: httpx.BaseTransport | None = None):
+        self._http = httpx.Client(timeout=25, transport=transport, http2=transport is None, follow_redirects=False,
+                                  headers={"user-agent": USER_AGENT, "accept-language": "es-ES"})
+        self._lock = threading.Lock()
+        self._headers: dict[str, str] | None = None
+        self._expires = 0.0
+
+    def close(self) -> None:
+        self._http.close()
+
+    def request(self, method: str, url: str, headers: dict[str, str], body: object = None) -> object:
+        for attempt in range(3):
+            last = attempt == 2
+            try:
+                response = self._http.request(method, url, headers=headers, json=body)
+            except httpx.TimeoutException:
+                raise UpstreamError("Renfe did not answer in time.") from None
+            except httpx.RequestError as err:
+                if last:
+                    raise UpstreamError(f"The connection to Renfe failed ({type(err).__name__}).") from None
+                time.sleep(attempt + 1)
+                continue
+            html = "html" in response.headers.get("content-type", "").lower()
+            if response.status_code in (401, 403, 429) or html or 300 <= response.status_code < 400:
+                raise BlockedError(f"Renfe refused the request ({response.status_code}). Wait before you try again.")
+            if response.status_code >= 500:
+                if last:
+                    raise UpstreamError(f"Renfe has a server error ({response.status_code}).")
+                time.sleep(attempt + 1)
+                continue
+            if response.status_code != 200:
+                raise ApiChangedError(f"Renfe rejected the request ({response.status_code}).")
+            try:
+                return response.json()
+            except ValueError:
+                raise ApiChangedError("The Renfe answer is not JSON.") from None
+        raise AssertionError
+
+    def _session(self) -> dict[str, str]:
+        with self._lock:
+            if self._headers and time.time() < self._expires:
+                return self._headers
+            try:
+                key = self.request("GET", CONFIG_URL, {"accept": "application/json"})["arch"]["security"]["apiKey"]
+                answer = self.request("GET", API + TOKEN_PATH,
+                                      {"accept": "application/json", "x-api-key": key, "channel": "VLP"})
+                token = answer["accessToken"]
+                payload = token.split(".")[1]
+                claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+            except SHAPE_ERRORS:
+                raise ApiChangedError("The Renfe session has an unexpected format.") from None
+            headers = {
+                "accept": "application/json, text/plain, */*", "authorization": f"Bearer {token}", "x-api-key": key,
+                "channel": "VLP", "session-id": str(uuid.uuid4()), "origin": WEB, "referer": f"{WEB}/",
+            }
+            terminal = claims.get("custom:terminal_id")
+            if isinstance(terminal, str) and TERMINAL.fullmatch(terminal):
+                headers["x-terminal-id"] = terminal
+            self._headers, self._expires = headers, time.time() + min(int(answer.get("expiresIn") or 1800), 1800) - 60
+            return headers
+
+    def post(self, path: str, body: object) -> object:
+        return self.request("POST", API + path, self._session(), body)
+
+
+def _utc(text: str) -> datetime:
+    return datetime.fromisoformat(text.replace("Z", "+00:00")).astimezone(timezone.utc)
+
+
+def _stamp(moment: datetime) -> str:
+    return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _route_key(pairs: list[tuple[str, datetime]]) -> str:
+    return "|".join(f"{service}@{moment:%Y-%m-%dT%H:%M}" for service, moment in pairs)
+
+
+def timetable_request(origin: Station, destination: Station, day: date) -> dict:
+    start = datetime.combine(day, clock.min, MADRID)
+    end = datetime.combine(day + timedelta(days=1), clock.min, MADRID)
+    fmt = "%Y-%m-%dT%H:%M:%S.000Z"
+    return {
+        "depart_after_datetime": start.astimezone(timezone.utc).strftime(fmt),
+        "depart_before_datetime": end.astimezone(timezone.utc).strftime(fmt),
+        "travel_path": [{"code": origin.code}, {"code": destination.code}],
+        "direction": "OUTBOUND",
+    }
+
+
+def parse_timetable(doc: dict) -> list[dict]:
+    rows = []
+    try:
+        for option in doc["travel_options"]:
+            legs = [{
+                "origin": p["origin_stop_code"], "destination": p["destination_stop_code"],
+                "departure": _utc(p["departure_datetime"]), "arrival": _utc(p["arrival_datetime"]),
+                "service": p["service_name"], "type": p["service_type_code"], "date": p["schedule_date"],
+                "tz": ZoneInfo(p.get("departure_datetime_timezone") or "Europe/Madrid"),
+                "arrival_tz": ZoneInfo(p.get("arrival_datetime_timezone") or "Europe/Madrid"),
+            } for p in option["travel_path"]]
+            rows.append({"legs": legs, "key": _route_key([(x["service"], x["departure"]) for x in legs]),
+                         "local": legs[0]["departure"].astimezone(legs[0]["tz"])})
+    except SHAPE_ERRORS:
+        raise ApiChangedError("The Renfe timetable has an unexpected format.") from None
+    return rows
+
+
+def fares_request(origin: Station, destination: Station, day: date, rows: list[dict], adults: int) -> dict:
+    return {
+        "is_aftersales": False,
+        "passengers": [{"disability_type": "SD", "type": "A", "id": f"passenger_{n}", "travel_passes": [],
+                        "discount_cards": []} for n in range(1, adults + 1)],
+        "travels": [{
+            "direction": "outbound", "origin": origin.code, "destination": destination.code,
+            "excluded_product_types": ["DG", "BK"], "id": "travel_outbound", "departure": day.isoformat(),
+            "routes": [{"legs": [{
+                "origin": leg["origin"], "destination": leg["destination"], "departure": _stamp(leg["departure"]),
+                "arrival": _stamp(leg["arrival"]), "service_name": leg["service"], "service_type": leg["type"],
+                "service_schedule_date": leg["date"],
+            } for leg in row["legs"]]} for row in rows],
+        }],
+        "promos": [],
+    }
+
+
+def parse_fares(doc: dict) -> dict[str, dict]:
+    out = {}
+    try:
+        offer = doc["data"]["offer"]
+        families = {f["id"]: f.get("name") for f in offer.get("product_families") or []}
+        for route in offer["travels"][0]["routes"]:
+            legs = route["legs"]
+            fares = [Fare(families.get(b.get("product_family_id")) or str(b.get("product_family_id")),
+                          round(b["price"] * 100), b.get("product_family_id"))
+                     for b in route.get("bundles") or [] if isinstance(b.get("price"), (int, float))]
+            kinds = [(leg.get("service_type") or {}).get("name") or "Renfe" for leg in legs]
+            key = _route_key([(leg["service_name"], _utc(leg["departure_station"]["departure_timestamp"]))
+                              for leg in legs])
+            out[key] = {"fares": sorted(fares, key=lambda f: f.total_cents), "kind": " + ".join(kinds),
+                        "available": (route.get("bundle_availability") or {}).get("availability") is not False}
+    except SHAPE_ERRORS:
+        raise ApiChangedError("The Renfe fares have an unexpected format.") from None
+    return out
+
+
+def _new_shop(client: Client, origin: Station, destination: Station, day: date, adults: int,
+              window: Window) -> list[Train]:
+    rows = parse_timetable(client.post(TIMETABLE_PATH, timetable_request(origin, destination, day)))
+    rows = [r for r in rows if window.contains(r["local"])]
+    batches = [rows[i:i + FARE_BATCH] for i in range(0, len(rows), FARE_BATCH)]
+    prices: dict[str, dict] = {}
+    with ThreadPoolExecutor(3) as pool:
+        for doc in pool.map(lambda b: client.post(FARES_PATH, fares_request(origin, destination, day, b, adults)),
+                            batches):
+            prices.update(parse_fares(doc))
+    if rows and not any(r["key"] in prices for r in rows):
+        raise ApiChangedError("The Renfe fares do not match the timetable.")
+    label = names()
+    trains = []
+    for row in rows:
+        first, last = row["legs"][0], row["legs"][-1]
+        hit = prices.get(row["key"], {"fares": [], "kind": "Renfe", "available": False})
+        trains.append(Train(
+            "renfe", "+".join(leg["service"] for leg in row["legs"]), hit["kind"], row["local"].isoformat(),
+            last["arrival"].astimezone(last["arrival_tz"]).isoformat(), label.get(first["origin"], first["origin"]),
+            label.get(last["destination"], last["destination"]), len(row["legs"]) - 1,
+            hit["available"] and bool(hit["fares"]), hit["fares"]))
+    return trains
+
+
+def search(client: Client, origin: Station, destination: Station, day: date, adults: int,
+           window: Window = Window()) -> SearchResult:
+    wait_turn()
+    try:
+        if day < FIRST_NEW_SHOP_DAY:
+            trains = [t for t in renfe_legacy.search(origin, destination, day, adults) if window.contains(t.leaves)]
+        else:
+            trains = _new_shop(client, origin, destination, day, adults, window)
+    except TrenesError as err:
+        return SearchResult("renfe", day, err.kind, message=err.message)
+    now = datetime.now(timezone.utc)
+    trains = sorted((t for t in trains if t.leaves > now), key=lambda t: t.leaves)
+    for train in trains:
+        train.fetched_at = now.isoformat(timespec="seconds")
+    return SearchResult("renfe", day, "ok" if trains else "no_trains", trains)
+
+
+def link(origin: Station, destination: Station, day: date, back: date | None = None) -> tuple[str, str]:
+    if day < FIRST_NEW_SHOP_DAY:
+        query = {"origin": origin.code, "destination": destination.code, "departure-date": day.isoformat()}
+        return (f"https://www.renfe.com/es/es/buscador-billetes?{urlencode(query)}",
+                "Set the trip type and the number of travellers, then search.")
+    query = {"originUicStationCode": origin.code, "destinationUicStationCode": destination.code}
+    if back is None:
+        query["isOneWay"] = "true"
+    return f"{WEB}/coext/search?{urlencode(query)}", "Set the dates and the number of travellers, then search."

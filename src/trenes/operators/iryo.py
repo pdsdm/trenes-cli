@@ -1,0 +1,80 @@
+import json
+import re
+import subprocess
+import sys
+from datetime import date, datetime, time, timedelta, timezone
+from urllib.parse import quote
+
+from ..errors import UsageError
+from ..models import Fare, Train
+from ..schedule import MADRID
+from ..stations import Station
+
+BASE = "https://iryo.eu/es/booking/travels"
+CLIENT = "eyJjbGllbnRJZCI6ImIyYyIsImNoYW5uZWwiOiIiLCJpc1JlcXVlc3RQYXJhbSI6dHJ1ZX0%3D"
+ITEM = re.compile(r"(?<![\d:.,])(?P<time>[01]?\d|2[0-3]):(?P<minute>[0-5]\d)(?![\d:])(?!\s*h\b)"
+                  r"|(?<![\d.,])(?P<price>\d{1,4}(?:[.,]\d{1,2})?)\s*(?:€|EUR\b)")
+MAX_MINUTES = 8 * 60
+
+
+def link(origin: Station, destination: Station, day: date, adults: int = 1) -> str:
+    def encode(value: object) -> str:
+        return quote(json.dumps(value, separators=(",", ":")), safe=":,")
+
+    a, b = origin.code_for("iryo"), destination.code_for("iryo")
+    passengers = [{"type": "AD", "discountCards": [], "id": f"passenger_{n}"} for n in range(1, adults + 1)]
+    travels = [{"origin": a, "destination": b, "direction": "outbound", "departure": day.isoformat()}]
+    return (f"{BASE}?passengers={encode(passengers)}&origin={encode({'uicStationCode': a, 'uicCountryCode': '71'})}"
+            f"&destination={encode({'uicStationCode': b, 'uicCountryCode': '71'})}&discount=%5B%5D"
+            f"&payWithPoints=false&currency=&travels={encode(travels)}&tripDirection=outbound"
+            f"&tripIntention=forLeisure&passengerHSelected=false&client={CLIENT}")
+
+
+def make_train(origin: Station, destination: Station, day: date, leaves: time, arrives: time,
+               cents_each: int, adults: int) -> Train:
+    departure = datetime.combine(day, leaves, MADRID)
+    arrival = datetime.combine(day, arrives, MADRID)
+    if arrival <= departure:
+        arrival += timedelta(days=1)
+    return Train("iryo", f"{leaves:%H%M}", "iryo", departure.isoformat(), arrival.isoformat(), origin.name,
+                 destination.name, 0, True, [Fare("iryo", cents_each * adults)],
+                 fetched_at=datetime.now(timezone.utc).isoformat(timespec="seconds"))
+
+
+def parse_text(text: str, origin: Station, destination: Station, day: date, adults: int) -> list[Train]:
+    items = []
+    for match in ITEM.finditer(text):
+        if match["price"]:
+            items.append(("price", round(float(match["price"].replace(",", ".")) * 100)))
+        else:
+            items.append(("time", time(int(match["time"]), int(match["minute"]))))
+    trains, i = {}, 0
+    while i + 2 < len(items):
+        (a, leaves), (b, arrives), (c, _) = items[i:i + 3]
+        gap = 0
+        if (a, b) == ("time", "time"):
+            gap = (arrives.hour * 60 + arrives.minute - leaves.hour * 60 - leaves.minute) % (24 * 60)
+        if c != "price" or not 0 < gap <= MAX_MINUTES:
+            i += 1
+            continue
+        end = i + 2
+        prices = []
+        while end < len(items) and items[end][0] == "price":
+            prices.append(items[end][1])
+            end += 1
+        positive = [p for p in prices if p >= 500]
+        if positive:
+            train = make_train(origin, destination, day, leaves, arrives, min(positive), adults)
+            trains.setdefault(train.key, train)
+        i = end
+    return sorted(trains.values(), key=lambda t: t.leaves)
+
+
+def read_clipboard() -> str:
+    commands = {"darwin": [["pbpaste"]], "win32": [["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"]]}
+    for command in commands.get(sys.platform, [["wl-paste", "-n"], ["xclip", "-selection", "clipboard", "-o"]]):
+        try:
+            return subprocess.run(command, capture_output=True, check=True, timeout=10).stdout.decode("utf-8", "replace")
+        except (OSError, subprocess.SubprocessError):
+            continue
+    raise UsageError("The clipboard is not readable. Enter the train by hand.")
