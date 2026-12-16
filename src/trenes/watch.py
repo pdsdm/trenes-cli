@@ -1,0 +1,279 @@
+import html
+import os
+import plistlib
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import time
+import zlib
+from dataclasses import asdict, dataclass
+from datetime import date, datetime
+from pathlib import Path
+from xml.parsers.expat import ExpatError
+
+from . import planner, store
+from .errors import TrenesError, UsageError
+from .models import euros
+from .schedule import day_text
+
+LABEL = "es.trenes.vigilar"
+MIN_HOURS, MAX_HOURS = 3, 24
+FIRST_HOUR = 9
+ANSWERED = ("ok", "no_trains")
+NOT_ASKED = ("not_checked", "not_served")
+MARKER = re.compile(rf" # {re.escape(LABEL)}\.({store.NAME.pattern}) (\d+)h")
+NOTIFY_SCRIPT = ("on run argv", "display notification (item 2 of argv) with title (item 1 of argv)", "end run")
+LOAD_TRIES = 5
+
+
+@dataclass(frozen=True)
+class Event:
+    kind: str
+    trip: int
+    before_cents: int | None
+    after_cents: int | None
+    text: str
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class Scheduled:
+    plan: str
+    every_hours: int
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+def run(args: list[str], stdin: str | None = None) -> subprocess.CompletedProcess:
+    data = None if stdin is None else stdin.encode("utf-8", "surrogateescape")
+    try:
+        done = subprocess.run(args, input=data, capture_output=True, timeout=30)
+    except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+        return subprocess.CompletedProcess(args, 127, "", str(error))
+    return subprocess.CompletedProcess(args, done.returncode, done.stdout.decode("utf-8", "surrogateescape"),
+                                       done.stderr.decode("utf-8", "replace"))
+
+
+def _status(trip: dict, direction: str, operator: str) -> str:
+    return trip["checks"][direction].get(operator, {}).get("status", "not_checked")
+
+
+def _comparable(plan: dict, before: dict, after: dict) -> bool:
+    for direction in planner.directions(after):
+        for operator in plan["operators"]:
+            pair = {_status(before, direction, operator), _status(after, direction, operator)}
+            if not pair <= {*ANSWERED, *NOT_ASKED} or "ok" in pair and pair & {*NOT_ASKED}:
+                return False
+    return True
+
+
+def _price(trip: dict) -> str:
+    return euros(planner.total(trip), any(planner.is_estimated(trip, b) for b in trip["bookings"]))
+
+
+def _sold_out(before: dict, after: dict) -> list[str]:
+    texts = []
+    for booking in before["bookings"]:
+        for direction, key in booking["trains"].items():
+            if _status(after, direction, booking["operator"]) not in ANSWERED:
+                continue
+            old, new = planner.train_of(before, direction, key), planner.train_of(after, direction, key)
+            if old and not (new and new.cheapest):
+                problem = "está completo" if new else "ya no está a la venta"
+                texts.append(f"el {old.operator.capitalize()} de las {old.leaves:%H:%M} "
+                             f"({planner.DIRECTION_WORDS[direction]}) {problem}")
+    return texts
+
+
+def _departed(trip: dict, now: datetime) -> bool:
+    trains = [planner.train_of(trip, d, key) for b in trip["bookings"] for d, key in b["trains"].items()]
+    return any(t and t.leaves <= now for t in trains)
+
+
+def compare(before: dict, after: dict, threshold_cents: int = 100, now: datetime | None = None) -> list[Event]:
+    events = []
+    old_trips = {t["n"]: t for t in before["trips"]}
+    for new in after["trips"]:
+        old = old_trips.get(new["n"])
+        if not old or (old["out"], old["back"]) != (new["out"], new["back"]):
+            continue
+        if any(t["skip"] or planner.is_locked(t) for t in (old, new)) or now and _departed(old, now):
+            continue
+        comparable = _comparable(after, old, new)
+        was, total = planner.total(old), planner.total(new) if comparable else None
+        head = f"Viaje {new['n']} ({day_text(date.fromisoformat(new['out']))}): "
+        events += [Event("sold_out", new["n"], was, total, head + text) for text in _sold_out(old, new)]
+        if not comparable or was == total:
+            continue
+        if was is None:
+            events.append(Event("found", new["n"], was, total, f"{head}ya hay trenes, por {_price(new)}"))
+        elif total is None:
+            events.append(Event("lost", new["n"], was, total,
+                                f"{head}ya no hay trenes que cumplan el plan (antes {_price(old)})"))
+        elif abs(total - was) >= threshold_cents:
+            kind, verb = ("fell", "baja") if total < was else ("rose", "sube")
+            events.append(Event(kind, new["n"], was, total, f"{head}{verb} de {_price(old)} a {_price(new)}"))
+    return events
+
+
+def notify(title: str, body: str) -> bool:
+    title, body = title.replace("\0", ""), body.replace("\0", "")
+    if sys.platform == "darwin":
+        script = [part for line in NOTIFY_SCRIPT for part in ("-e", line)]
+        return run(["osascript", *script, "--", title, body]).returncode == 0
+    if sys.platform.startswith("linux"):
+        return run(["notify-send", "--app-name=trenes", "--", title, html.escape(body, quote=False)]).returncode == 0
+    return False
+
+
+def _on_mac() -> bool:
+    if sys.platform == "darwin":
+        return True
+    if sys.platform.startswith("linux"):
+        return False
+    raise UsageError("La vigilancia automática solo funciona en macOS y Linux.")
+
+
+def _executable(text: str) -> str:
+    path = shutil.which(text)
+    if not path or not path.isprintable():
+        raise UsageError(f"No encuentro el programa {text!r}. Instala trenes con `uv tool install`.")
+    return os.path.abspath(path)
+
+
+def _environment(executable: str) -> dict[str, str]:
+    folders = [os.path.dirname(executable), str(Path.home() / ".local/bin"), "/opt/homebrew/bin", "/usr/local/bin",
+               "/usr/bin", "/bin", "/usr/sbin", "/sbin", "/snap/bin"]
+    env = {"PATH": ":".join(dict.fromkeys(folders))}
+    if os.environ.get("TRENES_HOME") or os.environ.get("XDG_CONFIG_HOME"):
+        env["TRENES_HOME"] = str(store.home().absolute())
+    return env
+
+
+def _log(plan_name: str) -> Path:
+    folder = store.home().absolute() / "logs"
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    return folder / f"{plan_name}.log"
+
+
+def _agents() -> Path:
+    return Path.home() / "Library" / "LaunchAgents"
+
+
+def _agent_path(plan_name: str) -> Path:
+    return _agents() / f"{LABEL}.{plan_name}.plist"
+
+
+def _agent(plan_name: str, every_hours: int, executable: str) -> dict:
+    log = str(_log(plan_name))
+    return {"Label": f"{LABEL}.{plan_name}", "ProgramArguments": [executable, "vigilar", plan_name, "--una-vez"],
+            "StartInterval": every_hours * 3600, "EnvironmentVariables": _environment(executable),
+            "StandardOutPath": log, "StandardErrorPath": log}
+
+
+def _unload(plan_name: str) -> bool:
+    return run(["launchctl", "bootout", f"gui/{os.getuid()}/{LABEL}.{plan_name}"]).returncode == 0
+
+
+def _load(path: Path) -> None:
+    for attempt in range(LOAD_TRIES):
+        if attempt:
+            time.sleep(0.5)
+        done = run(["launchctl", "bootstrap", f"gui/{os.getuid()}", str(path)])
+        if done.returncode == 0:
+            return
+    path.unlink(missing_ok=True)
+    raise TrenesError(f"macOS no ha aceptado la vigilancia: {done.stderr.strip() or done.returncode}")
+
+
+def _read_crontab() -> list[str]:
+    done = run(["crontab", "-l"])
+    if done.returncode == 0:
+        return done.stdout.split("\n")
+    if "no crontab" in done.stderr.lower():
+        return [""]
+    raise TrenesError(f"No se puede leer el crontab: {done.stderr.strip() or done.returncode}")
+
+
+def _write_crontab(lines: list[str]) -> None:
+    done = run(["crontab", "-"], "\n".join(lines))
+    if done.returncode != 0:
+        raise TrenesError(f"No se puede cambiar el crontab: {done.stderr.strip() or done.returncode}")
+
+
+def _marked(line: str) -> Scheduled | None:
+    _, found, tail = line.rpartition(f" # {LABEL}.")
+    match = MARKER.fullmatch(found + tail)
+    return Scheduled(match[1], int(match[2])) if match and not line.lstrip().startswith("#") else None
+
+
+def _is_for(line: str, plan_name: str) -> bool:
+    return (job := _marked(line)) is not None and job.plan == plan_name
+
+
+def _cron_line(plan_name: str, every_hours: int, executable: str) -> str:
+    env = {**_environment(executable), "DBUS_SESSION_BUS_ADDRESS": f"unix:path=/run/user/{os.getuid()}/bus"}
+    log = str(_log(plan_name))
+    if not all(text.isprintable() for text in (*env.values(), log)):
+        raise UsageError("La carpeta de trenes tiene caracteres que el crontab no admite.")
+    words = [f"{key}={shlex.quote(value)}" for key, value in env.items()]
+    words += [shlex.quote(word) for word in (executable, "vigilar", plan_name, "--una-vez")]
+    command = " ".join([*words, ">>", shlex.quote(log), "2>&1"]).replace("%", r"\%")
+    hours = sorted((FIRST_HOUR + h) % 24 for h in range(0, 24, every_hours) if 24 - h >= MIN_HOURS)
+    minute = zlib.crc32(plan_name.encode()) % 60
+    return f"{minute} {','.join(map(str, hours))} * * * {command} # {LABEL}.{plan_name} {every_hours}h"
+
+
+def schedule(plan_name: str, every_hours: int, executable: str) -> str:
+    store.check_name(plan_name)
+    if not MIN_HOURS <= every_hours <= MAX_HOURS:
+        raise UsageError(f"Vigila cada {MIN_HOURS} horas como mínimo y cada {MAX_HOURS} como máximo.")
+    mac = _on_mac()
+    executable = _executable(executable)
+    if mac:
+        path = _agent_path(plan_name)
+        data = plistlib.dumps(_agent(plan_name, every_hours, executable))
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        _unload(plan_name)
+        _load(path)
+    else:
+        line = _cron_line(plan_name, every_hours, executable)
+        lines = [x for x in _read_crontab() if not _is_for(x, plan_name)]
+        if lines and not lines[-1]:
+            lines.pop()
+        _write_crontab([*lines, line, ""])
+    return f"El plan {plan_name!r} se comprueba cada {every_hours} horas."
+
+
+def unschedule(plan_name: str) -> bool:
+    store.check_name(plan_name)
+    if _on_mac():
+        path = _agent_path(plan_name)
+        existed = path.exists()
+        path.unlink(missing_ok=True)
+        return _unload(plan_name) or existed
+    lines = _read_crontab()
+    kept = [x for x in lines if not _is_for(x, plan_name)]
+    if len(kept) == len(lines):
+        return False
+    _write_crontab(kept)
+    return True
+
+
+def scheduled() -> list[Scheduled]:
+    if not _on_mac():
+        return sorted(filter(None, map(_marked, _read_crontab())), key=lambda job: job.plan)
+    jobs = []
+    for path in sorted(_agents().glob(f"{LABEL}.*.plist")):
+        try:
+            agent = plistlib.loads(path.read_bytes())
+            jobs.append(Scheduled(agent["Label"].removeprefix(f"{LABEL}."), agent["StartInterval"] // 3600))
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, plistlib.InvalidFileException, ExpatError):
+            continue
+    return jobs
