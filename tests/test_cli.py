@@ -161,3 +161,18 @@ def test_renfe_round_trip_in_two_shops_needs_two_bookings(market):
     call("plan", "Madrid", "Barcelona", "--ida", "vie", "--vuelta", "lun", "--mes", "enero", "--operadores", "renfe",
          "--nombre", "cruce")
     assert [len(t["bookings"]) for t in store.load_plan("cruce")["trips"]] == [2, 1]
+
+
+@pytest.mark.parametrize("args, problem", [
+    (["Madrid", "Madrid", "-d", "5/2"], "iguales"), (["Madrid", "Barcelona"], "Falta la fecha"),
+    (["Madrid", "Barcelona", "-d", "1/1/2026"], "ya ha pasado"),
+    (["Madrid", "Barcelona", "-d", "5/2", "--desde", "22:00", "--hasta", "08:00"], "posterior"),
+])
+def test_bad_searches(market, args, problem):
+    with pytest.raises(UsageError, match=problem):
+        call("buscar", *args)
+
+
+def test_search_with_only_iryo_does_not_say_no_trains(market):
+    result = call("buscar", "Madrid", "Barcelona", "-d", "5/2", "--operadores", "iryo")
+    assert "sin resultados" in result.output and "no hay trenes" not in result.output

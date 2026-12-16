@@ -88,4 +88,6 @@ def is_abroad(*stations: Station) -> bool:
 
 def summary(cards: list[str | None]) -> str:
     counts = {c: cards.count(c) for c in CARDS if c in cards}
+    if len(counts) == 1 and cards.count(None) == 0:
+        return f"con {CARDS[next(iter(counts))].label}"
     return ", ".join(f"{n} con {CARDS[c].label}" for c, n in counts.items())

@@ -87,6 +87,13 @@ def party(people: str | None, adults: int | None, cards: str | None) -> tuple[li
     return ids, found
 
 
+def route(origin: str, destination: str):
+    a, b = resolve(origin), resolve(destination)
+    if a == b:
+        raise UsageError("El origen y el destino son iguales.")
+    return a, b
+
+
 def operator_list(text: str | None) -> list[str]:
     if not text:
         return list(OPERATORS)
@@ -184,7 +191,8 @@ def stations(query: Annotated[str, typer.Argument(metavar="NOMBRE")], as_json: J
 
 @command("buscar", "search")
 def search(origin: Origin, destination: Destination,
-           day: Annotated[str, typer.Option("--fecha", "--date", "-d", help="2027-02-05, 5/2, viernes, hoy o mañana.")],
+           day: Annotated[Optional[str], typer.Option("--fecha", "--date", "-d",
+                                                      help="2027-02-05, 5/2, viernes, hoy o mañana.")] = None,
            back: Annotated[Optional[str], typer.Option("--vuelta", "--return", "-r", help="Fecha de vuelta.")] = None,
            after: Annotated[str, typer.Option("--desde", "--after", help="Primera salida, HH:MM.")] = "00:00",
            before: Annotated[str, typer.Option("--hasta", "--before", help="Última salida, HH:MM.")] = "23:59",
@@ -195,8 +203,12 @@ def search(origin: Origin, destination: Destination,
            open_page: Annotated[Optional[str], typer.Option("--abrir", "--open", help="Abre la web de un operador.")] = None,
            as_json: Json = False) -> None:
     """Busca una fecha, o una ida y vuelta."""
-    a, b = resolve(origin), resolve(destination)
+    if not day:
+        raise UsageError("Falta la fecha. Por ejemplo: -d viernes")
+    a, b = route(origin, destination)
     first, last = parse_day(day), parse_day(back) if back else None
+    if first < parse_day("hoy"):
+        raise UsageError(f"La fecha {day_text(first, True)} ya ha pasado.")
     if last and last < first:
         raise UsageError("La vuelta es anterior a la ida.")
     _, travellers = party(people, adults, cards)
@@ -207,6 +219,8 @@ def search(origin: Origin, destination: Destination,
     if open_page and open_page not in OPERATORS:
         raise UsageError(f"Los operadores son {', '.join(OPERATORS)}.")
     window = Window(parse_time(after), parse_time(before))
+    if window.start > window.end:
+        raise UsageError("La hora de --desde es posterior a la de --hasta.")
     request = planner.Request(a, b, first, last, window, window, travellers)
     found = planner.search([request], operator_list(operators), progress)[0]
     if direct:
@@ -224,12 +238,16 @@ def search(origin: Origin, destination: Destination,
         title = f"{escape(title_name(x.name))} → {escape(title_name(y.name))}, {day_text(when, True)}, {who_text(travellers)}"
         if shown:
             print_trains(shown, title, sort=sort)
-        else:
+        elif any(r.status in ("ok", "no_trains") for r in found[direction]):
             out.print(f"[bold]{title}[/bold]: no hay trenes.")
+        else:
+            out.print(f"[bold]{title}[/bold]: sin resultados.")
         if len(shown) < len(trains):
             out.print(f"[dim]Con --todo se ven {len(trains) - len(shown)} más: conexiones peores.[/dim]")
         if any(t.estimated for t in shown):
             out.print("[dim]≈ Precio con descuento calculado. El precio final está en la web.[/dim]")
+        if discounts.is_abroad(a, b) and any(c in discounts.FAMILY for c in travellers):
+            out.print("[dim]Renfe no da el descuento de familia numerosa entre España y Francia.[/dim]")
         for r in found[direction]:
             if r.status == "not_checked" and open_page != "iryo":
                 out.print(f"{label('iryo')}: los precios solo están en su web. Añade --abrir iryo para verla.")
@@ -313,7 +331,8 @@ def show_plan(plan: dict) -> None:
 
 @app.command()
 def plan(origin: Origin, destination: Destination,
-         outbound: Annotated[str, typer.Option("--ida", "--out", help="viernes@tarde o viernes@16:00-21:00")],
+         outbound: Annotated[Optional[str], typer.Option("--ida", "--out",
+                                                         help="viernes@tarde o viernes@16:00-21:00")] = None,
          inbound: Annotated[Optional[str], typer.Option("--vuelta", "--back", help="domingo@noche")] = None,
          month: Annotated[Optional[str], typer.Option("--mes", "--month", help="febrero o 2027-02")] = None,
          start: Annotated[Optional[str], typer.Option("--desde", "--from", help="Primera fecha, en lugar de --mes.")] = None,
@@ -328,10 +347,12 @@ def plan(origin: Origin, destination: Destination,
          replace: Annotated[bool, typer.Option("--reemplazar", "--replace", help="Cambia un plan que ya existe.")] = False,
          as_json: Json = False) -> None:
     """Planifica el mismo viaje en muchas fechas."""
+    if not outbound:
+        raise UsageError("Falta la ida. Por ejemplo: --ida viernes@tarde")
     if bool(month) == bool(start and end):
         raise UsageError("Usa --mes, o --desde y --hasta juntos.")
     first, last = month_range(month) if month else (parse_day(start), parse_day(end))
-    a, b = resolve(origin), resolve(destination)
+    a, b = route(origin, destination)
     go, ret = Rule.parse(outbound), Rule.parse(inbound) if inbound else None
     days = expand(go, ret, first, last)
     if not days:
@@ -358,6 +379,8 @@ def plans(as_json: Json = False) -> None:
     """Lista los planes guardados."""
     if as_json:
         return emit(store.plan_names())
+    if not store.plan_names():
+        print("No hay planes. Crea uno con `trenes plan`.")
     for item in store.plan_names():
         print(item)
 
@@ -661,6 +684,8 @@ def people_add(person: Annotated[str, typer.Argument(metavar="ALIAS", help="Nomb
 @command("lista", "list", group=people_app)
 def people_list() -> None:
     """Lista los viajeros."""
+    if not store.people():
+        print("No hay personas. Añade una con `trenes personas añadir`.")
     for person, data in store.people().items():
         card = discounts.CARDS.get(data.get("card") or "")
         print(f"{person}: {data['name']} {data['surname']}" + (f", {card.label}" if card else ""))
@@ -673,6 +698,7 @@ def people_remove(person: Annotated[str, typer.Argument(metavar="ALIAS")]) -> No
     if data.pop(person, None) is None:
         raise UsageError(f"No hay nadie con el alias {person!r}.")
     store.save_people(data)
+    print(f"{person} quitado.")
 
 
 @app.command()
