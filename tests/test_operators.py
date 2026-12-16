@@ -1,4 +1,5 @@
 from datetime import date
+from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
@@ -159,3 +160,16 @@ def test_family_card_is_not_valid_abroad(train):
     item = train("renfe", DAY, "10:00", "13:00", 10000)
     discounts.estimate(item, ["familia-general"], discounts.is_abroad(BARCELONA, resolve("Marseille")))
     assert item.cheapest.total_cents == 10000
+
+
+def test_iryo_real_page():
+    text = (Path(__file__).parent / "fixtures" / "iryo.txt").read_text()
+    trains = iryo.parse_text(text, MADRID, BARCELONA, DAY, 1)
+    assert len(trains) == 15
+    assert [(f"{t.leaves:%H:%M}", f"{t.arrives:%H:%M}", t.cheapest.total_cents) for t in (trains[0], trains[-1])] == [
+        ("06:09", "09:25", 3642), ("20:22", "23:39", 3644)]
+    assert iryo.page_dates(text) == {(5, 2)}
+    assert iryo.page_problem(text, MADRID, BARCELONA, DAY) is None
+    assert "Necesito el dom 7 feb" in iryo.page_problem(text, MADRID, BARCELONA, date(2027, 2, 7))
+    assert "contrario" in iryo.page_problem(text, BARCELONA, MADRID, DAY)
+    assert "2 adultos" in iryo.page_problem(text.replace("1 Adulto", "2 Adultos"), MADRID, BARCELONA, DAY)

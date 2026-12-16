@@ -7,8 +7,8 @@ from urllib.parse import quote
 
 from ..errors import UsageError
 from ..models import Fare, Train
-from ..schedule import MADRID
-from ..stations import Station
+from ..schedule import MADRID, MONTHS, day_text
+from ..stations import Station, normalise
 
 BASE = "https://iryo.eu/es/booking/travels"
 CLIENT = "eyJjbGllbnRJZCI6ImIyYyIsImNoYW5uZWwiOiIiLCJpc1JlcXVlc3RQYXJhbSI6dHJ1ZX0%3D"
@@ -68,6 +68,27 @@ def parse_text(text: str, origin: Station, destination: Station, day: date, adul
             trains.setdefault(train.key, train)
         i = end
     return sorted(trains.values(), key=lambda t: t.leaves)
+
+
+def page_problem(text: str, origin: Station, destination: Station, day: date) -> str | None:
+    plain = normalise(text)
+    adults = re.search(r"\b(\d+) adultos?\b", plain)
+    if adults and adults[1] != "1":
+        return f"La página es para {adults[1]} adultos. Cópiala con 1 adulto."
+    found = page_dates(text)
+    if found and (day.day, day.month) not in found:
+        copied_day, copied_month = min(found)
+        return f"Has copiado el {copied_day} {MONTHS[copied_month - 1][:3]}. Necesito el {day_text(day)}."
+    cities = [normalise(s.name).split()[0] for s in (origin, destination)]
+    places = [plain.find(city) for city in cities]
+    if min(places) >= 0 and places[0] > places[1]:
+        return "Has copiado el sentido contrario."
+    return None
+
+
+def page_dates(text: str) -> set[tuple[int, int]]:
+    words = {name: n for n, month in enumerate(MONTHS, 1) for name in (month, month[:3])}
+    return {(int(d), words[m]) for d, m in re.findall(r"\b(\d{1,2}) ([a-z]+)\b", normalise(text)) if m in words}
 
 
 def read_clipboard() -> str:

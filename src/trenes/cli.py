@@ -1,4 +1,6 @@
 import json
+import os
+import select
 import sys
 import webbrowser
 from datetime import date
@@ -24,8 +26,8 @@ app = typer.Typer(no_args_is_help=True, add_completion=False, rich_markup_mode=N
 people_app = typer.Typer(no_args_is_help=True, help="Viajeros guardados en este ordenador.")
 app.add_typer(people_app, name="personas")
 app.add_typer(people_app, name="people", hidden=True)
-out = Console()
-err = Console(stderr=True)
+out = Console(highlight=False)
+err = Console(stderr=True, highlight=False)
 
 Json = Annotated[bool, typer.Option("--json", help="Escribe JSON.")]
 For = Annotated[Optional[str], typer.Option("--para", "--for", help="Personas guardadas, separadas por comas.")]
@@ -417,12 +419,66 @@ def need_terminal(command: str) -> None:
         raise UsageError(f"`trenes {command}` necesita una terminal, porque hace preguntas.")
 
 
-def ask_iryo_train(a, b, day: date, adults: int) -> list[Train]:
+def clipboard() -> str:
+    try:
+        return iryo_shop.read_clipboard()
+    except UsageError:
+        return ""
+
+
+def pasted() -> str:
+    import termios
+
+    chunks = []
+    while select.select([sys.stdin], [], [], 0.4)[0]:
+        chunk = os.read(sys.stdin.fileno(), 65536)
+        if not chunk:
+            break
+        chunks.append(chunk)
+    termios.tcflush(sys.stdin, termios.TCIFLUSH)
+    return b"".join(chunks).decode("utf-8", "replace") if chunks else "t"
+
+
+def iryo_answer(seen: str) -> str:
+    if not sys.stdin.isatty():
+        return typer.prompt("Intro para leer lo copiado", default="", show_default=False).strip() or clipboard()
+    while True:
+        if select.select([sys.stdin], [], [], 0.7)[0]:
+            return pasted().strip() or clipboard()
+        text = clipboard()
+        if text.strip() and text != seen:
+            return text
+
+
+def copied_trains(a, b, day: date, adults: int) -> list[Train] | str:
+    out.print("Copia toda la página (Cmd+A, Cmd+C). La leo sola, sin volver aquí. También puedes pegarla aquí.")
+    out.print("[dim]m + Intro: a mano. s + Intro: saltar. t + Intro: terminar.[/dim]")
+    seen = clipboard()
+    while True:
+        text = iryo_answer(seen)
+        seen = clipboard()
+        if text.lower() in ("m", "s", "t", "q"):
+            return text.lower()
+        trains = iryo_shop.parse_text(text, a, b, day, adults)
+        problem = iryo_shop.page_problem(text, a, b, day) if trains else "No veo trenes en lo que has copiado."
+        if problem:
+            out.print(f"[yellow]{problem}[/yellow] Espero otra copia.")
+            continue
+        low = min(t.cheapest.total_cents for t in trains) // adults
+        out.print(f"[green]Leídos {len(trains)} trenes[/green], desde {euros(low)} por persona.")
+        if iryo_shop.page_dates(text) or confirm(f"No veo la fecha en el texto. ¿Es el {day_text(day)}?"):
+            return trains
+        out.print("Espero otra copia.")
+
+
+def ask_iryo_train(a, b, day: date, adults: int) -> list[Train] | None:
     trains = []
     while True:
-        text = typer.prompt("Tren, por ejemplo 16:30-19:15 45,50 (vacío para terminar)", default="", show_default=False).strip()
+        text = typer.prompt("Tren, por ejemplo 16:30-19:15 45,50 (vacío para seguir, t para terminar)", default="", show_default=False).strip()
         if not text:
             return trains
+        if text.lower() in ("t", "q"):
+            return trains or None
         try:
             times, price = text.split()
             leaves, arrives = map(parse_time, times.split("-"))
@@ -460,30 +516,16 @@ def iryo(name: PlanName, trip: OneTrip = None,
                 day = parse_day(item[direction])
                 url = iryo_shop.link(x, y, day)
                 out.print(f"\nViaje {item['n']}: {escape(x.name)} → {escape(y.name)}, {day_text(day, True)}")
-                print(url)
-                webbrowser.open(url)
-                answer = typer.prompt("Copia la página para 1 adulto sin descuento y pulsa Intro. [m]anual, [s]altar, [t]erminar",
-                                      default="", show_default=False).strip().lower()
-                if answer in ("t", "q"):
+                if not webbrowser.open(url):
+                    print(url)
+                trains = copied_trains(x, y, day, doc["adults"])
+                if trains == "m":
+                    trains = ask_iryo_train(x, y, day, doc["adults"])
+                if trains is None or trains in ("t", "q"):
                     show_plan(doc)
                     return
-                if answer == "s":
+                if not trains or trains == "s":
                     continue
-                trains = [] if answer == "m" else iryo_shop.parse_text(iryo_shop.read_clipboard(), x, y, day,
-                                                                       doc["adults"])
-                if answer != "m":
-                    for t in trains:
-                        out.print(f"  {t.leaves:%H:%M}-{t.arrives:%H:%M} "
-                                  f"{euros(t.cheapest.total_cents // doc['adults'])} por persona")
-                    if not trains:
-                        out.print("No encuentro trenes en lo que has copiado.")
-                    if not trains or not confirm(f"¿Son correctos estos trenes y precios para el {day_text(day)}?"):
-                        trains = []
-                        answer = "m"
-                if answer == "m":
-                    trains = ask_iryo_train(x, y, day, doc["adults"])
-                    if not trains:
-                        continue
                 planner.set_iryo(doc, item, direction, trains)
                 planner.save(doc)
         show_plan(doc)
