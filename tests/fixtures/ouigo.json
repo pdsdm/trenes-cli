@@ -1,0 +1,76 @@
+{
+  "outbound": [
+    {
+      "id": "0:RDA|06472|OUIGO_ESP|2026-12-04|2026-12-04T07:15|2026-12-04T09:09;7117000;7103216",
+      "full": false,
+      "segments": [
+        {
+          "service_name": "06472"
+        }
+      ],
+      "departure_station": {
+        "departure_timestamp": "2026-12-04T07:15:00+01:00",
+        "_u_i_c_station_code": "7117000",
+        "name": "Madrid - Chamartín - Clara Campoamor"
+      },
+      "arrival_station": {
+        "arrival_timestamp": "2026-12-04T09:09:00+01:00",
+        "_u_i_c_station_code": "7103216",
+        "name": "Valencia - Joaquín Sorolla"
+      },
+      "packages": [
+        {
+          "name": "Ouigo FULL",
+          "price": 34.0,
+          "product_family_id": "OUIGO_FULL"
+        },
+        {
+          "name": "OUIGO Plus",
+          "price": 23.0,
+          "product_family_id": "OUIGO_PLUS"
+        },
+        {
+          "name": "OUIGO Esencial",
+          "price": 17.0,
+          "product_family_id": "OUIGO_ESSENTIAL"
+        }
+      ]
+    },
+    {
+      "id": "0:RDA|06822|OUIGO_ESP|2026-12-04|2026-12-04T12:15|2026-12-04T14:16;7117000;7103216",
+      "full": false,
+      "segments": [
+        {
+          "service_name": "06822"
+        }
+      ],
+      "departure_station": {
+        "departure_timestamp": "2026-12-04T12:15:00+01:00",
+        "_u_i_c_station_code": "7117000",
+        "name": "Madrid - Chamartín - Clara Campoamor"
+      },
+      "arrival_station": {
+        "arrival_timestamp": "2026-12-04T14:16:00+01:00",
+        "_u_i_c_station_code": "7103216",
+        "name": "Valencia - Joaquín Sorolla"
+      },
+      "packages": [
+        {
+          "name": "Ouigo FULL",
+          "price": 69.0,
+          "product_family_id": "OUIGO_FULL"
+        },
+        {
+          "name": "OUIGO Esencial",
+          "price": 49.0,
+          "product_family_id": "OUIGO_ESSENTIAL"
+        },
+        {
+          "name": "OUIGO Plus",
+          "price": 58.0,
+          "product_family_id": "OUIGO_PLUS"
+        }
+      ]
+    }
+  ]
+}

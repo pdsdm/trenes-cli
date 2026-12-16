@@ -1,0 +1,110 @@
+{
+  "total_count": 24,
+  "travel_options": [
+    {
+      "travel_duration": 203,
+      "travel_path": [
+        {
+          "intermediate_stop_count": 2,
+          "arrival_datetime": "2027-02-05T08:50:00Z",
+          "arrival_datetime_timezone": "Europe/Madrid",
+          "departure_datetime": "2027-02-05T05:27:00Z",
+          "departure_datetime_timezone": "Europe/Madrid",
+          "destination_stop_code": "71801",
+          "is_international": false,
+          "origin_stop_code": "60000",
+          "is_pathway": false,
+          "schedule_date": "2027-02-05",
+          "schedule_datetime": "2027-02-05T05:27:00Z",
+          "schedule_datetime_timezone": "Europe/Madrid",
+          "service_departure_datetime": "2027-02-05T05:27:00Z",
+          "service_departure_datetime_timezone": "Europe/Madrid",
+          "service_id": "152",
+          "service_identifier": "0:RDA|03063|AV1|2027-02-05|2027-02-05T06:27|2027-02-05T09:50",
+          "service_name": "03063",
+          "service_properties": [
+            "PT100_EQUIPAJE",
+            "PT110_RESTAURACION",
+            "PT120_WIFI",
+            "PT130_ENCHUFE",
+            "PT140_PLAZA_H",
+            "PT150_ASEO_H",
+            "PT160_PERRO_40",
+            "PT180_CO2"
+          ],
+          "service_type_code": "AV1"
+        }
+      ]
+    },
+    {
+      "travel_duration": 182,
+      "travel_path": [
+        {
+          "intermediate_stop_count": 0,
+          "arrival_datetime": "2027-02-05T08:59:00Z",
+          "arrival_datetime_timezone": "Europe/Madrid",
+          "departure_datetime": "2027-02-05T05:57:00Z",
+          "departure_datetime_timezone": "Europe/Madrid",
+          "destination_stop_code": "71801",
+          "is_international": false,
+          "origin_stop_code": "60000",
+          "is_pathway": false,
+          "schedule_date": "2027-02-05",
+          "schedule_datetime": "2027-02-05T05:57:00Z",
+          "schedule_datetime_timezone": "Europe/Madrid",
+          "service_departure_datetime": "2027-02-05T05:57:00Z",
+          "service_departure_datetime_timezone": "Europe/Madrid",
+          "service_id": "154",
+          "service_identifier": "0:RDA|03071|AV1|2027-02-05|2027-02-05T06:57|2027-02-05T09:59",
+          "service_name": "03071",
+          "service_properties": [
+            "PT100_EQUIPAJE",
+            "PT110_RESTAURACION",
+            "PT120_WIFI",
+            "PT130_ENCHUFE",
+            "PT140_PLAZA_H",
+            "PT150_ASEO_H",
+            "PT160_PERRO_40",
+            "PT180_CO2"
+          ],
+          "service_type_code": "AV1"
+        }
+      ]
+    },
+    {
+      "travel_duration": 224,
+      "travel_path": [
+        {
+          "intermediate_stop_count": 4,
+          "arrival_datetime": "2027-02-05T10:11:00Z",
+          "arrival_datetime_timezone": "Europe/Madrid",
+          "departure_datetime": "2027-02-05T06:27:00Z",
+          "departure_datetime_timezone": "Europe/Madrid",
+          "destination_stop_code": "71801",
+          "is_international": false,
+          "origin_stop_code": "60000",
+          "is_pathway": false,
+          "schedule_date": "2027-02-05",
+          "schedule_datetime": "2027-02-05T06:27:00Z",
+          "schedule_datetime_timezone": "Europe/Madrid",
+          "service_departure_datetime": "2027-02-05T06:27:00Z",
+          "service_departure_datetime_timezone": "Europe/Madrid",
+          "service_id": "155",
+          "service_identifier": "0:RDA|03073|AV1|2027-02-05|2027-02-05T07:27|2027-02-05T11:11",
+          "service_name": "03073",
+          "service_properties": [
+            "PT100_EQUIPAJE",
+            "PT110_RESTAURACION",
+            "PT120_WIFI",
+            "PT130_ENCHUFE",
+            "PT140_PLAZA_H",
+            "PT150_ASEO_H",
+            "PT160_PERRO_40",
+            "PT180_CO2"
+          ],
+          "service_type_code": "AV1"
+        }
+      ]
+    }
+  ]
+}

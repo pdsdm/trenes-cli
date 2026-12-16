@@ -1,0 +1,487 @@
+{
+  "data": {
+    "offer": {
+      "product_families": [
+        {
+          "id": "SC_F_EMP_BO",
+          "name": "Básico Empresas"
+        },
+        {
+          "id": "SC_F_EMP_EC",
+          "name": "Elige Confort Empresas"
+        },
+        {
+          "id": "SC_F_AB_BONOAVE_CO",
+          "name": "Bono AVE Confort"
+        },
+        {
+          "id": "SC_F_BASICO",
+          "name": "Básico"
+        },
+        {
+          "id": "SP_F_CONCER_FI",
+          "name": "Precio Concertado con fianza OSP"
+        },
+        {
+          "id": "SC_F_OFERTA_E",
+          "name": "Superprecio Elige"
+        },
+        {
+          "id": "SC_F_CONCER_NOFI_EC",
+          "name": "Precio Concertado sin fianza Elige Confort"
+        },
+        {
+          "id": "SC_F_AB_BONOAVE_ES",
+          "name": "Bono AVE Estándar"
+        },
+        {
+          "id": "SC_F_EMP_USUAL_E",
+          "name": "Elige Usual Empresas"
+        },
+        {
+          "id": "SC_F_TTL_GCTWIN",
+          "name": "TTL Gran Clase Twin"
+        },
+        {
+          "id": "SC_F_RIT_VACAC_PR",
+          "name": "RIT Vacacional Premium"
+        },
+        {
+          "id": "SC_F_RIT_INTERMO_PR",
+          "name": "RIT Intermodal Premium"
+        },
+        {
+          "id": "SP_F_RIT_CONCER_FI",
+          "name": "RIT individual y grupo OSP"
+        },
+        {
+          "id": "SC_F_OFERTA_PR",
+          "name": "Superprecio Premium"
+        },
+        {
+          "id": "SC_F_EMP_ELITE_PR",
+          "name": "Premium Élite Empresas"
+        },
+        {
+          "id": "SC_F_RIT_INTER_EC",
+          "name": "RIT Internacional Elige Confort"
+        },
+        {
+          "id": "SC_F_EMP_PYME_EC",
+          "name": "Elige Confort Pyme Empresas"
+        },
+        {
+          "id": "SC_F_RIT_INTERMO_E",
+          "name": "RIT Intermodal Elige"
+        },
+        {
+          "id": "SC_F_T_CELTA",
+          "name": "Tren Celta"
+        },
+        {
+          "id": "SC_F_RIT_DIN_PR",
+          "name": "RIT Dinámica Premium"
+        },
+        {
+          "id": "SC_F_EMP_AGE_EC",
+          "name": "Elige Confort Age Empresas"
+        },
+        {
+          "id": "SC_F_4OMAS_BA",
+          "name": "Básica 4 o más"
+        },
+        {
+          "id": "SC_F_EMP_USUAL_PR",
+          "name": "Premium Usual Empresas"
+        },
+        {
+          "id": "SC_F_CONCER_FI_EC",
+          "name": "Precio Concertado con fianza Elige Confort"
+        },
+        {
+          "id": "SC_F_IMSERSO",
+          "name": "Imserso"
+        },
+        {
+          "id": "SC_F_EMP_E",
+          "name": "Elige Empresas"
+        },
+        {
+          "id": "SC_F_EMP_PYME_E",
+          "name": "Elige Pyme Empresas"
+        },
+        {
+          "id": "SC_F_RIT_FI_PR",
+          "name": "RIT Concertado con fianza Premium"
+        },
+        {
+          "id": "SC_F_EMP_AGE_BO",
+          "name": "Básico Age Empresas"
+        },
+        {
+          "id": "SP_F_TEMATICOS",
+          "name": "Tren Temático"
+        },
+        {
+          "id": "SC_F_COFICIAL_E",
+          "name": "Elige Contingente Oficial"
+        },
+        {
+          "id": "SC_F_CONCER_NOFI_E",
+          "name": "Precio Concertado sin fianza Elige"
+        },
+        {
+          "id": "SC_F_EMP_PR",
+          "name": "Premium Empresas"
+        },
+        {
+          "id": "SC_F_RIT_DIN_BA",
+          "name": "RIT Dinámica Básica"
+        },
+        {
+          "id": "SC_F_EMP_PRIOR_EC",
+          "name": "Elige Confort Priority Empresas"
+        },
+        {
+          "id": "SC_F_EMP_AGE_PR",
+          "name": "Premium Age Empresas"
+        },
+        {
+          "id": "SCSP_F_TARJ_DESCUENT",
+          "name": "Tarjetas Descuento Travel Pass"
+        },
+        {
+          "id": "SC_F_RIT_VACAC_E",
+          "name": "RIT Vacacional Elige"
+        },
+        {
+          "id": "SC_F_CONCER_FI_BA",
+          "name": "Precio Concertado con fianza AVLO"
+        },
+        {
+          "id": "SCSP_F_ABONOS",
+          "name": "Abonos Travel Pass"
+        },
+        {
+          "id": "SC_F_RIT_INTERMO_EC",
+          "name": "RIT Intermodal Elige Confort"
+        },
+        {
+          "id": "SC_F_40MAS_E",
+          "name": "Elige 4 o más"
+        },
+        {
+          "id": "SC_F_RIT_VACAC_EC",
+          "name": "RIT Vacacional Elige Confort"
+        },
+        {
+          "id": "SC_F_OFERTA_BO",
+          "name": "Superprecio Básico"
+        },
+        {
+          "id": "SC_F_OFERTA_BA",
+          "name": "Superprecio Básica"
+        },
+        {
+          "id": "SC_F_RIT_DIN_BO",
+          "name": "RIT Dinámica Básico"
+        },
+        {
+          "id": "SC_F_EMP_AGE_E",
+          "name": "Elige Age Empresas"
+        },
+        {
+          "id": "SC_F_RIT_NOFI_PR",
+          "name": "RIT Concertado sin fianza Premium"
+        },
+        {
+          "id": "SC_F_TTL_GLUJO",
+          "name": "TTL Gran Lujo"
+        },
+        {
+          "id": "SC_F_AIR_RIT_PR",
+          "name": "Air RIT Premium"
+        },
+        {
+          "id": "SC_F_TTL_GCDOBLE",
+          "name": "TTL Gran Clase Doble"
+        },
+        {
+          "id": "SC_F_OFERTA_EC",
+          "name": "Superprecio Elige Confort"
+        },
+        {
+          "id": "SC_F_RIT_DIN_E",
+          "name": "RIT Dinámica Elige"
+        },
+        {
+          "id": "SC_F_PREMIUM",
+          "name": "Premium"
+        },
+        {
+          "id": "SC_F_RIT_FI_EC",
+          "name": "RIT Concertado con fianza Elige Confort"
+        },
+        {
+          "id": "SCSP_F_RENOVACION",
+          "name": "Renovación Tarjetas"
+        },
+        {
+          "id": "SP_F_BILLETE_TTP",
+          "name": "Billete a 0€ en MD con Tarjeta de Transporte Público"
+        },
+        {
+          "id": "SC_F_RIT_INTER_E",
+          "name": "RIT Internacional Elige"
+        },
+        {
+          "id": "SC_F_CONCER_FI_E",
+          "name": "Precio Concertado con fianza Elige"
+        },
+        {
+          "id": "SC_F_CHARTER",
+          "name": "Charter"
+        },
+        {
+          "id": "SC_F_ECONFORT",
+          "name": "Elige Confort"
+        },
+        {
+          "id": "SC_F_COFICIAL_EC",
+          "name": "Elige Confort  Contingente Oficial"
+        },
+        {
+          "id": "SC_F_BUS_ACOMERC",
+          "name": "Bus Acuerdo Comercial"
+        },
+        {
+          "id": "SC_F_CONCER_NOFI_PR",
+          "name": "Precio Concertado sin fianza Premium"
+        },
+        {
+          "id": "SP_F_SENCILLO",
+          "name": "Sencillo"
+        },
+        {
+          "id": "SC_F_ELIGE",
+          "name": "Elige"
+        },
+        {
+          "id": "SC_F_RIT_INTER_PR",
+          "name": "RIT Internacional Premium"
+        },
+        {
+          "id": "SC_F_40MAS_B0",
+          "name": "Básico 4 o más"
+        },
+        {
+          "id": "SC_F_RIT_FI_E",
+          "name": "RIT Concertado con fianza Elige"
+        },
+        {
+          "id": "SC_F_EMP_PYME_PR",
+          "name": "Premium Pyme Empresas"
+        },
+        {
+          "id": "SC_F_EMP_PRIOR_E",
+          "name": "Elige Priority Empresas"
+        },
+        {
+          "id": "SC_F_CONCER_FI_PR",
+          "name": "Precio Concertado con fianza Premium"
+        },
+        {
+          "id": "SC_F_RIT_DIN_EC",
+          "name": "RIT Dinámica  Elige Confort"
+        },
+        {
+          "id": "SC_F_CONCER_NOFI_BA",
+          "name": "Precio Concertado sin fianza AVLO"
+        },
+        {
+          "id": "SC_F_RIT_NOFI_EC",
+          "name": "RIT Concertado sin fianza Elige Confort"
+        },
+        {
+          "id": "SC_F_RIT_NOFI_BO",
+          "name": "RIT Concertado sin fianza Básico"
+        },
+        {
+          "id": "SC_F_4OMAS_PR",
+          "name": "Premium 4 o más"
+        },
+        {
+          "id": "SC_F_AIR_RIT_BO",
+          "name": "Air RIT Básico"
+        },
+        {
+          "id": "SC_F_BASICA",
+          "name": "Básica AVLO"
+        },
+        {
+          "id": "SC_F_EMP_ELITE_EC",
+          "name": "Elige Confort Élite Empresas"
+        },
+        {
+          "id": "SC_F_AIR_RIT_EC",
+          "name": "Air RIT Elige Confort"
+        },
+        {
+          "id": "SP_F_CONCER_NOFI",
+          "name": "Precio concertado sin fianza OSP"
+        },
+        {
+          "id": "SC_F_S_EXECUTIVE",
+          "name": "Sala Executive"
+        },
+        {
+          "id": "SC_F_COFICIAL_PR",
+          "name": "Premium Contingente Oficial"
+        },
+        {
+          "id": "SC_F_40MAS_EC",
+          "name": "Elige Confort  4 o más"
+        },
+        {
+          "id": "SC_F_RIT_NOFI_E",
+          "name": "RIT Concertado sin fianza Elige"
+        },
+        {
+          "id": "SC_F_EMP_ELITE_E",
+          "name": "Elige Élite Empresas"
+        },
+        {
+          "id": "SC_F_EMP_PRIOR_PR",
+          "name": "Premium Priority Empresas"
+        },
+        {
+          "id": "SC_F_EMP_USUAL_EC",
+          "name": "Elige Confort Usual Empresas"
+        },
+        {
+          "id": "SC_F_AIR_RIT_E",
+          "name": "Air RIT Elige"
+        },
+        {
+          "id": "SC_F_RIT_FI_BO",
+          "name": "RIT Concertado con fianza Básico"
+        },
+        {
+          "id": "SC_F_EMP_ELITE_BO",
+          "name": "Básico Élite Empresas"
+        }
+      ],
+      "travels": [
+        {
+          "routes": [
+            {
+              "bundle_availability": {
+                "availability": true,
+                "logical_availability": true
+              },
+              "legs": [
+                {
+                  "service_name": "03063",
+                  "service_type": {
+                    "name": "AVE"
+                  },
+                  "departure_station": {
+                    "departure_timestamp": "2027-02-05T06:27:00+0100"
+                  }
+                }
+              ],
+              "bundles": [
+                {
+                  "price": 74.7,
+                  "product_family_id": "SC_F_BASICO"
+                },
+                {
+                  "price": 82.16,
+                  "product_family_id": "SC_F_ELIGE"
+                },
+                {
+                  "price": 172.28,
+                  "product_family_id": "SC_F_ECONFORT"
+                },
+                {
+                  "price": 210.28,
+                  "product_family_id": "SC_F_PREMIUM"
+                }
+              ]
+            },
+            {
+              "bundle_availability": {
+                "availability": true,
+                "logical_availability": true
+              },
+              "legs": [
+                {
+                  "service_name": "03071",
+                  "service_type": {
+                    "name": "AVE"
+                  },
+                  "departure_station": {
+                    "departure_timestamp": "2027-02-05T06:57:00+0100"
+                  }
+                }
+              ],
+              "bundles": [
+                {
+                  "price": 203.26,
+                  "product_family_id": "SC_F_ECONFORT"
+                },
+                {
+                  "price": 117.52,
+                  "product_family_id": "SC_F_BASICO"
+                },
+                {
+                  "price": 241.26,
+                  "product_family_id": "SC_F_PREMIUM"
+                },
+                {
+                  "price": 129.28,
+                  "product_family_id": "SC_F_ELIGE"
+                }
+              ]
+            },
+            {
+              "bundle_availability": {
+                "availability": true,
+                "logical_availability": true
+              },
+              "legs": [
+                {
+                  "service_name": "03073",
+                  "service_type": {
+                    "name": "AVE"
+                  },
+                  "departure_station": {
+                    "departure_timestamp": "2027-02-05T07:27:00+0100"
+                  }
+                }
+              ],
+              "bundles": [
+                {
+                  "price": 157.26,
+                  "product_family_id": "SC_F_PREMIUM"
+                },
+                {
+                  "price": 82.16,
+                  "product_family_id": "SC_F_ELIGE"
+                },
+                {
+                  "price": 74.7,
+                  "product_family_id": "SC_F_BASICO"
+                },
+                {
+                  "price": 119.26,
+                  "product_family_id": "SC_F_ECONFORT"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

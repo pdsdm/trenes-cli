@@ -1,0 +1,126 @@
+import json
+import stat
+
+import pytest
+from typer.testing import CliRunner
+
+from trenes import cli, planner, store
+from trenes.errors import UsageError
+
+run = CliRunner()
+
+
+def call(*args, **kw):
+    return run.invoke(cli.app, list(args), catch_exceptions=False, **kw)
+
+
+@pytest.fixture
+def plan(market):
+    store.save_people({"pep": {"name": "Pep", "surname": "Uno"}, "ana": {"name": "Ana", "surname": "Dos"}})
+    result = call("plan", "Madrid", "Barcelona", "--out", "fri@16:00-21:00", "--back", "sun@18:00-23:30", "--month",
+                  "2027-02", "--for", "pep,ana", "--name", "feb", "--json")
+    assert result.exit_code == 0
+    return market
+
+
+@pytest.fixture
+def opened(monkeypatch):
+    urls = []
+    monkeypatch.setattr(cli.webbrowser, "open", lambda url: urls.append(url) or True)
+    monkeypatch.setattr(cli, "need_terminal", lambda command: None)
+    return urls
+
+
+def states(name="feb"):
+    return [b["state"] for t in store.load_plan(name)["trips"] for b in t["bookings"]]
+
+
+def test_plan_takes_the_cheapest_train(plan):
+    doc = store.load_plan("feb")
+    assert [planner.total(t) for t in doc["trips"]] == [9000] * 4
+    assert all(len(t["bookings"]) == 1 for t in doc["trips"])
+    assert stat.S_IMODE(store.plan_path("feb").stat().st_mode) == 0o600
+
+
+def test_plan_does_not_replace(plan):
+    with pytest.raises(UsageError, match="exists"):
+        call("plan", "Madrid", "Barcelona", "--out", "fri", "--month", "2027-02", "--name", "feb")
+
+
+def test_price_limit_is_for_one_person(market):
+    call("plan", "Madrid", "Barcelona", "--out", "fri", "--month", "2027-02", "--adults", "2", "--max-price", "24",
+         "--name", "low")
+    assert all(not t["bookings"] for t in store.load_plan("low")["trips"])
+
+
+def test_failure_is_visible(market):
+    market["renfe"] = "blocked"
+    result = call("plan", "Madrid", "Barcelona", "--out", "fri", "--month", "2027-02", "--name", "gap")
+    assert "renfe out: blocked" in result.output
+
+
+def test_edit_pin_and_skip(plan):
+    call("edit", "feb", "--trip", "1", "--out", "renfe:18:00")
+    first = store.load_plan("feb")["trips"][0]
+    assert [b["operator"] for b in first["bookings"]] == ["renfe", "ouigo"]
+    call("edit", "feb", "--trip", "1", "--out", "auto", "--skip")
+    first = store.load_plan("feb")["trips"][0]
+    assert first["skip"] and len(first["bookings"]) == 1
+
+
+def test_buy_records_each_state(plan, opened):
+    result = call("buy", "feb", input="y\np\nABC123\nn\nu\np\n\n")
+    assert result.exit_code == 0
+    assert states() == ["paid", "failed", "unknown", "paid"]
+    assert store.load_plan("feb")["trips"][0]["bookings"][0]["locator"] == "ABC123"
+    assert len(opened) == 4 and "first_name%5D=Pep" in opened[0]
+
+
+def test_paid_booking_never_opens_again(plan, opened):
+    call("buy", "feb", "--trip", "1", input="y\np\n\n")
+    with pytest.raises(UsageError, match="no bookings"):
+        call("buy", "feb", "--trip", "1")
+    plan["out"] = 100
+    call("refresh", "feb")
+    assert planner.total(store.load_plan("feb")["trips"][0]) == 9000
+    with pytest.raises(UsageError, match="cannot change"):
+        call("edit", "feb", "--trip", "1", "--out", "renfe:18:00")
+
+
+def test_interrupted_purchase_needs_a_check(plan, opened):
+    call("buy", "feb", "--trip", "1", "--yes", "--no-wait")
+    assert states()[0] == "opened"
+    with pytest.raises(UsageError, match="no bookings"):
+        call("buy", "feb", "--trip", "1")
+    call("mark", "feb", "--trip", "1", "--state", "failed")
+    call("buy", "feb", "--trip", "1", "--yes", "--no-wait")
+    assert len(opened) == 2
+
+
+def test_higher_price_stops_without_approval(plan, opened):
+    plan["out"] = 7000
+    call("buy", "feb", "--trip", "1", input="y\nn\n")
+    assert opened == [] and states()[0] == "planned"
+    with pytest.raises(UsageError, match="price changed"):
+        call("buy", "feb", "--trip", "1", "--yes", "--no-wait")
+    assert opened == []
+
+
+def test_dry_run_has_no_names(plan, opened):
+    result = call("buy", "feb", "--dry-run")
+    assert opened == [] and "Pep" not in result.output and "outboundServiceId" in result.output
+
+
+def test_iryo_prices_enter_the_plan(plan, opened, monkeypatch):
+    monkeypatch.setattr(cli.iryo_shop, "read_clipboard", lambda: "18:30 21:15 12,00 €")
+    call("iryo", "feb", "--trip", "1", input="\ny\nm\n20:00-22:45 10\n\n")
+    first = store.load_plan("feb")["trips"][0]
+    assert [b["operator"] for b in first["bookings"]] == ["iryo", "iryo"]
+    assert planner.total(first) == 4400
+    call("refresh", "feb")
+    assert planner.total(store.load_plan("feb")["trips"][0]) == 4400
+
+
+def test_search_json(market):
+    data = json.loads(call("search", "Madrid", "Barcelona", "-d", "2027-02-05", "--json").output)
+    assert {r["operator"]: r["status"] for r in data["out"]} == {"renfe": "ok", "ouigo": "ok", "iryo": "not_checked"}
