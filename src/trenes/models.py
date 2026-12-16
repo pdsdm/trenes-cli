@@ -1,0 +1,73 @@
+from dataclasses import asdict, dataclass, field
+from datetime import date, datetime
+
+OPERATORS = ("renfe", "ouigo", "iryo")
+
+
+@dataclass
+class Fare:
+    name: str
+    total_cents: int
+    family: str | None = None
+
+
+@dataclass
+class Train:
+    operator: str
+    service: str
+    kind: str
+    departure: str
+    arrival: str
+    origin: str
+    destination: str
+    changes: int = 0
+    available: bool = True
+    fares: list[Fare] = field(default_factory=list)
+    service_id: str | None = None
+    fetched_at: str | None = None
+
+    @property
+    def key(self) -> str:
+        return f"{self.operator}:{self.service}:{self.departure[:16]}"
+
+    @property
+    def leaves(self) -> datetime:
+        return datetime.fromisoformat(self.departure)
+
+    @property
+    def arrives(self) -> datetime:
+        return datetime.fromisoformat(self.arrival)
+
+    @property
+    def minutes(self) -> int:
+        return int((self.arrives - self.leaves).total_seconds() // 60)
+
+    @property
+    def cheapest(self) -> Fare | None:
+        return min(self.fares, key=lambda f: f.total_cents) if self.available and self.fares else None
+
+    def to_dict(self) -> dict:
+        return {**asdict(self), "key": self.key, "duration_minutes": self.minutes}
+
+    @classmethod
+    def from_dict(cls, raw: dict) -> "Train":
+        data = {k: v for k, v in raw.items() if k in cls.__dataclass_fields__}
+        data["fares"] = [Fare(**f) for f in raw.get("fares", [])]
+        return cls(**data)
+
+
+@dataclass
+class SearchResult:
+    operator: str
+    day: date
+    status: str
+    trains: list[Train] = field(default_factory=list)
+    message: str | None = None
+
+    def to_dict(self) -> dict:
+        return {"operator": self.operator, "date": self.day.isoformat(), "status": self.status,
+                "message": self.message, "trains": [t.to_dict() for t in self.trains]}
+
+
+def euros(cents: int | None) -> str:
+    return "-" if cents is None else f"{cents / 100:.2f} €"
