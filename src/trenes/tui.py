@@ -18,7 +18,7 @@ from .models import Train, adults_text, euros, useful
 from .schedule import day_text, parse_day
 from .stations import short_name, title_name
 
-COLOURS = {"renfe": "#d7a0ff", "ouigo": "#5fd7ff", "iryo": "#ff9e64"}
+COLOURS = {"renfe": "#d7a0ff", "ouigo": "#5fd7ff", "iryo": "#ff5f5f"}
 RED = "#ff6b6b"
 STATE_COLOURS = {"paid": "green", "opened": "yellow", "unknown": "yellow", "failed": RED}
 STATE_WORDS = {"planned": "pendiente", "opened": "abierto", "paid": "pagado", "failed": "no pagado",
