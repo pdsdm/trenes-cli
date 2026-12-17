@@ -1,11 +1,11 @@
 import json
 import threading
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 from typer.testing import CliRunner
 
-from trenes import cli, planner, prices, store
+from trenes import cli, copies as copied, planner, prices, store
 from trenes.errors import UsageError
 from trenes.models import SearchResult
 
@@ -211,5 +211,26 @@ def test_iryo_copies_use_the_travellers_and_the_time_window(copies):
 def test_old_iryo_copies_are_ignored(copies, monkeypatch):
     copies["answers"] = [page(5), "t"]
     ask("--iryo")
-    monkeypatch.setattr(prices, "COPY_VALID_FOR", prices.timedelta(0))
+    monkeypatch.setattr(copied, "VALID_FOR", timedelta(0))
     assert iryo_quotes()["2027-02-05"]["status"] == "not_checked"
+
+
+def test_a_copy_is_shared_with_the_other_commands(copies):
+    copies["answers"] = [page(5), page(7, True)]
+    text = flat(run.invoke(cli.app, ["buscar", "Madrid", "Barcelona", "-d", "2027-02-05", "-r", "2027-02-07", "--iryo"]))
+    assert len(copies["opened"]) == 2 and "iryo: los precios" not in text
+    assert iryo_quotes()["2027-02-05"]["status"] == "price"
+    run.invoke(cli.app, ["plan", "Madrid", "Barcelona", "--ida", "viernes@cualquiera", "--vuelta", "domingo@cualquiera",
+                         "--mes", "2027-02", "--nombre", "feb"])
+    checks = [t["checks"][d]["iryo"]["status"] for t in store.load_plan("feb")["trips"] for d in ("out", "back")]
+    assert checks == ["ok", "ok"] + ["not_checked"] * 6
+
+
+def test_copies_of_a_plan_keep_the_price_of_one_person(copies):
+    run.invoke(cli.app, ["plan", "Madrid", "Barcelona", "--ida", "viernes@cualquiera", "--mes", "2027-02", "--adultos", "2",
+                         "--nombre", "feb"])
+    copies["answers"] = [page(5), "t"]
+    run.invoke(cli.app, ["iryo", "feb"], catch_exceptions=False)
+    pair = min(t["fares"][0]["total_cents"] for t in store.load_plan("feb")["trips"][0]["trains"]["out"]
+               if t["operator"] == "iryo")
+    assert iryo_quotes()["2027-02-05"]["total_cents"] * 2 == pair

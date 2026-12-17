@@ -2,7 +2,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 
-from . import cache, discounts, schedule, store
+from . import cache, copies, discounts, schedule, store
 from .errors import UsageError
 from .models import OPERATORS, SearchResult, Train, euros
 from .operators import ouigo, renfe
@@ -101,10 +101,11 @@ def search(requests: list[Request], operators: list[str], progress=lambda text: 
         for job in jobs:
             job.result()
     for r, results in zip(requests, found):
-        for direction, day in (("out", r.day), ("back", r.back)):
+        for direction, pair, day, window in (("out", (r.origin, r.destination), r.day, r.out_window),
+                                             ("back", (r.destination, r.origin), r.back, r.back_window)):
             if day and "iryo" in operators:
-                served = iryo_serves(r.origin, r.destination)
-                results[direction].append(SearchResult("iryo", day, "not_checked" if served else "not_served"))
+                status = "not_checked" if iryo_serves(*pair) else "not_served"
+                results[direction].append(copies.find(*pair, day, window, r.cards) or SearchResult("iryo", day, status))
             results[direction].sort(key=lambda x: OPERATORS.index(x.operator))
     return found
 

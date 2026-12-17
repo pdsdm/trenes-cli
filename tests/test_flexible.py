@@ -44,7 +44,7 @@ def call(*args):
 
 def find(*args):
     return call("encontrar", "Madrid", "Barcelona", "--ida", "viernes", "--vuelta", "domingo", "--mes", "2027-02",
-                "--nombre", "feb", *args)
+                "--nombre", "feb", *(() if "--operadores" in args else ("--operadores", "renfe")), *args)
 
 
 def total():
@@ -65,6 +65,14 @@ def test_the_example_of_the_plan(prices):
     assert total() == 18700 and after["trips"][1]["back"] == "2027-02-15"
     assert [t for t in after["trips"] if t["n"] != 2] == [t for t in before["trips"] if t["n"] != 2]
     assert "No hay cambios" in call("cambios", "feb").output
+
+
+def test_new_dates_use_the_operators_of_the_plan(prices):
+    find("--operadores", "renfe,ouigo,iryo")
+    assert {operator for operator, *_ in prices["asked"]} == {"renfe", "ouigo", "iryo"}
+    prices["asked"].clear()
+    call("cambios", "feb")
+    assert {o for o, way, day in prices["asked"] if day == "2027-02-15"} == {"renfe", "ouigo", "iryo"}
 
 
 def test_only_renfe_and_each_day_once(prices):

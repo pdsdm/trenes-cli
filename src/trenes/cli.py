@@ -18,14 +18,14 @@ from rich.console import Console
 from rich.markup import escape
 from rich.table import Table
 
-from . import __version__, cache, discounts, flexible, history, ics, optimizer, planner, prices, purchase, store, watch
+from . import __version__, cache, copies, discounts, flexible, history, ics, optimizer, planner, prices, purchase, store, watch
 from .errors import TrenesError, UsageError
 from .models import OPERATORS, Train, adults_text, euros, useful
 from .operators import iryo as iryo_shop
 from .operators import ouigo as ouigo_shop
 from .operators import renfe as renfe_shop
 from .schedule import MADRID, MONTHS, WEEKDAYS, Rule, Window, day_text, expand, month_range, parse_day, parse_time
-from .stations import Station, find, normalise, resolve, short_name, title_name
+from .stations import Station, find, iryo_serves, normalise, resolve, short_name, title_name
 
 app = typer.Typer(no_args_is_help=True, add_completion=False, rich_markup_mode=None, pretty_exceptions_enable=False,
                   help="Busca, planifica y compra trenes en España: Renfe, Ouigo e Iryo.")
@@ -45,6 +45,7 @@ Direct = Annotated[bool, typer.Option("--directo", "--direct", help="Solo trenes
 Operators = Annotated[Optional[str], typer.Option("--operadores", "--operators", help="renfe,ouigo,iryo")]
 Fresh = Annotated[bool, typer.Option("--actualizar", "--fresh", help="Consulta otra vez, sin usar los precios "
                                      "guardados en los últimos 15 minutos.")]
+CopyIryo = Annotated[bool, typer.Option("--iryo", help="Abre las páginas de Iryo para que las copies.")]
 Times = Annotated[bool, typer.Option("--tiempos", "--timing", help="Muestra el número de consultas y lo que tardan.")]
 Origin = Annotated[str, typer.Argument(metavar="ORIGEN")]
 Destination = Annotated[str, typer.Argument(metavar="DESTINO")]
@@ -232,7 +233,7 @@ def search(origin: Origin, destination: Destination,
            direct: Direct = False,
            everything: Annotated[bool, typer.Option("--todo", "--all", help="También las conexiones peores.")] = False,
            open_page: Annotated[Optional[str], typer.Option("--abrir", "--open", help="Abre la web de un operador.")] = None,
-           fresh: Fresh = False, times: Times = False, as_json: Json = False) -> None:
+           copy_iryo: CopyIryo = False, fresh: Fresh = False, times: Times = False, as_json: Json = False) -> None:
     """Busca una fecha, o una ida y vuelta."""
     if not day:
         raise UsageError("Falta la fecha. Por ejemplo: -d viernes")
@@ -253,8 +254,12 @@ def search(origin: Origin, destination: Destination,
     if window.start > window.end:
         raise UsageError("La hora de --desde es posterior a la de --hasta.")
     request = planner.Request(a, b, first, last, window, window, travellers)
+    asked = operator_list(operators)
+    if copy_iryo:
+        asked = need_iryo_copies("buscar --iryo", asked, as_json)
+        copy_iryo_days([(a, b), (b, a)], [[first], [last] if last else []], fresh)
     stats, start = cache.Stats(), time.monotonic()
-    found = planner.search([request], operator_list(operators), progress, fresh, stats)[0]
+    found = planner.search([request], asked, progress, fresh, stats)[0]
     if times:
         print_times(stats, start)
     if direct:
@@ -284,7 +289,7 @@ def search(origin: Origin, destination: Destination,
             out.print("[dim]Renfe no da el descuento de familia numerosa entre España y Francia.[/dim]")
         for r in found[direction]:
             if r.status == "not_checked" and open_page != "iryo":
-                out.print(f"{label('iryo')}: los precios solo están en su web. Añade --abrir iryo para verla.")
+                out.print(f"{label('iryo')}: los precios solo están en su web. Añade --iryo para copiarlos.")
             elif r.status not in ("ok", "not_served", "not_checked", "no_trains"):
                 out.print(f"{label(r.operator)}: {escape(r.message or r.status)}")
             elif r.message and r.status != "not_served":
@@ -361,11 +366,18 @@ def print_month(rows: list[prices.DayPrice], title: str, asked: list[str], detai
         out.print("Iryo no deja consultar sus precios de forma automática. Añade --iryo para copiarlos de su web.")
 
 
-def copy_iryo_month(ways: list[tuple[Station, Station]], found: list[list[prices.DayPrice]], fresh: bool) -> None:
-    pages = [IryoPage(None, direction, x, y, row.day)
-             for direction, (x, y), rows in zip(planner.DIRECTIONS, ways, found) for row in rows
-             if row.quote("iryo").status != "not_served" and (fresh or row.quote("iryo").status == "not_checked")]
-    read_iryo_groups(pages, 8, 1, lambda page, trains: prices.save_copy(page.origin, page.destination, page.day, trains))
+def copy_iryo_days(ways: list[tuple[Station, Station]], days: list[list[date]], fresh: bool) -> None:
+    pages = [IryoPage(None, direction, x, y, day)
+             for direction, (x, y), wanted in zip(planner.DIRECTIONS, ways, days) for day in wanted
+             if iryo_serves(x, y) and (fresh or not copies.find(x, y, day, Window(), [None]))]
+    read_iryo_groups(pages, 8, 1, lambda page, trains: copies.save(page.origin, page.destination, page.day, trains))
+
+
+def need_iryo_copies(command: str, operators: list[str], as_json: bool) -> list[str]:
+    if as_json:
+        raise UsageError("Usa --iryo o --json, no los dos. Las copias de Iryo valen 12 horas también para --json.")
+    need_terminal(command)
+    return [o for o in OPERATORS if o in operators or o == "iryo"]
 
 
 @command("precios", "prices")
@@ -379,7 +391,7 @@ def month_view(origin: Origin, destination: Destination,
                                                     help="Una línea por día, con cada operador.")] = False,
                people: For = None, adults: Adults = None, cards: Discounts = None, direct: Direct = False,
                operators: Operators = None,
-               copy_iryo: Annotated[bool, typer.Option("--iryo", help="Abre las páginas de Iryo para que las copies.")] = False,
+               copy_iryo: CopyIryo = False,
                fresh: Fresh = False, times: Times = False, as_json: Json = False) -> None:
     """Muestra el precio más bajo de cada día de un mes."""
     if not month:
@@ -389,12 +401,11 @@ def month_view(origin: Origin, destination: Destination,
     _, travellers = party(people, adults, cards)
     asked = operator_list(operators)
     if copy_iryo:
-        if as_json:
-            raise UsageError("Usa --iryo o --json, no los dos. Las copias de Iryo valen 12 horas también para --json.")
-        need_terminal("precios --iryo")
-        asked = [o for o in OPERATORS if o in asked or o == "iryo"]
-    stats, start = cache.Stats(), time.monotonic()
+        asked = need_iryo_copies("precios --iryo", asked, as_json)
     ways = [(a, b), (b, a)] if both else [(a, b)]
+    if copy_iryo:
+        copy_iryo_days(ways, [days] * len(ways), fresh)
+    stats, start = cache.Stats(), time.monotonic()
     amount = len(days) * len(ways) * len([o for o in asked if o != "iryo"])
     count = 0
     found = []
@@ -408,11 +419,6 @@ def month_view(origin: Origin, destination: Destination,
             found.append(prices.month_prices(x, y, days, hours_wanted, travellers, asked, direct, advance, fresh, stats))
     if times:
         print_times(stats, start)
-    if "iryo" in asked:
-        found = [prices.add_copies(rows, x, y, hours_wanted, travellers) for (x, y), rows in zip(ways, found)]
-        if copy_iryo:
-            copy_iryo_month(ways, found, fresh)
-            found = [prices.add_copies(rows, x, y, hours_wanted, travellers) for (x, y), rows in zip(ways, found)]
     quotes = [q for rows in found for r in rows for q in r.quotes]
     if as_json:
         emit({"origin": a.to_dict(), "destination": b.to_dict(), "adults": len(travellers), "cards": travellers,
@@ -833,6 +839,7 @@ def iryo(name: PlanName, trip: OneTrip = None,
             raise UsageError("Este plan no incluye Iryo.")
 
         def save(page: IryoPage, trains: list[Train]) -> None:
+            copies.save(page.origin, page.destination, page.day, trains, doc["adults"])
             planner.set_iryo(doc, planner.trip_number(doc, page.trip), page.direction, trains)
             planner.save(doc)
             remember(doc)
@@ -1098,7 +1105,7 @@ def compare(name: PlanName, as_json: Json = False) -> None:
 
 
 def flexible_operators(plan: dict, text: str | None) -> list[str]:
-    names = operator_list(text) if text else plan.get("flexible", {}).get("operators", ["renfe"])
+    names = operator_list(text) if text else plan.get("flexible", {}).get("operators", plan["operators"])
     if outside := [o for o in names if o not in plan["operators"]]:
         raise UsageError(f"El plan no usa {', '.join(outside)}. Sus operadores son {', '.join(plan['operators'])}.")
     return names
@@ -1135,7 +1142,7 @@ def difference_text(item: flexible.TripOptions, option: flexible.Option) -> str:
 def flexible_flags(plan: dict, margin: int, operators: list[str]) -> str:
     saved = plan.get("flexible", {})
     return ((f" --flexible {margin}" if margin != saved.get("days", 1) else "")
-            + (f" --operadores {','.join(operators)}" if set(operators) != set(saved.get("operators", ["renfe"])) else ""))
+            + (f" --operadores {','.join(operators)}" if set(operators) != set(saved.get("operators", plan["operators"])) else ""))
 
 
 def change_command(plan: dict, item: flexible.TripOptions, option: flexible.Option, flags: str = "") -> str:
@@ -1229,6 +1236,12 @@ def print_failed(failed: list[str]) -> None:
         out.print(f"[yellow]Sin respuesta: {escape(text)}[/yellow]")
 
 
+def print_iryo_gap(explored: list[flexible.TripOptions]) -> None:
+    if any(o.trip["checks"][d].get("iryo", {}).get("status") == "not_checked"
+           for x in explored for o in x.options if o.moved for d in planner.free_directions(o.trip)):
+        out.print("Faltan precios de Iryo en algunas fechas. Cópialos con `trenes precios ORIGEN DESTINO --mes MES --iryo`.")
+
+
 Flexible = Annotated[Optional[int], typer.Option("--flexible", min=0, max=flexible.MAX_DAYS,
                                                  help="Días antes o después de cada fecha.")]
 
@@ -1251,7 +1264,7 @@ def find_trips(origin: Origin, destination: Destination,
                arrive: Annotated[Optional[str], typer.Option("--llega-antes", "--arrive-by",
                                                              help="Última llegada, HH:MM, en cada trayecto.")] = None,
                direct: Direct = False,
-               operators: Annotated[str, typer.Option("--operadores", "--operators", help="renfe,ouigo")] = "renfe",
+               operators: Operators = None,
                name: Annotated[Optional[str], typer.Option("--nombre", "--name", help="Nombre del plan.")] = None,
                replace: Annotated[bool, typer.Option("--reemplazar", "--replace", help="Cambia un plan que ya existe.")] = False,
                fresh: Fresh = False, as_json: Json = False) -> None:
@@ -1260,12 +1273,13 @@ def find_trips(origin: Origin, destination: Destination,
     doc = create_plan(origin, destination, outbound, inbound, month, start, end, people, adults, cards, max_price, prefer,
                       arrive, direct, operators, name, replace, fresh, False,
                       flexible={"days": margin, "operators": operator_list(operators)})
-    explored, failed = flexible.explore(doc, margin, operator_list(operators), progress, fresh)
+    explored, failed = flexible.explore(doc, margin, doc["operators"], progress, fresh)
     best = flexible.combine(doc, explored, None if budget is None else round(budget * 100))
     if as_json:
         return emit({"plan": doc, **changes_data(explored, failed, best)})
     show_plan(doc)
     print_failed(failed)
+    print_iryo_gap(explored)
     print_suggestions(doc, explored, best)
 
 
@@ -1277,7 +1291,7 @@ def find_changes(name: PlanName, trip: OneTrip = None,
                  budget: Annotated[Optional[float], typer.Option("--presupuesto", min=0,
                                                                  help="Euros para todo el plan y todos los viajeros.")] = None,
                  operators: Annotated[Optional[str], typer.Option("--operadores", "--operators",
-                                                                  help="Para las fechas nuevas. Por defecto, renfe.")] = None,
+                                                                  help="Para las fechas nuevas. Por defecto, los del plan.")] = None,
                  apply: Annotated[bool, typer.Option("--aplicar", help="Guarda el cambio en el plan.")] = False,
                  fresh: Fresh = False, as_json: Json = False) -> None:
     """Busca fechas cercanas más baratas para un plan."""
@@ -1319,6 +1333,7 @@ def find_changes(name: PlanName, trip: OneTrip = None,
         for note in planner.gaps(item) if not item["skip"] else []:
             if "sin consultar" not in note:
                 out.print(f"[yellow]Viaje {item['n']}: {escape(note)}[/yellow]")
+    print_iryo_gap(explored)
     flags = flexible_flags(doc, margin, names)
     if trip:
         return print_options(live, next(x for x in explored if x.trip["n"] == trip), flags)
