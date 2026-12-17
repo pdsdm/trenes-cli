@@ -38,6 +38,8 @@ trenes marcar feb --viaje 1 --estado pagado --localizador ABC123
 - `--prefiere` es `mejor`, `precio`, `rapido`, `primero` o `ultimo`. `mejor` suma al precio 12 € por hora de viaje y 10 € por transbordo, por persona, y 3 € por cada pago.
 - `--directo` muestra solo trenes sin transbordo.
 - `buscar` oculta una conexión si otro tren es mejor en hora, precio y transbordos. `--todo` la muestra. `--abrir iryo` abre la web del operador.
+- `buscar` y `plan` guardan los precios de Renfe y Ouigo durante 15 minutos. Si repites la misma búsqueda, la CLI usa esos precios y muestra la hora de la consulta. Con `--actualizar` consulta otra vez. `trenes actualizar`, `vigilar` y `comprar` siempre consultan otra vez.
+- `--tiempos` muestra el número de consultas y lo que tardan.
 - Los totales son para todos los viajeros.
 - `--json` funciona en `buscar`, `plan`, `ver`, `editar`, `actualizar`, `planes` y `estaciones`. Los precios van en céntimos.
 - Los nombres en inglés (`search`, `buy`, `--back`…) también funcionan.
@@ -111,7 +113,7 @@ La CLI apunta cada compra antes de abrir la web. No la abre otra vez hasta que d
 
 ## Datos
 
-Los planes, los viajeros y el historial están en `~/.config/trenes`. Solo tu usuario puede leerlos. No hay servidor ni telemetría. Un enlace de compra de Ouigo contiene los nombres de los viajeros y su tipo de descuento.
+Los planes, los viajeros, el historial y los precios recientes están en `~/.config/trenes`. Solo tu usuario puede leerlos. No hay servidor ni telemetría. Un enlace de compra de Ouigo contiene los nombres de los viajeros y su tipo de descuento.
 
 ## Créditos
 

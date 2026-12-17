@@ -16,7 +16,7 @@ from rich.console import Console
 from rich.markup import escape
 from rich.table import Table
 
-from . import __version__, discounts, history, ics, optimizer, planner, purchase, store, watch
+from . import __version__, cache, discounts, history, ics, optimizer, planner, purchase, store, watch
 from .errors import TrenesError, UsageError
 from .models import OPERATORS, Train, adults_text, euros, useful
 from .operators import iryo as iryo_shop
@@ -41,6 +41,9 @@ Discounts = Annotated[Optional[str], typer.Option(
     "persona con comas (ninguno para quien no tiene).")]
 Direct = Annotated[bool, typer.Option("--directo", "--direct", help="Solo trenes sin transbordo.")]
 Operators = Annotated[Optional[str], typer.Option("--operadores", "--operators", help="renfe,ouigo,iryo")]
+Fresh = Annotated[bool, typer.Option("--actualizar", "--fresh", help="Consulta otra vez, sin usar los precios "
+                                     "guardados en los últimos 15 minutos.")]
+Times = Annotated[bool, typer.Option("--tiempos", "--timing", help="Muestra el número de consultas y lo que tardan.")]
 Origin = Annotated[str, typer.Argument(metavar="ORIGEN")]
 Destination = Annotated[str, typer.Argument(metavar="DESTINO")]
 PlanName = Annotated[str, typer.Argument(metavar="PLAN")]
@@ -193,6 +196,25 @@ def stations(query: Annotated[str, typer.Argument(metavar="NOMBRE")], as_json: J
     out.print(table)
 
 
+def moment_text(moment: datetime) -> str:
+    moment = moment.astimezone(MADRID)
+    day = "" if moment.date() == parse_day("hoy") else f"{day_text(moment.date())} "
+    return f"{day}{moment:%H:%M}"
+
+
+def print_ages(moments: dict[str, list[str]], cached: bool = False) -> None:
+    ages = [f"{label(o)} {moment_text(min(map(datetime.fromisoformat, moments[o])))}" for o in OPERATORS if moments.get(o)]
+    if ages:
+        out.print(f"Precios consultados: {', '.join(ages)}."
+                  + (" Son precios guardados. Añade --actualizar para consultar otra vez." if cached else ""))
+
+
+def print_times(stats: cache.Stats, start: float) -> None:
+    total = time.monotonic() - start
+    err.print(f"Consultas: {stats.queries}. Copias usadas: {stats.copies}. Espera de los operadores: {stats.waited:.2f} s. "
+              f"Tiempo local: {max(0, total - stats.waited):.2f} s.")
+
+
 @command("buscar", "search")
 def search(origin: Origin, destination: Destination,
            day: Annotated[Optional[str], typer.Option("--fecha", "--date", "-d",
@@ -205,7 +227,7 @@ def search(origin: Origin, destination: Destination,
            direct: Direct = False,
            everything: Annotated[bool, typer.Option("--todo", "--all", help="También las conexiones peores.")] = False,
            open_page: Annotated[Optional[str], typer.Option("--abrir", "--open", help="Abre la web de un operador.")] = None,
-           as_json: Json = False) -> None:
+           fresh: Fresh = False, times: Times = False, as_json: Json = False) -> None:
     """Busca una fecha, o una ida y vuelta."""
     if not day:
         raise UsageError("Falta la fecha. Por ejemplo: -d viernes")
@@ -226,7 +248,10 @@ def search(origin: Origin, destination: Destination,
     if window.start > window.end:
         raise UsageError("La hora de --desde es posterior a la de --hasta.")
     request = planner.Request(a, b, first, last, window, window, travellers)
-    found = planner.search([request], operator_list(operators), progress)[0]
+    stats, start = cache.Stats(), time.monotonic()
+    found = planner.search([request], operator_list(operators), progress, fresh, stats)[0]
+    if times:
+        print_times(stats, start)
     if direct:
         for r in [r for results in found.values() for r in results]:
             r.trains = [t for t in r.trains if not t.changes]
@@ -259,6 +284,10 @@ def search(origin: Origin, destination: Destination,
                 out.print(f"{label(r.operator)}: {escape(r.message or r.status)}")
             elif r.message and r.status != "not_served":
                 out.print(f"[dim]{escape(r.message)}[/dim]")
+    if not as_json:
+        answers = [r for results in found.values() for r in results if r.fetched_at]
+        print_ages({o: [r.fetched_at for r in answers if r.operator == o] for o in OPERATORS},
+                   any(r.cached for r in answers))
     if open_page:
         open_search(open_page, a, b, first, last, travellers)
     results = [r for d in found.values() for r in d if r.status not in ("not_checked", "not_served")]
@@ -331,6 +360,13 @@ def show_plan(plan: dict) -> None:
               + (f" {missing} viaje{'s' * (missing != 1)} pendiente{'s' * (missing != 1)}." if missing else ""))
     if guess:
         out.print("≈ Precio calculado. El precio final está en la web.")
+    moments: dict[str, list[str]] = {}
+    for trip in active:
+        for d in planner.free_directions(trip):
+            for train in trip["trains"][d]:
+                if train.get("fetched_at"):
+                    moments.setdefault(train["operator"], []).append(train["fetched_at"])
+    print_ages(moments)
     old = [str(t["n"]) for t in active for bk in t["bookings"] if bk["state"] == "planned" and purchase.age(t, bk)]
     if old:
         out.print(f"[yellow]Precio de Iryo antiguo en: {', '.join(dict.fromkeys(old))}. "
@@ -363,7 +399,7 @@ def plan(origin: Origin, destination: Destination,
          direct: Direct = False, operators: Operators = None,
          name: Annotated[Optional[str], typer.Option("--nombre", "--name", help="Nombre del plan.")] = None,
          replace: Annotated[bool, typer.Option("--reemplazar", "--replace", help="Cambia un plan que ya existe.")] = False,
-         as_json: Json = False) -> None:
+         fresh: Fresh = False, times: Times = False, as_json: Json = False) -> None:
     """Planifica el mismo viaje en muchas fechas."""
     if not outbound:
         raise UsageError("Falta la ida. Por ejemplo: --ida viernes@tarde")
@@ -389,9 +425,12 @@ def plan(origin: Origin, destination: Destination,
         doc = planner.new_plan(title, a, b, go, ret, days, ids, travellers, max_price, prefer, operator_list(operators),
                                direct)
         doc["arrive_by"] = f"{parse_time(arrive):%H:%M}" if arrive else None
-        planner.refresh(doc, doc["trips"], progress)
+        stats, begun = cache.Stats(), time.monotonic()
+        planner.refresh(doc, doc["trips"], progress, fresh, stats)
         planner.save(doc)
         remember(doc)
+    if times:
+        print_times(stats, begun)
     emit(doc) if as_json else show_plan(doc)
 
 

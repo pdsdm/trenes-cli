@@ -2,7 +2,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 
-from . import discounts, schedule, store
+from . import cache, discounts, schedule, store
 from .errors import UsageError
 from .models import OPERATORS, SearchResult, Train, euros
 from .operators import ouigo, renfe
@@ -37,14 +37,17 @@ class Request:
         return len(self.cards)
 
 
-def search(requests: list[Request], operators: list[str], progress=lambda text: None) -> list[dict]:
+def search(requests: list[Request], operators: list[str], progress=lambda text: None, fresh: bool = True,
+           stats: cache.Stats | None = None) -> list[dict]:
+    session = cache.Session(fresh, stats)
     found = [{"out": [], "back": []} for _ in requests]
 
     def renfe_one(client, index: int, direction: str) -> None:
         r = requests[index]
         pair = (r.origin, r.destination, r.day, r.out_window) if direction == "out" else (
             r.destination, r.origin, r.back, r.back_window)
-        result = renfe.search(client, pair[0], pair[1], pair[2], r.adults, pair[3])
+        key = ["renfe", pair[0].code, pair[1].code, pair[2].isoformat(), str(pair[3]), r.adults]
+        result = session.get(key, lambda: [renfe.search(client, pair[0], pair[1], pair[2], r.adults, pair[3])])[0]
         for train in result.trains:
             discounts.estimate(train, r.cards, discounts.is_abroad(pair[0], pair[1]))
         found[index][direction].append(result)
@@ -62,7 +65,9 @@ def search(requests: list[Request], operators: list[str], progress=lambda text: 
     def ouigo_all() -> None:
         with ouigo.Browser() as browser:
             for index, r in enumerate(requests):
-                results = ouigo.search(browser, r.origin, r.destination, r.day, r.back, r.cards)
+                key = ["ouigo", r.origin.code, r.destination.code, r.day.isoformat(),
+                       r.back.isoformat() if r.back else None, r.cards]
+                results = session.get(key, lambda: ouigo.search(browser, r.origin, r.destination, r.day, r.back, r.cards))
                 for direction, window, result in zip(DIRECTIONS, (r.out_window, r.back_window), results):
                     result.trains = [t for t in result.trains if window.contains(t.leaves)]
                     if result.status == "ok" and not result.trains:
@@ -144,8 +149,8 @@ def new_plan(name: str, origin: Station, destination: Station, out: Rule, back: 
 
 
 def search_trips(plan: dict, jobs: list[tuple[dict, list[str]]], operators: list[str],
-                 progress=lambda text: None) -> list[dict]:
-    found = search([request_for(plan, trip, wanted) for trip, wanted in jobs], operators, progress)
+                 progress=lambda text: None, fresh: bool = True, stats: cache.Stats | None = None) -> list[dict]:
+    found = search([request_for(plan, trip, wanted) for trip, wanted in jobs], operators, progress, fresh, stats)
     return [{"out": [], "back": results["out"]} if wanted == ["back"] else results
             for (_, wanted), results in zip(jobs, found)]
 
@@ -165,12 +170,13 @@ def apply_results(plan: dict, trip: dict, results: dict) -> None:
     choose(plan, trip)
 
 
-def refresh(plan: dict, trips: list[dict], progress=lambda text: None) -> None:
+def refresh(plan: dict, trips: list[dict], progress=lambda text: None, fresh: bool = True,
+            stats: cache.Stats | None = None) -> None:
     update_cards(plan)
     now = schedule.today().isoformat()
     jobs = [(t, [d for d in free_directions(t) if t[d] >= now]) for t in trips]
     jobs = [(t, wanted) for t, wanted in jobs if wanted]
-    for (trip, _), results in zip(jobs, search_trips(plan, jobs, plan["operators"], progress)):
+    for (trip, _), results in zip(jobs, search_trips(plan, jobs, plan["operators"], progress, fresh, stats)):
         apply_results(plan, trip, results)
 
 

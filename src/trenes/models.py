@@ -64,10 +64,18 @@ class SearchResult:
     status: str
     trains: list[Train] = field(default_factory=list)
     message: str | None = None
+    fetched_at: str | None = None
+    cached: bool = False
 
     def to_dict(self) -> dict:
         return {"operator": self.operator, "date": self.day.isoformat(), "status": self.status,
-                "message": self.message, "trains": [t.to_dict() for t in self.trains]}
+                "message": self.message, "fetched_at": self.fetched_at, "cached": self.cached,
+                "trains": [t.to_dict() for t in self.trains]}
+
+    @classmethod
+    def from_dict(cls, raw: dict) -> "SearchResult":
+        return cls(raw["operator"], date.fromisoformat(raw["date"]), raw["status"],
+                   [Train.from_dict(t) for t in raw["trains"]], raw["message"], raw["fetched_at"], raw["cached"])
 
 
 def useful(trains: list[Train]) -> list[Train]:

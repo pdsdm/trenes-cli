@@ -36,6 +36,7 @@ Prices in JSON are in cents, for all travellers. `estimated: true` means that th
 ## Report
 
 - Give the total, the trains and the number of payments.
+- `buscar` and `plan` can use prices from the last 15 minutes. `cached: true` in `buscar --json` marks them, and `fetched_at` gives the time. Add `--actualizar` if the user wants prices from now.
 - Say which operators failed or have no price. Do not say that a train is the cheapest of all if Iryo has the status `not_checked`.
 - For Iryo prices, ask the user to run `trenes iryo feb` in a terminal.
 - Say that a price with `estimated: true` is approximate.
