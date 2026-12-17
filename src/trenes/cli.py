@@ -8,7 +8,7 @@ import time
 import webbrowser
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Optional
 
@@ -18,13 +18,13 @@ from rich.console import Console
 from rich.markup import escape
 from rich.table import Table
 
-from . import __version__, cache, discounts, flexible, history, ics, optimizer, planner, purchase, store, watch
+from . import __version__, cache, discounts, flexible, history, ics, optimizer, planner, prices, purchase, store, watch
 from .errors import TrenesError, UsageError
 from .models import OPERATORS, Train, adults_text, euros, useful
 from .operators import iryo as iryo_shop
 from .operators import ouigo as ouigo_shop
 from .operators import renfe as renfe_shop
-from .schedule import MADRID, Rule, Window, day_text, expand, month_range, parse_day, parse_time
+from .schedule import MADRID, MONTHS, WEEKDAYS, Rule, Window, day_text, expand, month_range, parse_day, parse_time
 from .stations import Station, find, normalise, resolve, short_name, title_name
 
 app = typer.Typer(no_args_is_help=True, add_completion=False, rich_markup_mode=None, pretty_exceptions_enable=False,
@@ -52,6 +52,9 @@ PlanName = Annotated[str, typer.Argument(metavar="PLAN")]
 TripNumber = Annotated[int, typer.Option("--viaje", "--trip", min=1, help="Número del viaje.")]
 OneTrip = Annotated[Optional[int], typer.Option("--viaje", "--trip", min=1, help="Solo este viaje.")]
 COLOURS = {"renfe": "magenta", "ouigo": "cyan", "iryo": "red"}
+PRICE_WORDS = {"failed": "[red]fallo[/red]", "not_checked": "[dim]sin consultar[/dim]",
+               "sold_out": "[yellow]sin plazas[/yellow]", "no_trains": "[dim]sin trenes[/dim]",
+               "not_served": "[dim]no va[/dim]"}
 STATE_COLOURS = {"paid": "green", "opened": "yellow", "unknown": "yellow", "failed": "red"}
 STATE_WORDS = {"planned": "pendiente", "opened": "abierto", "paid": "pagado", "failed": "no pagado", "unknown": "dudoso"}
 STATE_INPUT = {"pagado": "paid", "fallido": "failed", "dudoso": "unknown", "paid": "paid", "failed": "failed",
@@ -294,6 +297,119 @@ def search(origin: Origin, destination: Destination,
         open_search(open_page, a, b, first, last, travellers)
     results = [r for d in found.values() for r in d if r.status not in ("not_checked", "not_served")]
     if results and all(r.status not in ("ok", "no_trains") for r in results):
+        raise typer.Exit(5)
+
+
+def month_grid(rows: list[prices.DayPrice]) -> Table:
+    table = Table(*WEEKDAYS, box=box.SIMPLE_HEAD, pad_edge=False, padding=0)
+    for column in table.columns:
+        column.justify, column.min_width = "right", 10
+    best = prices.cheapest(rows)
+    cells = {}
+    for row in rows:
+        text = PRICE_WORDS.get(row.status, "")
+        if row.best:
+            text = euros(row.best.total_cents, row.best.train.estimated)
+            text = f"[bold green]{text}[/]" if row in best else text
+        cells[row.day] = f"[dim]{row.day.day}[/dim]\n{text}"
+    monday = rows[0].day - timedelta(days=rows[0].day.weekday())
+    while monday <= rows[-1].day:
+        table.add_row(*(cells.get(monday + timedelta(days=n), "") for n in range(7)))
+        monday += timedelta(days=7)
+    return table
+
+
+def month_detail(rows: list[prices.DayPrice]) -> Table:
+    table = Table("Día", *(label(o) for o in OPERATORS), box=box.SIMPLE_HEAD, pad_edge=False, padding=(0, 2, 0, 0))
+    best = prices.cheapest(rows)
+    for row in rows:
+        cells = []
+        for quote in row.quotes:
+            text = PRICE_WORDS.get(quote.status, "")
+            if quote.train:
+                price = price_text(quote.train)
+                low = row in best and quote.total_cents == row.best.total_cents
+                text = f"{f'[bold green]{price}[/]' if low else price} {quote.train.leaves:%H:%M}"
+            cells.append(text)
+        table.add_row(day_text(row.day), *cells)
+    return table
+
+
+def print_month(rows: list[prices.DayPrice], title: str, asked: list[str], detail: bool) -> None:
+    out.print(f"[bold]{title}[/bold]")
+    out.print(month_detail(rows) if detail else month_grid(rows))
+    best = prices.cheapest(rows)
+    if best:
+        names = ", ".join(day_text(r.day) for r in best) if len(best) <= 5 else f"{len(best)} días en verde"
+        out.print(f"Más barato: {names}, {price_text(best[0].best.train)}.")
+    for operator in asked:
+        quotes = [(r.day, r.quote(operator)) for r in rows]
+        failed = [(d, q) for d, q in quotes if q.status == "failed"]
+        if failed:
+            days = ", ".join(day_text(d) for d, _ in failed)
+            reasons = " ".join(dict.fromkeys(q.message or "Consulta fallida." for _, q in failed))
+            out.print(f"{label(operator)}: ha fallado {days}. {escape(reasons)}")
+        stopped = [d for d, q in quotes if q.status == "not_checked" and q.message]
+        if stopped:
+            out.print(f"{label(operator)}: he parado. Quedan {len(stopped)} día{'s' * (len(stopped) != 1)} sin consultar.")
+    missing = [o for o in OPERATORS if any(r.quote(o).status == "not_checked" and not r.quote(o).message for r in rows)]
+    if missing:
+        out.print(f"Sin consultar: {', '.join(map(label, missing))}. Pueden tener precios más bajos.")
+
+
+@command("precios", "prices")
+def month_view(origin: Origin, destination: Destination,
+               month: Annotated[Optional[str], typer.Option("--mes", "--month", help="febrero o 2027-02")] = None,
+               window: Annotated[str, typer.Option("--franja", "--window",
+                                                   help="16:00-21:00, mañana, tarde, noche o cualquiera.")] = "cualquiera",
+               both: Annotated[bool, typer.Option("--ida-y-vuelta", "--round-trip",
+                                                  help="También los precios del sentido contrario.")] = False,
+               detail: Annotated[bool, typer.Option("--detalle", "--detail",
+                                                    help="Una línea por día, con cada operador.")] = False,
+               people: For = None, adults: Adults = None, cards: Discounts = None, direct: Direct = False,
+               operators: Annotated[str, typer.Option("--operadores", "--operators", help="renfe,ouigo")] = "renfe",
+               fresh: Fresh = False, times: Times = False, as_json: Json = False) -> None:
+    """Muestra el precio más bajo de cada día de un mes."""
+    if not month:
+        raise UsageError("Falta el mes. Por ejemplo: --mes febrero")
+    a, b = route(origin, destination)
+    days, hours_wanted = prices.days_of(month), Window.parse(window)
+    _, travellers = party(people, adults, cards)
+    asked = operator_list(operators)
+    if asked == ["iryo"]:
+        raise UsageError("Los precios de Iryo solo están en su web. Usa --operadores renfe,ouigo.")
+    stats, start = cache.Stats(), time.monotonic()
+    ways = [(a, b), (b, a)] if both else [(a, b)]
+    amount = len(days) * len(ways) * len([o for o in asked if o != "iryo"])
+    count = 0
+    found = []
+    with err.status(f"Consultando 0 de {amount}") as status:
+        def advance(_: str) -> None:
+            nonlocal count
+            count += 1
+            status.update(f"Consultando {count} de {amount}")
+
+        for x, y in ways:
+            found.append(prices.month_prices(x, y, days, hours_wanted, travellers, asked, direct, advance, fresh, stats))
+    if times:
+        print_times(stats, start)
+    quotes = [q for rows in found for r in rows for q in r.quotes]
+    if as_json:
+        emit({"origin": a.to_dict(), "destination": b.to_dict(), "adults": len(travellers), "cards": travellers,
+              "month": f"{days[0]:%Y-%m}", "window": str(hours_wanted), "direct": direct,
+              "out": [r.to_dict() for r in found[0]], "back": [r.to_dict() for r in found[1]] if both else []})
+    else:
+        hours_text = "" if hours_wanted == Window() else f", {hours_wanted}"
+        for (x, y), rows in zip(ways, found):
+            print_month(rows, f"{escape(title_name(x.name))} → {escape(title_name(y.name))}, {MONTHS[days[0].month - 1]} "
+                              f"{days[0].year}{hours_text}, {who_text(travellers)}", asked, detail)
+        if any(q.train and q.train.estimated for q in quotes):
+            out.print("[dim]≈ Precio calculado. El precio final está en la web.[/dim]")
+        answers = [q for q in quotes if q.fetched_at]
+        print_ages({o: [q.fetched_at for q in answers if q.operator == o] for o in OPERATORS},
+                   any(q.cached for q in answers))
+    answered = [q for q in quotes if q.status not in ("not_checked", "not_served")]
+    if answered and all(q.status == "failed" for q in answered):
         raise typer.Exit(5)
 
 

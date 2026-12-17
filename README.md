@@ -63,6 +63,7 @@ trenes comprar feb
 | Comando | Para qué sirve |
 |---|---|
 | `trenes buscar` | Busca una fecha, o una ida y vuelta |
+| `trenes precios` | Muestra el precio más bajo de cada día de un mes |
 | `trenes estaciones` | Busca una estación o su código |
 | `trenes plan` | Planifica el mismo viaje en muchas fechas |
 | `trenes encontrar` | Crea un plan y busca fechas cercanas más baratas |
@@ -103,10 +104,10 @@ trenes marcar feb --viaje 1 --estado pagado --localizador ABC123
 - `--prefiere` es `mejor`, `precio`, `rapido`, `primero` o `ultimo`. `mejor` suma al precio 12 € por hora de viaje y 10 € por transbordo, por persona, y 3 € por cada pago.
 - `--directo` muestra solo trenes sin transbordo.
 - `buscar` oculta una conexión si otro tren es mejor en hora, precio y transbordos. `--todo` la muestra. `--abrir iryo` abre la web del operador.
-- `buscar` y `plan` guardan los precios de Renfe y Ouigo durante 15 minutos. Si repites la misma búsqueda, la CLI usa esos precios y muestra la hora de la consulta. Con `--actualizar` consulta otra vez. `trenes actualizar`, `vigilar` y `comprar` siempre consultan otra vez.
+- `buscar` y `plan` guardan los precios de Renfe y Ouigo durante 15 minutos, igual que `precios`. Si repites la misma búsqueda, la CLI usa esos precios y muestra la hora de la consulta. Con `--actualizar` consulta otra vez. `trenes actualizar`, `vigilar` y `comprar` siempre consultan otra vez.
 - `--tiempos` muestra el número de consultas y lo que tardan.
 - Los totales son para todos los viajeros.
-- `--json` funciona en `buscar`, `plan`, `ver`, `editar`, `actualizar`, `planes` y `estaciones`. Los precios van en céntimos.
+- `--json` funciona en `buscar`, `precios`, `plan`, `ver`, `editar`, `actualizar`, `planes` y `estaciones`. Los precios van en céntimos.
 
 </details>
 
@@ -131,6 +132,24 @@ trenes interfaz casa
 - `vigilar` usa launchd en macOS y cron en Linux. El ordenador tiene que estar encendido y conectado. No consulta Iryo. `--una-vez` consulta ahora. Si ya has comprado un tramo, avisa de los cambios del otro.
 - `calendario` crea un archivo `.ics` con los trenes pagados. `--todo` incluye los demás.
 - `interfaz` abre una pantalla para revisar y cambiar planes con el teclado. Las compras se hacen con `trenes comprar`.
+
+</details>
+
+<details>
+<summary><b>Precios de un mes</b></summary>
+
+```sh
+trenes precios Madrid Barcelona --mes febrero
+trenes precios Madrid Barcelona --mes febrero --franja tarde --ida-y-vuelta
+trenes precios Madrid Barcelona --mes febrero --operadores renfe,ouigo --detalle
+```
+
+- Cada día muestra el precio más bajo, para todos los viajeros. El más barato del mes sale en verde.
+- `--detalle` muestra una línea por día, con el precio de cada operador y la hora de salida.
+- Sin precio, el día dice por qué: `sin plazas`, `sin trenes`, `fallo` o `sin consultar`. `≈` marca un precio calculado.
+- Por defecto consulta solo Renfe, una vez por día y sentido. Para añadir Ouigo, usa `--operadores renfe,ouigo` y lee antes los [límites](#límites). Iryo no se consulta.
+- Si un operador rechaza una consulta, la CLI deja de preguntarle.
+- `trenes calendario` es otra cosa: guarda los trenes de un plan en un archivo `.ics`.
 
 </details>
 

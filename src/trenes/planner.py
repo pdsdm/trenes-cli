@@ -38,16 +38,34 @@ class Request:
 
 
 def search(requests: list[Request], operators: list[str], progress=lambda text: None, fresh: bool = True,
-           stats: cache.Stats | None = None) -> list[dict]:
+           stats: cache.Stats | None = None, stop_when_blocked: bool = False) -> list[dict]:
     session = cache.Session(fresh, stats)
     found = [{"out": [], "back": []} for _ in requests]
+    refused: set[str] = set()
+
+    def is_stopped(operator: str, index: int, directions: tuple[str, ...]) -> bool:
+        if operator not in refused:
+            return False
+        for direction in directions:
+            day = requests[index].day if direction == "out" else requests[index].back
+            if day:
+                found[index][direction].append(SearchResult(
+                    operator, day, "not_checked", message="No se ha consultado porque el operador rechazó otra consulta."))
+        return True
+
+    def note_refusal(result: SearchResult) -> None:
+        if stop_when_blocked and result.status == "blocked":
+            refused.add(result.operator)
 
     def renfe_one(client, index: int, direction: str) -> None:
+        if is_stopped("renfe", index, (direction,)):
+            return
         r = requests[index]
         pair = (r.origin, r.destination, r.day, r.out_window) if direction == "out" else (
             r.destination, r.origin, r.back, r.back_window)
         key = ["renfe", pair[0].code, pair[1].code, pair[2].isoformat(), str(pair[3]), r.adults]
         result = session.get(key, lambda: [renfe.search(client, pair[0], pair[1], pair[2], r.adults, pair[3])])[0]
+        note_refusal(result)
         for train in result.trains:
             discounts.estimate(train, r.cards, discounts.is_abroad(pair[0], pair[1]))
         found[index][direction].append(result)
@@ -65,10 +83,13 @@ def search(requests: list[Request], operators: list[str], progress=lambda text: 
     def ouigo_all() -> None:
         with ouigo.Browser() as browser:
             for index, r in enumerate(requests):
+                if is_stopped("ouigo", index, DIRECTIONS):
+                    continue
                 key = ["ouigo", r.origin.code, r.destination.code, r.day.isoformat(),
                        r.back.isoformat() if r.back else None, r.cards]
                 results = session.get(key, lambda: ouigo.search(browser, r.origin, r.destination, r.day, r.back, r.cards))
                 for direction, window, result in zip(DIRECTIONS, (r.out_window, r.back_window), results):
+                    note_refusal(result)
                     result.trains = [t for t in result.trains if window.contains(t.leaves)]
                     if result.status == "ok" and not result.trains:
                         result.status = "no_trains"
