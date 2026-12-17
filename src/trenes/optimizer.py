@@ -94,7 +94,13 @@ def _in_time(trip: dict, direction: str, train: Train, limit: time | None) -> bo
     return arrives <= datetime.combine(parse_day(trip[direction]), limit, arrives.tzinfo)
 
 
-def _front(plan: dict, trip: dict, arrive_by: dict[str, time]) -> list[Choice] | Missing:
+def discomfort(minutes: int, changes: int, payments: int, adults: int) -> int:
+    return ((minutes * planner.CENTS_PER_HOUR // 60 + changes * planner.CENTS_PER_CHANGE) * adults
+            + payments * planner.CENTS_PER_BOOKING)
+
+
+def front(plan: dict, trip: dict, arrive_by: dict[str, time] | None = None) -> list[Choice] | Missing:
+    arrive_by = arrive_by or {}
     ways = planner.free_directions(trip)
     sides = []
     reasons = {}
@@ -130,16 +136,15 @@ def _front(plan: dict, trip: dict, arrive_by: dict[str, time]) -> list[Choice] |
         pairs = [(a[0], a[1], a[2], 1, (a[6],)) for a in sides[0]]
     if not pairs:
         return Missing(trip["n"], "ninguna vuelta sale después de que llegue la ida", tuple(ways))
-    rated = [(cents, (minutes * planner.CENTS_PER_HOUR // 60 + changes * planner.CENTS_PER_CHANGE) * plan["adults"]
-              + payments * planner.CENTS_PER_BOOKING, minutes, changes, payments, trains)
+    rated = [(cents, discomfort(minutes, changes, payments, plan["adults"]), minutes, changes, payments, trains)
              for cents, minutes, changes, payments, trains in pairs]
     rated.sort(key=itemgetter(0, 1))
-    front: list[Choice] = []
-    for cents, discomfort, minutes, changes, payments, trains in rated:
-        if not front or discomfort < front[-1].discomfort:
-            front.append(Choice(trip["n"], {d: t.key for d, t in zip(ways, trains)}, cents, minutes, changes, payments,
-                                discomfort, any(t.estimated for t in trains)))
-    return front
+    best: list[Choice] = []
+    for cents, pain, minutes, changes, payments, trains in rated:
+        if not best or pain < best[-1].discomfort:
+            best.append(Choice(trip["n"], {d: t.key for d, t in zip(ways, trains)}, cents, minutes, changes, payments,
+                                pain, any(t.estimated for t in trains)))
+    return best
 
 
 def _prepare(plan: dict, arrive_by: dict[str, time] | None,
@@ -152,11 +157,11 @@ def _prepare(plan: dict, arrive_by: dict[str, time] | None,
         free = planner.free_directions(trip)
         if not free or since and any(parse_day(trip[way]) < since for way in free):
             continue
-        front = _front(plan, trip, arrive_by or {})
-        if isinstance(front, Missing):
-            missing.append(front)
+        found = front(plan, trip, arrive_by)
+        if isinstance(found, Missing):
+            missing.append(found)
         else:
-            fronts.append(front)
+            fronts.append(found)
     return locked, fronts, missing
 
 
@@ -189,7 +194,7 @@ def _curves(fronts: list[list[Choice]]) -> list[tuple[list[int], list[int]]]:
     return curves[::-1]
 
 
-def _solve(fronts: list[list[Choice]], room: int) -> list[Choice]:
+def solve(fronts: list[list[Choice]], room: int) -> list[Choice]:
     curves = _curves(fronts)
     if curves[0][0][0] > room:
         return [front[0] for front in fronts]
@@ -231,7 +236,7 @@ def optimise(plan: dict, budget_cents: int, arrive_by: dict[str, time] | None = 
     if budget_cents < 0:
         raise UsageError("El presupuesto no puede ser negativo.")
     locked, fronts, missing = _prepare(plan, arrive_by, since)
-    return Outcome(budget_cents, locked, _solve(fronts, budget_cents - locked), missing, _active(plan))
+    return Outcome(budget_cents, locked, solve(fronts, budget_cents - locked), missing, _active(plan))
 
 
 def frontier(plan: dict, arrive_by: dict[str, time] | None = None, points: int = 5,
@@ -243,7 +248,7 @@ def frontier(plan: dict, arrive_by: dict[str, time] | None = None, points: int =
     rooms = [low + (high - low) * i // max(points - 1, 1) for i in range(points)]
     found: list[Outcome] = []
     for room in rooms:
-        outcome = Outcome(None, locked, _solve(fronts, room), missing, _active(plan))
+        outcome = Outcome(None, locked, solve(fronts, room), missing, _active(plan))
         if not found or outcome.total_cents != found[-1].total_cents:
             found.append(outcome)
     return found

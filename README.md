@@ -65,6 +65,24 @@ trenes interfaz casa
 - `calendario` crea un archivo `.ics` con los trenes pagados. `--todo` incluye los demás.
 - `interfaz` abre una pantalla para revisar y cambiar planes con el teclado. Las compras se hacen con `trenes comprar`.
 
+## Fechas flexibles
+
+```sh
+trenes encontrar Madrid Barcelona --ida viernes@tarde --vuelta domingo@noche --mes febrero \
+  --flexible 1 --presupuesto 250 --nombre feb
+trenes cambios feb
+trenes cambios feb --viaje 2
+trenes cambios feb --viaje 2 --vuelta 2027-02-15 --aplicar
+trenes cambios feb --aplicar
+```
+
+- `encontrar` crea un plan con las fechas originales. Después busca las mismas franjas los días cercanos y muestra los cambios que ahorran.
+- `--flexible` es el número de días antes o después de cada fecha, de 0 a 3. Por defecto, 1.
+- `cambios` hace lo mismo con un plan guardado. Con `--viaje` muestra todas las fechas de ese viaje. El plan solo cambia con `--aplicar`.
+- Sin `--viaje`, `--aplicar` guarda la mejor combinación. Los viajes no se solapan y los tramos comprados no cambian.
+- Un cambio se recomienda si ahorra más de 15 € por persona y día movido, contando también las horas de tren, los transbordos y los pagos.
+- Las fechas nuevas se buscan solo en Renfe. Para añadir Ouigo, usa `--operadores renfe,ouigo` en `encontrar`. Son muchas consultas: lee antes los [límites](#límites). Iryo no se consulta.
+
 ## Descuentos
 
 | Descuento | Renfe | Ouigo | Iryo |

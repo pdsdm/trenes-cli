@@ -17,6 +17,7 @@ Change the request into exact flags, run the CLI, and report the result.
 - Other discounts: `dorada` (Renfe only) and `estudiante` (Ouigo only).
 - "Lo más barato": `--prefiere precio`. "Lo más rápido": `--prefiere rapido`. "Sin transbordos": `--directo`.
 - "Gastar menos de 250 € al mes": run `trenes plan`, then `trenes optimizar NAME --presupuesto 250`. Add `--aplicar` only when the user accepts the result. If `complete` is `false`, the total is a subtotal and `fits: null` means that nobody knows if the full plan fits. Report the trips in `missing`. Add `--parcial` only when the user accepts an incomplete plan.
+- "Me da igual un día antes o después": `trenes encontrar ... --flexible 1 --nombre NAME --json` for a new plan, or `trenes cambios NAME --json` for a saved one. Report `suggestions` and `failed`. Run `trenes cambios NAME --viaje 2 --vuelta 2027-02-15 --aplicar` only when the user accepts that change. These searches use only Renfe. Say so.
 - "Llegar antes de las 23:00": `--llega-antes 23:00`.
 - "Avísame si baja": `trenes vigilar NAME`. It installs a scheduled task on this computer, so ask first.
 - Ask only for a missing origin, destination or period.
