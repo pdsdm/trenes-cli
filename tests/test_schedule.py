@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 
 import pytest
 
@@ -27,7 +27,7 @@ def test_past_dates_are_removed():
 
 
 def test_spanish_words():
-    assert str(Window.parse("mañana")) == "06:00-13:00"
+    assert str(Window.parse("mañana")) == "06:00-13:59"
     assert Rule.parse("Miércoles@noche").weekday == 2
 
 
@@ -43,3 +43,9 @@ def test_bad_rules(text):
 ])
 def test_day_formats(text, day):
     assert parse_day(text) == day
+
+
+def test_parts_cover_the_full_day():
+    windows = [Window.parse(p) for p in ("madrugada", "mañana", "tarde", "noche")]
+    moments = [datetime(2027, 2, 5, m // 60, m % 60) for m in range(24 * 60)]
+    assert all(any(w.contains(x) for w in windows) for x in moments)

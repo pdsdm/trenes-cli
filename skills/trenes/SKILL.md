@@ -10,7 +10,7 @@ Change the request into exact flags, run the CLI, and report the result.
 ## Map the request
 
 - "viernes por la tarde": `--ida viernes@tarde`. "domingo por la noche": `--vuelta domingo@noche`.
-- `tarde` is 15:00-21:00 and `noche` is 19:00-23:59. Use exact times if the user gives them.
+- `tarde` is 14:00-21:00 and `noche` is 19:00-23:59. Use exact times if the user gives them.
 - "todo el mes": `--mes febrero` or `--mes 2027-02`. Other periods: `--desde` and `--hasta`.
 - Known travellers: `--para pep,ana`. Run `trenes personas lista` first. Other cases: `--adultos N`.
 - "Familia numerosa": `--descuento familia-general` or `familia-especial`. Ask which category if it is not known. One value is for all adults. Use `familia-general,ninguno` when only the first adult has it. With `--para`, the discount comes from the stored person.

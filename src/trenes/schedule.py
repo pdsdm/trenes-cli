@@ -18,8 +18,9 @@ DAYS = {
     "sun": 6, "sunday": 6, "dom": 6, "domingo": 6,
 }
 PARTS = {
-    "morning": ("06:00", "13:00"), "manana": ("06:00", "13:00"),
-    "afternoon": ("15:00", "21:00"), "tarde": ("15:00", "21:00"),
+    "madrugada": ("00:00", "05:59"),
+    "morning": ("06:00", "13:59"), "manana": ("06:00", "13:59"),
+    "afternoon": ("14:00", "21:00"), "tarde": ("14:00", "21:00"),
     "night": ("19:00", "23:59"), "noche": ("19:00", "23:59"),
     "any": ("00:00", "23:59"), "cualquiera": ("00:00", "23:59"),
 }
@@ -84,7 +85,7 @@ class Window:
         part = PARTS.get(normalise(text))
         pieces = list(part) if part else text.split("-")
         if len(pieces) != 2:
-            raise UsageError(f"{text!r} no es una franja. Usa 16:00-21:00, o mañana, tarde, noche, cualquiera.")
+            raise UsageError(f"{text!r} no es una franja. Usa 16:00-21:00, o madrugada, mañana, tarde, noche, cualquiera.")
         window = cls(parse_time(pieces[0].strip()), parse_time(pieces[1].strip()))
         if window.start > window.end:
             raise UsageError(f"La franja {text!r} termina antes de empezar.")

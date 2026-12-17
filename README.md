@@ -32,7 +32,7 @@ trenes comprar feb
 trenes marcar feb --viaje 1 --estado pagado --localizador ABC123
 ```
 
-- Franjas: `16:00-21:00`, o `mañana` (06:00-13:00), `tarde` (15:00-21:00), `noche` (19:00-23:59) y `cualquiera`.
+- Franjas: `16:00-21:00`, o `madrugada` (00:00-05:59), `mañana` (06:00-13:59), `tarde` (14:00-21:00), `noche` (19:00-23:59) y `cualquiera`. `tarde` y `noche` coinciden de 19:00 a 21:00.
 - Fechas: `2027-02-05`, `5/2`, `viernes`, `hoy`, `mañana`. Meses: `febrero` o `2027-02`.
 - `--max` es por persona y trayecto, con el descuento incluido. `editar` no acepta un tren más caro sin `--sin-maximo`.
 - `--prefiere` es `mejor`, `precio`, `rapido`, `primero` o `ultimo`. `mejor` suma al precio 12 € por hora de viaje y 10 € por transbordo, por persona, y 3 € por cada pago.
