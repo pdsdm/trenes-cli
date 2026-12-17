@@ -6,6 +6,8 @@ import shutil
 import sys
 import time
 import webbrowser
+from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
 from typing import Annotated, Optional
@@ -23,7 +25,7 @@ from .operators import iryo as iryo_shop
 from .operators import ouigo as ouigo_shop
 from .operators import renfe as renfe_shop
 from .schedule import MADRID, Rule, Window, day_text, expand, month_range, parse_day, parse_time
-from .stations import find, normalise, resolve, short_name, title_name
+from .stations import Station, find, normalise, resolve, short_name, title_name
 
 app = typer.Typer(no_args_is_help=True, add_completion=False, rich_markup_mode=None, pretty_exceptions_enable=False,
                   help="Busca, planifica y compra trenes en España: Renfe, Ouigo e Iryo.")
@@ -551,36 +553,102 @@ def pasted() -> str:
     return b"".join(chunks).decode("utf-8", "replace") if chunks else "t"
 
 
-def iryo_answer(seen: str) -> str:
+def iryo_answer(seen: str) -> tuple[str, str]:
     if not sys.stdin.isatty():
-        return typer.prompt("Intro para leer lo copiado", default="", show_default=False).strip() or clipboard()
+        text = typer.prompt("Intro para leer lo copiado", default="", show_default=False).strip() or clipboard()
+        return text, clipboard()
     while True:
-        if select.select([sys.stdin], [], [], 0.7)[0]:
-            return pasted().strip() or clipboard()
+        if select.select([sys.stdin], [], [], 0.25)[0]:
+            return pasted().strip() or clipboard(), clipboard()
         text = clipboard()
         if text.strip() and text != seen:
-            return text
+            return text, text
 
 
-def copied_trains(a, b, day: date, adults: int) -> list[Train] | str:
-    out.print("Copia toda la página (Cmd+A, Cmd+C). La leo sola, sin volver aquí. También puedes pegarla aquí.")
-    out.print("[dim]m + Intro: a mano. s + Intro: saltar. t + Intro: terminar.[/dim]")
-    seen = clipboard()
-    while True:
-        text = iryo_answer(seen)
-        seen = clipboard()
-        if text.lower() in ("m", "s", "t", "q"):
-            return text.lower()
-        trains = iryo_shop.parse_text(text, a, b, day, adults)
-        problem = iryo_shop.page_problem(text, a, b, day) if trains else "No veo trenes en lo que has copiado."
-        if problem:
-            out.print(f"[yellow]{problem}[/yellow] Espero otra copia.")
+@dataclass(frozen=True)
+class IryoPage:
+    trip: int
+    direction: str
+    origin: Station
+    destination: Station
+    day: date
+
+    @property
+    def title(self) -> str:
+        return f"viaje {self.trip}, {planner.DIRECTION_WORDS[self.direction]} {day_text(self.day)}"
+
+    def problem(self, text: str) -> str | None:
+        return iryo_shop.page_problem(text, self.origin, self.destination, self.day)
+
+
+def iryo_pages(doc: dict, trip: int | None, only_above: float | None, again: bool) -> list[IryoPage]:
+    a, b = planner.stations(doc)
+    pages = []
+    for item in [planner.trip_number(doc, trip)] if trip else doc["trips"]:
+        amount = planner.total(item)
+        if item["skip"] or only_above is not None and amount is not None and amount <= only_above * 100:
             continue
-        low = min(t.cheapest.total_cents for t in trains) // adults
-        out.print(f"[green]Leídos {len(trains)} trenes[/green], desde {euros(low)} por persona.")
-        if iryo_shop.page_dates(text) or confirm(f"No veo la fecha en el texto. ¿Es el {day_text(day)}?"):
-            return trains
-        out.print("Espero otra copia.")
+        for direction in planner.free_directions(item):
+            status = item["checks"][direction].get("iryo", {}).get("status")
+            if status == "not_served" or (status != "not_checked" and not again):
+                continue
+            x, y = (a, b) if direction == "out" else (b, a)
+            pages.append(IryoPage(item["n"], direction, x, y, parse_day(item[direction])))
+    return pages
+
+
+def copied_page(text: str, pending: list[IryoPage], done: list[IryoPage]) -> IryoPage | str:
+    if not iryo_shop.parse_text(text, pending[0].origin, pending[0].destination, pending[0].day, 1):
+        return "No veo trenes en lo que has copiado."
+    page = next((p for p in pending if not p.problem(text)), None)
+    if page and (iryo_shop.page_dates(text) or confirm(f"No veo la fecha en el texto. ¿Es el {page.title}?")):
+        return page
+    if page:
+        return "No he guardado esa copia."
+    if any(not p.problem(text) for p in done):
+        return "Ya he leído esa página."
+    problems = {p.problem(text) for p in pending}
+    return problems.pop() if len(problems) == 1 else "Esa página no es de ninguna búsqueda pendiente."
+
+
+def read_iryo_pages(pages: list[IryoPage], adults: int, save: Callable[[IryoPage, list[Train]], None]) -> bool:
+    pending, done = list(pages), []
+    out.print("Copia cada página entera (Cmd+A, Cmd+C)" + (", en cualquier orden" if len(pages) > 1 else "")
+              + ". La leo sola, sin volver aquí. También puedes pegarla aquí.")
+    out.print(f"[dim]m + Intro: a mano{' la primera pendiente' if len(pages) > 1 else ''}. "
+              "s + Intro: saltarla. t + Intro: terminar.[/dim]")
+    seen = clipboard()
+    for page in pages:
+        url = iryo_shop.link(page.origin, page.destination, page.day)
+        if not webbrowser.open(url):
+            print(url)
+    while pending:
+        text, seen = iryo_answer(seen)
+        order = text.lower()
+        if order in ("t", "q"):
+            return False
+        page = pending[0] if order in ("m", "s") else copied_page(text, pending, done)
+        if isinstance(page, str):
+            out.print(f"[yellow]{page}[/yellow] Espero otra copia.")
+            continue
+        if order == "m":
+            out.print(f"{page.title.capitalize()}:")
+            trains = ask_iryo_train(page.origin, page.destination, page.day, adults)
+            if trains is None:
+                return False
+        else:
+            trains = [] if order == "s" else iryo_shop.parse_text(text, page.origin, page.destination, page.day, adults)
+        if trains:
+            save(page, trains)
+            low = min(t.cheapest.total_cents for t in trains) // adults
+            out.print(f"[green]{page.title.capitalize()}: {len(trains)} tren{'es' * (len(trains) != 1)}[/green], "
+                      f"desde {euros(low)} por persona.")
+        pending.remove(page)
+        done.append(page)
+        if pending:
+            names = f": {'; '.join(p.title for p in pending)}" if len(pending) <= 3 else ""
+            out.print(f"[dim]Falta{'n' * (len(pending) != 1)} {len(pending)}{names}.[/dim]")
+    return True
 
 
 def ask_iryo_train(a, b, day: date, adults: int) -> list[Train] | None:
@@ -606,41 +674,29 @@ def ask_iryo_train(a, b, day: date, adults: int) -> list[Train] | None:
 def iryo(name: PlanName, trip: OneTrip = None,
          only_above: Annotated[Optional[float], typer.Option("--mas-de", "--only-above",
                                                              help="Solo viajes con un total mayor.")] = None,
-         again: Annotated[bool, typer.Option("--otra-vez", "--again", help="También viajes con precio de Iryo.")] = False) -> None:
+         again: Annotated[bool, typer.Option("--otra-vez", "--again", help="También viajes con precio de Iryo.")] = False,
+         at_once: Annotated[int, typer.Option("--a-la-vez", "--at-once", min=1, max=10,
+                                              help="Páginas abiertas al mismo tiempo.")] = 8) -> None:
     """Añade los precios de Iryo que copias de su web."""
     need_terminal("iryo")
     with store.lock():
         doc = store.load_plan(name)
         if "iryo" not in doc["operators"]:
             raise UsageError("Este plan no incluye Iryo.")
-        a, b = planner.stations(doc)
-        items = [planner.trip_number(doc, trip)] if trip else doc["trips"]
-        for item in items:
-            amount = planner.total(item)
-            if item["skip"] or not planner.free_directions(item) or (
-                    only_above is not None and amount is not None and amount <= only_above * 100):
-                continue
-            for direction in planner.free_directions(item):
-                status = item["checks"][direction].get("iryo", {}).get("status")
-                if status == "not_served" or (status != "not_checked" and not again):
-                    continue
-                x, y = (a, b) if direction == "out" else (b, a)
-                day = parse_day(item[direction])
-                url = iryo_shop.link(x, y, day)
-                out.print(f"\nViaje {item['n']}: {escape(x.name)} → {escape(y.name)}, {day_text(day, True)}")
-                if not webbrowser.open(url):
-                    print(url)
-                trains = copied_trains(x, y, day, doc["adults"])
-                if trains == "m":
-                    trains = ask_iryo_train(x, y, day, doc["adults"])
-                if trains is None or trains in ("t", "q"):
-                    show_plan(doc)
-                    return
-                if not trains or trains == "s":
-                    continue
-                planner.set_iryo(doc, item, direction, trains)
-                planner.save(doc)
-                remember(doc)
+
+        def save(page: IryoPage, trains: list[Train]) -> None:
+            planner.set_iryo(doc, planner.trip_number(doc, page.trip), page.direction, trains)
+            planner.save(doc)
+            remember(doc)
+
+        pages = iryo_pages(doc, trip, only_above, again)
+        for start in range(0, len(pages), at_once):
+            group = pages[start:start + at_once]
+            out.print(f"\nIryo: abro {len(group)} página{'s' * (len(group) != 1)}"
+                      + (f" ({start + 1}-{start + len(group)} de {len(pages)})" if len(pages) > len(group) else "")
+                      + f": {'; '.join(p.title for p in group)}.")
+            if not read_iryo_pages(group, doc["adults"], save):
+                break
         show_plan(doc)
 
 

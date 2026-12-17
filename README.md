@@ -177,7 +177,7 @@ trenes cambios feb --aplicar
 | Ouigo | Automáticos, con Chrome | Trenes, tarifa, viajeros, nombres y descuento |
 | Iryo | Copias la página y la CLI lee el portapapeles | Ruta y fecha |
 
-Iryo bloquea los navegadores automáticos. `trenes iryo` abre su web en tu navegador normal. Selecciona todo y copia (Cmd+A, Cmd+C). La CLI detecta la copia, comprueba la fecha y el sentido, y abre la página siguiente. También puedes pegar el texto en la terminal o escribir un tren a mano.
+Iryo bloquea los navegadores automáticos. `trenes iryo` abre a la vez todas las páginas del plan en tu navegador normal, en grupos de 8. En cada una, selecciona todo y copia (Cmd+A, Cmd+C), en cualquier orden. La CLI detecta cada copia y la asigna a su viaje por la fecha y el sentido. Con `--a-la-vez 1` abre las páginas de una en una. También puedes pegar el texto en la terminal o escribir un tren a mano.
 
 Renfe usa dos webs: la antigua hasta el 24 de enero de 2027 y la nueva desde el 25. Una ida y vuelta que cruza esa fecha necesita dos compras.
 
