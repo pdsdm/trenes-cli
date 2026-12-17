@@ -298,14 +298,18 @@ def search(origin: Origin, destination: Destination,
 def open_search(operator: str, a, b, day: date, back: date | None, cards: list[str | None]) -> None:
     if not a.code_for(operator) or not b.code_for(operator):
         raise UsageError(f"{operator} no hace esta ruta.")
+    steps = []
     if operator == "iryo":
         urls = [iryo_shop.link(a, b, day, len(cards))] + ([iryo_shop.link(b, a, back, len(cards))] if back else [])
     elif operator == "ouigo":
         urls = [ouigo_shop.link(a, b, day, back, [{"card": c} for c in cards])]
-    elif back and not renfe_shop.same_shop(day, back):
-        urls = [renfe_shop.link(a, b, day)[0], renfe_shop.link(b, a, back)[0]]
     else:
-        urls = [renfe_shop.link(a, b, day, back)[0]]
+        links = ([renfe_shop.link(a, b, day), renfe_shop.link(b, a, back)]
+                 if back and not renfe_shop.same_shop(day, back) else [renfe_shop.link(a, b, day, back)])
+        urls = [url for url, _ in links]
+        steps = [*links[0][1], *([f"Pon {len(cards)} personas."] if len(cards) > 1 else [])]
+    if steps:
+        err.print(f"En la web de Renfe: {' '.join(steps)}")
     for url in urls:
         webbrowser.open(url)
 

@@ -194,3 +194,13 @@ def test_calendar_in_a_missing_folder_is_a_clear_error(market, tmp_path):
     call("plan", "Madrid", "Barcelona", "--ida", "viernes@tarde", "--mes", "2027-02", "--nombre", "feb")
     result = run.invoke(cli.app, ["calendario", "feb", "--todo", "--archivo", str(tmp_path / "no" / "x.ics")])
     assert isinstance(result.exception, UsageError) and "carpeta" in result.exception.message
+
+
+def test_opening_renfe_says_what_to_set_in_the_form(market, opened):
+    search = ("buscar", "Madrid", "Barcelona", "-d", "2027-02-05", "--abrir", "renfe")
+    result = call(*search, "--adultos", "2")
+    assert "Marca «Solo ida». Pon 2 personas." in result.stderr and len(opened) == 1
+    assert "Solo ida" not in call(*search, "-r", "2027-02-07").stderr
+    assert "Solo ida" in call("buscar", "Madrid", "Barcelona", "-d", "2027-01-22", "-r", "2027-01-26",
+                              "--abrir", "renfe").stderr
+    assert len(opened) == 4
