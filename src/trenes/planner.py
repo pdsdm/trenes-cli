@@ -271,6 +271,12 @@ def choose(plan: dict, trip: dict) -> None:
     } for group in groups]
 
 
+def unchecked(plan: dict, trip: dict, direction: str) -> str | None:
+    names = [o.capitalize() for o in plan["operators"]
+             if trip["checks"][direction].get(o, {}).get("status") == "not_checked"]
+    return f"{' y '.join(names)} sin consultar" if names else None
+
+
 def problem(plan: dict, trip: dict, direction: str) -> str | None:
     if candidates(plan, trip, direction):
         return None
@@ -280,7 +286,7 @@ def problem(plan: dict, trip: dict, direction: str) -> str | None:
     if not trains:
         failed = any(c["status"] not in ("ok", "no_trains", "not_served", "not_checked")
                      for c in trip["checks"][direction].values())
-        return "búsqueda fallida" if failed else "sin trenes en la franja"
+        return "búsqueda fallida" if failed else unchecked(plan, trip, direction) or "sin trenes en la franja"
     priced = [t for t in trains if t.cheapest and not (plan.get("direct") and t.changes)]
     if plan.get("arrive_by") and priced:
         latest = datetime.combine(parse_day(trip[direction]), parse_time(plan["arrive_by"]), MADRID)

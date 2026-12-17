@@ -141,7 +141,7 @@ def plan_totals(plan: dict) -> str:
     missing = sum(not planner.is_complete(t) for t in active)
     end = "s" * (missing != 1)
     amount = euros(sum(b["total_cents"] for _, b in bookings), any(planner.is_estimated(t, b) for t, b in bookings))
-    return (f"Total {amount} para {adults_text(plan['adults'])}, en {len(bookings)} pago{'s' * (len(bookings) != 1)}."
+    return (f"{'Subtotal' if missing else 'Total'} {amount} para {adults_text(plan['adults'])}, en {len(bookings)} pago{'s' * (len(bookings) != 1)}."
             + (f" {missing} viaje{end} sin tren o incompleto{end}." if missing else ""))
 
 

@@ -201,6 +201,37 @@ def test_budget_is_applied_and_can_be_repeated(opened):
     assert "Pagos" in call("comparar", "feb").output
 
 
+def test_unchecked_iryo_is_not_a_saving(opened):
+    make("--operadores", "iryo")
+    result = call("optimizar", "feb", "--presupuesto", "100")
+    assert "Iryo sin consultar" in result.output and "0 de 4 viajes" in result.output
+    assert "Sobran" not in result.output and "Cabe en" not in result.output
+    data = json.loads(call("optimizar", "feb", "--presupuesto", "100", "--json").output)
+    assert (data["fits"], data["complete"], data["applied"]) == (None, False, False)
+    assert data["coverage"] == {"trips": 4, "priced": 0}
+    assert data["missing"][0]["directions"] == ["out", "back"]
+    assert "Subtotal" in call("comparar", "feb").output
+
+
+def test_partial_budget_needs_acceptance(opened):
+    make()
+    call("marcar", "feb", "--viaje", "1", "--estado", "pagado", "--localizador", "X1")
+    doc = store.load_plan("feb")
+    doc["trips"][3].update(trains={"out": [], "back": []}, bookings=[])
+    planner.save(doc)
+    paid = trip()["bookings"]
+    with pytest.raises(UsageError, match=r"viaje 4 \(ida: Iryo sin consultar; vuelta: Iryo sin consultar\).*--parcial"):
+        call("optimizar", "feb", "--presupuesto", "400", "--aplicar")
+    assert store.load_plan("feb") == doc
+    with pytest.raises(UsageError, match="--aplicar"):
+        call("optimizar", "feb", "--presupuesto", "400", "--parcial")
+    data = json.loads(call("optimizar", "feb", "--presupuesto", "400", "--aplicar", "--parcial", "--json").output)
+    assert data["applied"] and data["coverage"] == {"trips": 4, "priced": 3}
+    assert trip()["bookings"] == paid and trip(n=2)["pins"] and not trip(n=4)["bookings"]
+    result = call("optimizar", "feb", "--presupuesto", "10")
+    assert result.exit_code == 1 and "Solo los viajes con precio cuestan" in " ".join(result.output.split())
+
+
 def test_history_watch_and_calendar(opened, market, monkeypatch, tmp_path):
     make()
     sent = []

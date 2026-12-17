@@ -16,7 +16,7 @@ Change the request into exact flags, run the CLI, and report the result.
 - "Familia numerosa": `--descuento familia-general` or `familia-especial`. Ask which category if it is not known. One value is for all adults. Use `familia-general,ninguno` when only the first adult has it. With `--para`, the discount comes from the stored person.
 - Other discounts: `dorada` (Renfe only) and `estudiante` (Ouigo only).
 - "Lo más barato": `--prefiere precio`. "Lo más rápido": `--prefiere rapido`. "Sin transbordos": `--directo`.
-- "Gastar menos de 250 € al mes": run `trenes plan`, then `trenes optimizar NAME --presupuesto 250`. Add `--aplicar` only when the user accepts the result.
+- "Gastar menos de 250 € al mes": run `trenes plan`, then `trenes optimizar NAME --presupuesto 250`. Add `--aplicar` only when the user accepts the result. If `complete` is `false`, the total is a subtotal and `fits: null` means that nobody knows if the full plan fits. Report the trips in `missing`. Add `--parcial` only when the user accepts an incomplete plan.
 - "Llegar antes de las 23:00": `--llega-antes 23:00`.
 - "Avísame si baja": `trenes vigilar NAME`. It installs a scheduled task on this computer, so ask first.
 - Ask only for a missing origin, destination or period.

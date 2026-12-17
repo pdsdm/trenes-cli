@@ -128,7 +128,7 @@ def test_search_json(market):
 
 def test_no_match_says_why(market):
     result = call("plan", "Madrid", "Barcelona", "--out", "fri", "--month", "2027-02", "--max-price", "24", "--name", "low")
-    assert "desde 50,00\u00a0€" in result.output and "4 viajes sin tren" in result.output
+    assert "desde 50,00\u00a0€" in result.output and "4 viajes pendientes" in result.output
 
 
 def test_best_counts_time_and_changes(train):
