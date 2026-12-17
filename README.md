@@ -1,34 +1,106 @@
-# trenes
+<div align="center">
 
-Busca, planifica y compra trenes en España desde la terminal: Renfe, Ouigo e Iryo.
+```text
+         __                                
+        / /_________  ____  ___  _____     
+       / __/ ___/ _ \/ __ \/ _ \/ ___/     
+      / /_/ /  /  __/ / / /  __(__  )      
+      \__/_/   \___/_/ /_/\___/____/       
+═╪═╪═╪═╪═╪═╪═╪═╪═╪═╪═╪═╪═╪═╪═╪═╪═╪═╪═╪═╪═╪═
+```
 
-Das una regla, por ejemplo «viernes por la tarde, vuelta el domingo por la noche, todo el mes». La CLI encuentra las fechas, compara los operadores y abre cada compra para que pagues.
+Busca, planifica y compra trenes de Renfe, Ouigo e Iryo desde la terminal.
 
-> No oficial. Sin relación con Renfe, Ouigo o Iryo. Sus webs pueden cambiar en cualquier momento.
+<a href="docs/demo.mp4"><img src="docs/demo.gif" alt="Sesión de terminal: busca trenes de Madrid a Barcelona, planifica cuatro fines de semana, añade los precios de Iryo, ajusta el presupuesto y abre la compra" width="100%"></a>
+
+<sub>Los precios son de ejemplo. <a href="docs/demo.mp4">Vídeo en MP4</a></sub>
+
+</div>
+
+Para ir a Barcelona los cuatro fines de semana de febrero compras ocho trenes. En las webs repites la búsqueda para cada fecha. Con `trenes` escribes la regla:
+
+```sh
+trenes plan Madrid Barcelona --ida viernes@tarde --vuelta domingo@tarde --mes febrero --nombre feb
+```
+
+La CLI calcula las fechas, consulta Renfe y Ouigo, y elige un tren para cada trayecto según precio, duración y transbordos. Puedes cambiar los que no te gusten. Luego `trenes comprar feb` abre la web del operador y pagas allí.
+
+> [!NOTE]
+> Proyecto no oficial, sin relación con Renfe, Ouigo o Iryo. Sus webs pueden cambiar en cualquier momento.
 
 ## Instalar
 
 Necesitas Python 3.12, [uv](https://docs.astral.sh/uv/) y Google Chrome, en macOS o Linux. Chrome se usa para buscar en Ouigo.
 
 ```sh
-uv tool install .
+uv tool install git+https://github.com/pdsdm/trenes-cli
 trenes --help
 ```
 
-## Usar
+## Primeros pasos
+
+Busca los trenes de un día:
+
+```sh
+trenes buscar Madrid Barcelona -d viernes --desde 16:00
+```
+
+Guarda los datos de quien viaja. La CLI usa su descuento en los planes:
 
 ```sh
 trenes personas añadir ana --nombre Ana --apellidos "García López" --descuento familia-general
-trenes buscar Madrid Barcelona -d viernes --desde 16:00
+```
+
+Crea un plan para el mes y ábrelo para cambiar trenes con el teclado:
+
+```sh
+trenes plan Madrid Barcelona --ida viernes@tarde --vuelta domingo@noche --mes febrero \
+  --para ana --nombre feb
+trenes interfaz feb
+```
+
+Abre las compras:
+
+```sh
+trenes comprar feb
+```
+
+## Comandos
+
+| Comando | Para qué sirve |
+|---|---|
+| `trenes buscar` | Busca una fecha, o una ida y vuelta |
+| `trenes estaciones` | Busca una estación o su código |
+| `trenes plan` | Planifica el mismo viaje en muchas fechas |
+| `trenes encontrar` | Crea un plan y busca fechas cercanas más baratas |
+| `trenes planes` | Lista los planes guardados |
+| `trenes ver` | Muestra un plan, o todos los trenes de un viaje |
+| `trenes editar` | Salta un viaje o elige otro tren |
+| `trenes actualizar` | Consulta otra vez los precios |
+| `trenes iryo` | Añade los precios de Iryo que copias de su web |
+| `trenes comparar` | Compara combinaciones, de la más barata a la más cómoda |
+| `trenes optimizar` | Busca los viajes más cómodos dentro de un presupuesto |
+| `trenes cambios` | Busca fechas cercanas más baratas para un plan |
+| `trenes historial` | Muestra cómo han cambiado los precios |
+| `trenes vigilar` | Consulta los precios cada pocas horas y avisa |
+| `trenes interfaz` | Abre los planes en una pantalla interactiva |
+| `trenes comprar` | Abre cada compra lista para que pagues |
+| `trenes marcar` | Apunta a mano el resultado de una compra |
+| `trenes calendario` | Crea un archivo `.ics` con los trenes pagados |
+| `trenes personas` | Gestiona los viajeros guardados |
+
+`trenes COMANDO --help` muestra todas las opciones. Los nombres en inglés (`search`, `buy`, `--back`…) también funcionan.
+
+<details>
+<summary><b>Buscar y planificar: ejemplos, franjas y opciones</b></summary>
+
+```sh
 trenes buscar Madrid Barcelona -d 5/2 -r 7/2 --adultos 2 --descuento familia-general,ninguno
 trenes plan Madrid Barcelona --ida viernes@tarde --vuelta domingo@noche --mes febrero \
   --para ana --max 60 --nombre feb
-trenes iryo feb
 trenes ver feb --viaje 2
 trenes editar feb --viaje 2 --vuelta renfe:20:30
 trenes editar feb --viaje 3 --saltar
-trenes actualizar feb
-trenes comprar feb
 trenes marcar feb --viaje 1 --estado pagado --localizador ABC123
 ```
 
@@ -42,9 +114,11 @@ trenes marcar feb --viaje 1 --estado pagado --localizador ABC123
 - `--tiempos` muestra el número de consultas y lo que tardan.
 - Los totales son para todos los viajeros.
 - `--json` funciona en `buscar`, `plan`, `ver`, `editar`, `actualizar`, `planes` y `estaciones`. Los precios van en céntimos.
-- Los nombres en inglés (`search`, `buy`, `--back`…) también funcionan.
 
-## Presupuesto, avisos y calendario
+</details>
+
+<details>
+<summary><b>Presupuesto, avisos y calendario</b></summary>
 
 ```sh
 trenes plan Madrid Barcelona --ida viernes@tarde --vuelta domingo@tarde --mes febrero \
@@ -65,7 +139,10 @@ trenes interfaz casa
 - `calendario` crea un archivo `.ics` con los trenes pagados. `--todo` incluye los demás.
 - `interfaz` abre una pantalla para revisar y cambiar planes con el teclado. Las compras se hacen con `trenes comprar`.
 
-## Fechas flexibles
+</details>
+
+<details>
+<summary><b>Fechas flexibles</b></summary>
 
 ```sh
 trenes encontrar Madrid Barcelona --ida viernes@tarde --vuelta domingo@noche --mes febrero \
@@ -82,6 +159,8 @@ trenes cambios feb --aplicar
 - Sin `--viaje`, `--aplicar` guarda la mejor combinación. Los viajes no se solapan y los tramos comprados no cambian.
 - Un cambio se recomienda si ahorra más de 15 € por persona y día movido, contando también las horas de tren, los transbordos y los pagos.
 - Las fechas nuevas se buscan solo en Renfe. Para añadir Ouigo, usa `--operadores renfe,ouigo` en `encontrar`. Son muchas consultas: lee antes los [límites](#límites). Iryo no se consulta.
+
+</details>
 
 ## Descuentos
 
@@ -121,6 +200,18 @@ Un precio de Iryo con más de 12 horas necesita tu confirmación o una copia nue
 
 La CLI apunta cada compra antes de abrir la web. No la abre otra vez hasta que das el resultado.
 
+## Agentes de IA
+
+[`skills/trenes/SKILL.md`](skills/trenes/SKILL.md) enseña a un agente a usar la CLI. Para Claude Code, copia la carpeta en tus skills:
+
+```sh
+git clone https://github.com/pdsdm/trenes-cli
+mkdir -p ~/.claude/skills
+cp -r trenes-cli/skills/trenes ~/.claude/skills/
+```
+
+Después pide, por ejemplo: «Busca trenes a Barcelona todos los viernes de febrero por menos de 250 €».
+
 ## Límites
 
 - Solo adultos. Sin niños ni elección de asiento.
@@ -133,6 +224,19 @@ La CLI apunta cada compra antes de abrir la web. No la abre otra vez hasta que d
 
 Los planes, los viajeros, el historial y los precios recientes están en `~/.config/trenes`. Solo tu usuario puede leerlos. No hay servidor ni telemetría. Un enlace de compra de Ouigo contiene los nombres de los viajeros y su tipo de descuento.
 
+## Desarrollo
+
+```sh
+git clone https://github.com/pdsdm/trenes-cli
+cd trenes-cli
+uv run pytest
+uv run trenes --help
+```
+
 ## Créditos
 
 Partes del código vienen de [renfe-cli](https://github.com/luisgonzaleznf/renfe-cli), de Luis González, y de [ouigo-iryo](https://github.com/zheng2026/ouigo-iryo), de Jade Zheng. Los dos usan la licencia MIT. Mira `licenses/`.
+
+## Licencia
+
+[MIT](LICENSE).
