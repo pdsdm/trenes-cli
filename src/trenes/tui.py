@@ -495,7 +495,8 @@ class TrainsScreen(BaseScreen):
                     ("fijado", t.key == pin), ("elegido", t.key == current_key != pin),
                     ("barato", t.cheapest and t.cheapest.total_cents == low),
                     ("rápido", t.cheapest and t.minutes == quick),
-                    ("> máximo", t.cheapest and planner.above_limit(self.app.plan, {}, direction, t))) if yes]
+                    ("> máximo", t.cheapest and planner.above_limit(self.app.plan, {}, direction, t)),
+                    ("no cumple", planner.rejection(self.app.plan, trip, direction, t))) if yes]
                 name = train_name(t)
                 if not wide:
                     name.truncate(16, overflow="ellipsis")
@@ -549,6 +550,7 @@ class TrainsScreen(BaseScreen):
         def action(plan: dict, trip: dict) -> None:
             train = planner.train_of(trip, direction, service)
             if train and train.cheapest and not no_limit and direction in planner.free_directions(trip) \
+                    and not planner.rejection(plan, trip, direction, train) \
                     and planner.above_limit(plan, {}, direction, train):
                 raise UsageError(f"Ese tren cuesta {train_price(train)} y supera el máximo. Pulsa m para aceptarlo.")
             planner.pin(plan, trip, direction, service, no_limit)

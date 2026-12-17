@@ -34,7 +34,7 @@ trenes marcar feb --viaje 1 --estado pagado --localizador ABC123
 
 - Franjas: `16:00-21:00`, o `madrugada` (00:00-05:59), `mañana` (06:00-13:59), `tarde` (14:00-21:00), `noche` (19:00-23:59) y `cualquiera`. `tarde` y `noche` coinciden de 19:00 a 21:00.
 - Fechas: `2027-02-05`, `5/2`, `viernes`, `hoy`, `mañana`. Meses: `febrero` o `2027-02`.
-- `--max` es por persona y trayecto, con el descuento incluido. `editar` no acepta un tren más caro sin `--sin-maximo`.
+- `--max` es por persona y trayecto, con el descuento incluido. `editar` no acepta un tren más caro sin `--sin-maximo`. Esa opción solo quita el límite de precio.
 - `--prefiere` es `mejor`, `precio`, `rapido`, `primero` o `ultimo`. `mejor` suma al precio 12 € por hora de viaje y 10 € por transbordo, por persona, y 3 € por cada pago.
 - `--directo` muestra solo trenes sin transbordo.
 - `buscar` oculta una conexión si otro tren es mejor en hora, precio y transbordos. `--todo` la muestra. `--abrir iryo` abre la web del operador.
@@ -57,7 +57,7 @@ trenes interfaz casa
 ```
 
 - `--presupuesto` es para todo el plan y todos los viajeros. `optimizar` busca menos horas, menos transbordos y menos pagos sin pasar de ese total. Sin `--aplicar` solo muestra el resultado. Si faltan precios, muestra un subtotal y los viajes pendientes. Para guardar un plan incompleto, añade `--aplicar --parcial`. Si ya has comprado un tramo, conserva esa compra y solo cambia el otro.
-- `--llega-antes` es la última hora de llegada de cada trayecto.
+- `--llega-antes` es la última hora de llegada de cada trayecto. `editar` tampoco acepta un tren que llega más tarde.
 - `historial` usa los precios que guardas con `plan`, `actualizar`, `iryo` y `vigilar`. No predice precios.
 - `vigilar` usa launchd en macOS y cron en Linux. El ordenador tiene que estar encendido y conectado. No consulta Iryo. `--una-vez` consulta ahora. Si ya has comprado un tramo, avisa de los cambios del otro.
 - `calendario` crea un archivo `.ics` con los trenes pagados. `--todo` incluye los demás.

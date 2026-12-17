@@ -60,6 +60,8 @@ def check(plan: dict, trip: dict, booking: dict) -> Check:
         return Check(None, {}, "ese tren ya ha salido")
     total = sum(t.cheapest.total_cents for t in trains.values())
     for direction, train in trains.items():
+        if reason := planner.rejection(plan, trip, direction, train):
+            return Check(total, trains, f"la {planner.DIRECTION_WORDS[direction]} {reason}")
         if planner.above_limit(plan, trip, direction, train):
             return Check(total, trains, f"la {planner.DIRECTION_WORDS[direction]} cuesta ahora "
                                         f"{euros(train.cheapest.total_cents)}, más que el máximo")

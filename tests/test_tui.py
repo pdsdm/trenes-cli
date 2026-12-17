@@ -107,6 +107,23 @@ async def test_locked_trip_does_not_change(plan):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("key", ["enter", "m"])
+async def test_late_train_is_refused(plan, key):
+    doc = store.load_plan("feb")
+    doc["max_price_cents"], doc["arrive_by"] = 5500, "20:30"
+    planner.save(doc)
+    app = PlanApp("feb")
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        await pilot.press("enter")
+        await pilot.pause()
+        await pilot.press("up", key)
+        await pilot.pause()
+        assert "el límite es 20:30" in app.status and app.failed
+        assert store.load_plan("feb") == doc
+
+
+@pytest.mark.asyncio
 async def test_train_above_the_limit_needs_its_own_key(plan):
     doc = store.load_plan("feb")
     doc["max_price_cents"] = 5500

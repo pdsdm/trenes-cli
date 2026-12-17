@@ -208,19 +208,28 @@ def is_complete(trip: dict) -> bool:
     return {d for b in trip["bookings"] for d in b["trains"]} == set(directions(trip))
 
 
+def _latest(plan: dict, trip: dict, direction: str) -> datetime:
+    return datetime.combine(parse_day(trip[direction]), parse_time(plan["arrive_by"]), MADRID)
+
+
+def rejection(plan: dict, trip: dict, direction: str, train: Train) -> str | None:
+    if plan.get("arrive_by") and train.arrives > (latest := _latest(plan, trip, direction)):
+        arrives = train.arrives.astimezone(MADRID)
+        if arrives.date() == latest.date():
+            return f"llega a las {arrives:%H:%M} y el límite es {latest:%H:%M}"
+        return (f"llega el {schedule.day_text(arrives.date())} a las {arrives:%H:%M} y el límite es "
+                f"{schedule.day_text(latest.date())} a las {latest:%H:%M}")
+    if plan.get("direct") and train.changes:
+        return "tiene transbordo y el plan es solo de trenes directos"
+    return None
+
+
 def candidates(plan: dict, trip: dict, direction: str) -> list[Train]:
     trains = [Train.from_dict(t) for t in trip["trains"][direction]]
-    trains = [t for t in trains if t.cheapest and t.operator in plan["operators"]]
+    trains = [t for t in trains if t.cheapest and t.operator in plan["operators"] and not rejection(plan, trip, direction, t)]
     if pin := trip["pins"].get(direction):
-        return [t for t in trains if t.key == pin]
-    if plan.get("arrive_by"):
-        latest = datetime.combine(parse_day(trip[direction]), parse_time(plan["arrive_by"]), MADRID)
-        trains = [t for t in trains if t.arrives <= latest]
-    if plan.get("direct"):
-        trains = [t for t in trains if not t.changes]
-    if plan["max_price_cents"] is not None:
-        trains = [t for t in trains if t.cheapest.total_cents <= plan["max_price_cents"] * plan["adults"]]
-    return trains
+        return [t for t in trains if t.key == pin and not above_limit(plan, trip, direction, t)]
+    return [t for t in trains if not above_limit(plan, {}, direction, t)]
 
 
 def _score(prefer: str, trains: tuple[Train, ...], adults: int, bookings: int = 1) -> tuple:
@@ -281,7 +290,11 @@ def problem(plan: dict, trip: dict, direction: str) -> str | None:
     if candidates(plan, trip, direction):
         return None
     if direction in trip["pins"]:
-        return "tu tren elegido no está disponible"
+        train = train_of(trip, direction, trip["pins"][direction])
+        if not train or not train.cheapest or train.operator not in plan["operators"]:
+            return "tu tren elegido no está disponible"
+        reason = rejection(plan, trip, direction, train)
+        return f"tu tren elegido {reason or f'cuesta {euros(train.cheapest.total_cents)} y supera el máximo'}"
     trains = [Train.from_dict(t) for t in trip["trains"][direction]]
     if not trains:
         failed = any(c["status"] not in ("ok", "no_trains", "not_served", "not_checked")
@@ -289,7 +302,7 @@ def problem(plan: dict, trip: dict, direction: str) -> str | None:
         return "búsqueda fallida" if failed else unchecked(plan, trip, direction) or "sin trenes en la franja"
     priced = [t for t in trains if t.cheapest and not (plan.get("direct") and t.changes)]
     if plan.get("arrive_by") and priced:
-        latest = datetime.combine(parse_day(trip[direction]), parse_time(plan["arrive_by"]), MADRID)
+        latest = _latest(plan, trip, direction)
         priced = [t for t in priced if t.arrives <= latest]
         if not priced:
             return f"todos llegan después de las {plan['arrive_by']}"
@@ -359,6 +372,8 @@ def pin(plan: dict, trip: dict, direction: str, service: str, no_limit: bool = F
         raise UsageError(f"{problem} {service!r}. Opciones: {options or 'ninguna'}.")
     if not hits[0].cheapest:
         raise UsageError(f"El tren {service!r} está completo.")
+    if reason := rejection(plan, trip, direction, hits[0]):
+        raise UsageError(f"Ese tren {reason}. Elige otro tren.")
     if not no_limit and above_limit(plan, {}, direction, hits[0]):
         raise UsageError(f"Ese tren cuesta {euros(hits[0].cheapest.total_cents)} y supera el máximo del plan. "
                          "Añade --sin-maximo si lo quieres de todos modos.")
