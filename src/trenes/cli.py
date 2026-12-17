@@ -1194,7 +1194,11 @@ def calendar_file(name: PlanName,
     if not everything and not any(bk["state"] == "paid" for t in doc["trips"] for bk in t["bookings"]):
         raise UsageError("No hay viajes pagados. Añade --todo para incluir los demás.")
     target = target or Path(f"{doc['name']}.ics")
-    target.write_bytes(ics.calendar(doc, only_paid=not everything).encode("utf-8"))
+    text = ics.calendar(doc, only_paid=not everything)
+    try:
+        target.write_bytes(text.encode("utf-8"))
+    except OSError:
+        raise UsageError(f"No se puede escribir {target}. Comprueba que la carpeta existe y que es un archivo.") from None
     print(f"Calendario guardado en {target}.")
 
 
