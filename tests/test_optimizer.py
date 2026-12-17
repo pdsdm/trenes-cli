@@ -244,3 +244,72 @@ def test_a_month_of_daily_trips_is_fast(shape):
     assert len(frontier(plan)) == 5
     print(f"{shape}: optimise {slowest:.2f} s, frontier {perf_counter() - start:.2f} s")
     assert slowest < 30
+
+
+def every_pair(plan, item):
+    out, back = planner.candidates(plan, item, "out"), planner.candidates(plan, item, "back")
+    pairs = [(a, b) for a in out for b in back if b.leaves > a.arrives]
+    return min(pairs, key=lambda pair: planner._score(plan["prefer"], pair, plan["adults"], planner.payments(item, pair)),
+               default=None)
+
+
+def assert_same_choice(plan, item):
+    best = every_pair(plan, item)
+    planner.choose(plan, item)
+    chosen = {d: key for b in item["bookings"] for d, key in b["trains"].items()}
+    assert chosen == ({"out": best[0].key, "back": best[1].key} if best else {})
+    assert planner.total(item) == (sum(t.cheapest.total_cents for t in best) if best else None)
+    assert len(item["bookings"]) == (planner.payments(item, best) if best else 0)
+
+
+@pytest.mark.parametrize("prefer", planner.PREFERENCES)
+@pytest.mark.parametrize("shape", ["random", "correlated", "convex"])
+def test_fast_choice_equals_every_pair(shape, prefer):
+    plan = big_plan(shape)
+    plan["prefer"], plan["trips"] = prefer, plan["trips"][:2]
+    for item in plan["trips"]:
+        assert_same_choice(plan, item)
+
+
+def test_fast_choice_equals_every_pair_in_small_plans():
+    rng = random.Random(11)
+    shop_change = date(2027, 1, 23)
+    for _ in range(1500):
+        day = rng.choice((FRIDAY, shop_change))
+        gap = rng.choice((0, 1, 2))
+
+        def side(on):
+            return [ride(rng.choice(planner.OPERATORS), on, f"{rng.randrange(6, 24):02}:00", rng.choice((120, 180, 600)),
+                         rng.choice((2000, 2300, 3000)), rng.choice((0, 1))) for _ in range(rng.randint(0, 6))]
+        item = trip(1, side(day), side(day + timedelta(days=gap)), day)
+        item["back"] = (day + timedelta(days=gap)).isoformat()
+        for way in ("out", "back"):
+            if item["trains"][way] and rng.random() < .2:
+                item["pins"][way] = rng.choice(item["trains"][way])["key"]
+        plan = plan_of(item, adults=rng.randint(1, 3), max_price_cents=rng.choice((None, 2300)))
+        plan["prefer"] = rng.choice(planner.PREFERENCES)
+        assert_same_choice(plan, item)
+
+
+def test_return_that_leaves_when_the_outbound_arrives_is_refused():
+    item = trip(1, [ride("ouigo", FRIDAY, "10:00", 120, 1000), ride("ouigo", FRIDAY, "08:00", 120, 5000)],
+                [ride("ouigo", FRIDAY, "12:00", 120, 1000)])
+    item["back"] = item["out"]
+    planner.choose(plan_of(item), item)
+    assert item["bookings"][0]["trains"]["out"].endswith("08:00")
+
+
+def test_choice_for_a_month_is_fast():
+    plan = big_plan("random")
+
+    def median(action):
+        times = []
+        for _ in range(3):
+            start = perf_counter()
+            for item in plan["trips"]:
+                action(plan, item)
+            times.append(perf_counter() - start)
+        return sorted(times)[1]
+    slow, fast = median(every_pair), median(planner.choose)
+    print(f"every pair {slow * 1000:.0f} ms, choose {fast * 1000:.0f} ms, {slow / fast:.1f}x")
+    assert fast < slow / 3

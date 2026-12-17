@@ -252,6 +252,15 @@ def payments(trip: dict, trains: tuple[Train, ...]) -> int:
     return 1 if together else len(trains)
 
 
+def _best_by_operator(plan: dict, trains: list[Train]) -> list[Train]:
+    best: dict[str, tuple[tuple, Train]] = {}
+    for train in trains:
+        score = _score(plan["prefer"], (train,), plan["adults"])
+        if train.operator not in best or score < best[train.operator][0]:
+            best[train.operator] = score, train
+    return [train for _, train in best.values()]
+
+
 def choose(plan: dict, trip: dict) -> None:
     free = free_directions(trip)
     if not free:
@@ -261,8 +270,12 @@ def choose(plan: dict, trip: dict) -> None:
     back = candidates(plan, trip, "back") if "back" in free else []
     if locked:
         options = [(t,) for d, trains in (("out", out), ("back", back)) for t in trains if connects(trip, d, t)]
+    elif not trip["back"]:
+        options = [(a,) for a in out]
+    elif out and back and max(t.arrives for t in out) < min(t.leaves for t in back):
+        options = [(a, b) for a in _best_by_operator(plan, out) for b in _best_by_operator(plan, back)]
     else:
-        options = [(a, b) for a in out for b in back if b.leaves > a.arrives] if trip["back"] else [(a,) for a in out]
+        options = [(a, b) for a in out for b in back if b.leaves > a.arrives]
     trip["bookings"] = locked
     if not options:
         return
