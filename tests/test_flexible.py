@@ -193,3 +193,23 @@ def test_days_do_not_overlap_and_nobody_travels_in_the_past(prices, monkeypatch)
             for option in item.options:
                 assert option.days[0] <= option.days[1]
                 assert not any(option.days[0] <= b and a <= option.days[1] for a, b in others)
+
+
+def test_suggested_commands_repeat_the_options_that_are_not_saved(prices):
+    prices["table"]["out"]["2027-02-05"] = 9000
+    find()
+    prices["table"]["out"]["2027-02-03"] = 100
+    text = " ".join(call("cambios", "feb", "--flexible", "2").output.split())
+    line = "trenes cambios feb --viaje 1 --ida 2027-02-03 --flexible 2 --aplicar"
+    assert line in text and "trenes cambios feb --flexible 2 --aplicar" in text
+    assert "--vuelta FECHA --flexible 2 --aplicar" in " ".join(
+        call("cambios", "feb", "--viaje", "1", "--flexible", "2").output.split())
+    assert call(*line.split()[1:]).exit_code == 0
+    assert store.load_plan("feb")["trips"][0]["out"] == "2027-02-03"
+
+
+def test_suggested_commands_repeat_the_operators_that_are_not_saved(prices):
+    call("plan", "Madrid", "Barcelona", "--ida", "viernes", "--vuelta", "domingo", "--mes", "2027-02", "--nombre", "feb")
+    text = " ".join(call("cambios", "feb", "--operadores", "renfe,ouigo").output.split())
+    assert "--vuelta 2027-02-15 --operadores renfe,ouigo --aplicar" in text
+    assert "--operadores" not in call("cambios", "feb").output
