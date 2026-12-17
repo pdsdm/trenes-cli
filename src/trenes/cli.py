@@ -660,7 +660,7 @@ def buy(name: PlanName, trip: OneTrip = None,
         show_plan(doc)
         amount = sum(bk["total_cents"] for _, bk in work)
         if not yes and not confirm(
-                f"¿Abrir {len(work)} compra{'s' * (len(work) != 1)} por {euros(amount)}? Pagas en cada web"):
+                f"¿Abrir {len(work)} compra{'s' * (len(work) != 1)} por {euros(amount, guess)}? Pagas en cada web"):
             return
         for item in dict((t["n"], t) for t, _ in work).values():
             buy_trip(doc, item, [bk for t, bk in work if t is item], no_wait)
@@ -672,6 +672,7 @@ def buy(name: PlanName, trip: OneTrip = None,
 def buy_trip(doc: dict, item: dict, bookings: list[dict], no_wait: bool) -> None:
     advice = f"Ejecuta `trenes actualizar {doc['name']}`."
     for booking in bookings if len(bookings) > 1 else []:
+        guess = any(planner.is_estimated(t, bk) for t, bk in work)
         if problem := purchase.check(doc, item, booking).problem:
             text = f"Viaje {item['n']}, {booking['operator']}: {problem}. No abro ninguna compra de este viaje. {advice}"
             if no_wait:
