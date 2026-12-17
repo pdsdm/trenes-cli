@@ -176,3 +176,21 @@ def test_bad_searches(market, args, problem):
 def test_search_with_only_iryo_does_not_say_no_trains(market):
     result = call("buscar", "Madrid", "Barcelona", "-d", "5/2", "--operadores", "iryo")
     assert "sin resultados" in result.output and "no hay trenes" not in result.output
+
+
+@pytest.mark.parametrize("width", [80, 100, 160])
+def test_plan_table_never_cuts_the_total(market, monkeypatch, width):
+    call("plan", "Madrid", "Barcelona", "--ida", "viernes@tarde", "--vuelta", "domingo@noche", "--mes", "2027-02",
+        "--nombre", "feb")
+    call("marcar", "feb", "--viaje", "1", "--estado", "pagado", "--localizador", "ABC123")
+    monkeypatch.setattr(cli.out, "_width", width)
+    text = call("ver", "feb").output
+    assert all(len(line) <= width for line in text.splitlines())
+    assert text.count("90,00\u00a0€") == 4 and "pagado ABC123" in text
+    assert ("Ida y vuelta" in text) == (width < 160)
+
+
+def test_calendar_in_a_missing_folder_is_a_clear_error(market, tmp_path):
+    call("plan", "Madrid", "Barcelona", "--ida", "viernes@tarde", "--mes", "2027-02", "--nombre", "feb")
+    result = run.invoke(cli.app, ["calendario", "feb", "--todo", "--archivo", str(tmp_path / "no" / "x.ics")])
+    assert isinstance(result.exception, UsageError) and "carpeta" in result.exception.message

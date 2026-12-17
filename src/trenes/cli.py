@@ -317,6 +317,40 @@ def remember(plan: dict) -> None:
         err.print(f"[yellow]No he guardado el historial: {escape(error.message)}[/yellow]")
 
 
+def plan_table(plan: dict, round_trip: bool, with_state: bool, stacked: bool = False) -> Table:
+    ways = ("out", "back") if round_trip else ("out",)
+    heads = ["Ida y vuelta"] if stacked else [planner.DIRECTION_WORDS[d].capitalize() for d in ways]
+    table = Table("#", box=box.SIMPLE_HEAD, pad_edge=False, padding=(0, 1, 0, 0))
+    for head in heads:
+        table.add_column(head, no_wrap=True, min_width=9)
+        table.add_column("", min_width=11)
+        table.add_column("", justify="right", no_wrap=True)
+    table.add_column("Total", justify="right", no_wrap=True)
+    if with_state:
+        table.add_column("Estado", min_width=9)
+    for trip in plan["trips"]:
+        chosen = {d: planner.train_of(trip, d, key) for bk in trip["bookings"] for d, key in bk["trains"].items()}
+        legs = []
+        for d in ways:
+            train = chosen.get(d) or planner.best_single(plan, trip, d)
+            why = None if train else planner.problem(plan, trip, d)
+            legs.append([day_text(date.fromisoformat(trip[d])), f"[red]{why}[/red]" if why else train_text(train),
+                         price_text(train) if train and train.cheapest else ""])
+        guess = any(planner.is_estimated(trip, bk) for bk in trip["bookings"])
+        end = [euros(planner.total(trip), guess) if planner.is_complete(trip) else "[red]pendiente[/red]"]
+        if with_state:
+            parts = [f"[{STATE_COLOURS.get(bk['state'], 'white')}]{STATE_WORDS[bk['state']]}[/]"
+                     + (f" {escape(bk['locator'])}" if bk["locator"] else "") for bk in trip["bookings"]]
+            end.append("saltado" if trip["skip"] else ", ".join(dict.fromkeys(parts)))
+        style = "dim" if trip["skip"] else None
+        if stacked:
+            table.add_row(str(trip["n"]), *legs[0], *end, style=style)
+            table.add_row("", *legs[1], style=style)
+        else:
+            table.add_row(str(trip["n"]), *(cell for leg in legs for cell in leg), *end, style=style)
+    return table
+
+
 def show_plan(plan: dict) -> None:
     a, b = planner.stations(plan)
     cards = planner.cards_of(plan)
@@ -327,30 +361,9 @@ def show_plan(plan: dict) -> None:
     with_state = any(bk["state"] != "planned" for t in active for bk in t["bookings"]) or len(active) < len(plan["trips"])
     round_trip = any(t["back"] for t in plan["trips"])
     out.print(f"[bold]{plan['name']}: {escape(title_name(a.name))} → {escape(title_name(b.name))}, {who}{limit}[/bold]")
-    table = Table("#", "Ida", "", "", *(["Vuelta", "", ""] if round_trip else []), "Total",
-                  *(["Estado"] if with_state else []), box=box.SIMPLE_HEAD, pad_edge=False, padding=(0, 1, 0, 0))
-    for index in (1, 2, 4, 5) if round_trip else (1, 2):
-        table.columns[index].no_wrap = index in (1, 4)
-        table.columns[index].min_width = 9 if index in (1, 4) else 11
-    for index in (3, 6, 7) if round_trip else (3, 4):
-        table.columns[index].justify = "right"
-        table.columns[index].no_wrap = True
-    for trip in plan["trips"]:
-        chosen = {d: planner.train_of(trip, d, key) for bk in trip["bookings"] for d, key in bk["trains"].items()}
-        row = [str(trip["n"])]
-        for d in ("out", "back") if round_trip else ("out",):
-            train = chosen.get(d) or planner.best_single(plan, trip, d)
-            why = None if train else planner.problem(plan, trip, d)
-            day = date.fromisoformat(trip[d])
-            row += [day_text(day), f"[red]{why}[/red]" if why else train_text(train),
-                    price_text(train) if train and train.cheapest else ""]
-        guess = any(planner.is_estimated(trip, bk) for bk in trip["bookings"])
-        row.append(euros(planner.total(trip), guess) if planner.is_complete(trip) else "[red]pendiente[/red]")
-        if with_state:
-            parts = [f"[{STATE_COLOURS.get(bk['state'], 'white')}]{STATE_WORDS[bk['state']]}[/]"
-                     + (f" {escape(bk['locator'])}" if bk["locator"] else "") for bk in trip["bookings"]]
-            row.append("saltado" if trip["skip"] else ", ".join(dict.fromkeys(parts)))
-        table.add_row(*row, style="dim" if trip["skip"] else None)
+    table = plan_table(plan, round_trip, with_state)
+    if round_trip and out.measure(table, options=out.options.update(max_width=1000)).maximum > out.width:
+        table = plan_table(plan, round_trip, with_state, stacked=True)
     out.print(table)
     amount = sum(planner.total(t) or 0 for t in active)
     payments = sum(len(t["bookings"]) for t in active)
@@ -659,6 +672,7 @@ def buy(name: PlanName, trip: OneTrip = None,
             raise UsageError(f"Ha cambiado el descuento de una persona. Ejecuta `trenes actualizar {name}`.")
         show_plan(doc)
         amount = sum(bk["total_cents"] for _, bk in work)
+        guess = any(planner.is_estimated(t, bk) for t, bk in work)
         if not yes and not confirm(
                 f"¿Abrir {len(work)} compra{'s' * (len(work) != 1)} por {euros(amount, guess)}? Pagas en cada web"):
             return
@@ -672,7 +686,6 @@ def buy(name: PlanName, trip: OneTrip = None,
 def buy_trip(doc: dict, item: dict, bookings: list[dict], no_wait: bool) -> None:
     advice = f"Ejecuta `trenes actualizar {doc['name']}`."
     for booking in bookings if len(bookings) > 1 else []:
-        guess = any(planner.is_estimated(t, bk) for t, bk in work)
         if problem := purchase.check(doc, item, booking).problem:
             text = f"Viaje {item['n']}, {booking['operator']}: {problem}. No abro ninguna compra de este viaje. {advice}"
             if no_wait:
