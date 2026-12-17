@@ -9,6 +9,8 @@ from trenes import cli, planner, prices, store
 from trenes.errors import UsageError
 from trenes.models import SearchResult
 
+from test_iryo_pages import page
+
 run = CliRunner()
 
 
@@ -56,11 +58,19 @@ def flat(result):
     return " ".join(result.output.split())
 
 
-def test_month_asks_only_renfe_once_for_each_day(web):
+def test_month_asks_renfe_and_ouigo_once_for_each_day(web):
     calls, special = web
-    special["renfe", 9] = 2130
+    special["ouigo", 9] = 2130
     result = ask()
     assert result.exit_code == 0
+    assert sorted(c[0] for c in calls) == ["ouigo"] * 28 + ["renfe"] * 28
+    assert "Sin consultar: iryo." in flat(result) and "Añade --iryo" in flat(result)
+
+
+def test_month_can_ask_only_renfe(web):
+    calls, special = web
+    special["renfe", 9] = 2130
+    result = ask("--operadores", "renfe")
     assert len(calls) == 28 and {c[0] for c in calls} == {"renfe"}
     assert "Más barato: mar 9 feb, 21,30 €." in flat(result)
     assert "Sin consultar: ouigo, iryo." in flat(result)
@@ -69,11 +79,11 @@ def test_month_asks_only_renfe_once_for_each_day(web):
 def test_each_reason_without_price_is_different(web):
     _, special = web
     special.update({("renfe", 1): "ok", ("renfe", 2): "no_trains", ("renfe", 3): "upstream_unavailable"})
-    result = ask()
+    result = ask("--operadores", "renfe")
     text = flat(result)
     assert all(word in text for word in ("sin plazas", "sin trenes", "fallo"))
     assert "renfe: ha fallado mié 3 feb." in text
-    rows = data()["out"]
+    rows = data("--operadores", "renfe")["out"]
     assert [r["status"] for r in rows[:4]] == ["sold_out", "no_trains", "failed", "price"]
     assert rows[0]["total_cents"] is None
     assert [q["status"] for q in rows[3]["operators"]] == ["price", "not_checked", "not_checked"]
@@ -110,14 +120,14 @@ def test_other_searches_continue_after_a_refusal(web):
 def test_exit_code_when_every_search_fails(web):
     _, special = web
     special.update({("renfe", d): "upstream_unavailable" for d in range(1, 29)})
-    assert ask().exit_code == 5
+    assert ask("--operadores", "renfe").exit_code == 5
 
 
 def test_round_trip_shows_both_directions(web):
     calls, _ = web
     found = data("--ida-y-vuelta")
     assert len(found["out"]) == len(found["back"]) == 28
-    assert len(calls) == 56 and len({c[1] for c in calls}) == 2
+    assert len(calls) == 112 and len({c[1] for c in calls}) == 2
 
 
 def test_discount_is_estimated(web):
@@ -142,7 +152,7 @@ def test_current_month_starts_today_and_past_months_are_refused(web):
 
 def test_wrong_options_do_not_search(web):
     calls, _ = web
-    for options in (["--franja", "x"], ["--operadores", "iryo"]):
+    for options in (["--franja", "x"], ["--iryo", "--json"]):
         assert isinstance(ask(*options).exception, UsageError)
     assert not calls
 
@@ -159,3 +169,47 @@ def test_grid_fits_in_80_columns(web, monkeypatch):
     assert max(map(len, lines)) <= 80
     assert any(line.split() == ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"] for line in lines)
     assert sum(line.count("€") for line in lines if line.count("≈") == 7) == 28
+
+
+@pytest.fixture
+def copies(web, monkeypatch):
+    state = {"answers": [], "opened": []}
+    monkeypatch.setattr(cli, "need_terminal", lambda command: None)
+    monkeypatch.setattr(cli, "clipboard", lambda: "")
+    monkeypatch.setattr(cli, "iryo_answer", lambda seen: (state["answers"].pop(0), ""))
+    monkeypatch.setattr(cli.webbrowser, "open", lambda url: state["opened"].append(url) or True)
+    return state
+
+
+def iryo_quotes(*options):
+    return {r["date"]: r["operators"][2] for r in data(*options)["out"]}
+
+
+def test_iryo_copies_join_the_month_and_stay_for_later(copies):
+    copies["answers"] = [page(7), page(5), "t"]
+    text = flat(ask("--iryo"))
+    assert len(copies["opened"]) == 8
+    assert "Ida dom 7 feb: 15 trenes" in text and "iryo (26 días)" in text
+    quotes = iryo_quotes()
+    assert [d for d, q in quotes.items() if q["status"] == "price"] == ["2027-02-05", "2027-02-07"]
+    copies["answers"] = ["t"]
+    copies["opened"].clear()
+    ask("--iryo")
+    assert len(copies["opened"]) == 8 and not any("2027-02-05" in url for url in copies["opened"])
+
+
+def test_iryo_copies_use_the_travellers_and_the_time_window(copies):
+    copies["answers"] = [page(5), "t"]
+    ask("--iryo")
+    one = iryo_quotes()["2027-02-05"]
+    family = iryo_quotes("--adultos", "2", "--descuento", "familia-especial")["2027-02-05"]
+    assert not one["estimated"] and family["estimated"]
+    assert family["total_cents"] == pytest.approx(one["total_cents"], abs=1)
+    assert iryo_quotes("--franja", "madrugada")["2027-02-05"]["status"] == "no_trains"
+
+
+def test_old_iryo_copies_are_ignored(copies, monkeypatch):
+    copies["answers"] = [page(5), "t"]
+    ask("--iryo")
+    monkeypatch.setattr(prices, "COPY_VALID_FOR", prices.timedelta(0))
+    assert iryo_quotes()["2027-02-05"]["status"] == "not_checked"

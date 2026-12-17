@@ -354,7 +354,18 @@ def print_month(rows: list[prices.DayPrice], title: str, asked: list[str], detai
             out.print(f"{label(operator)}: he parado. Quedan {len(stopped)} día{'s' * (len(stopped) != 1)} sin consultar.")
     missing = [o for o in OPERATORS if any(r.quote(o).status == "not_checked" and not r.quote(o).message for r in rows)]
     if missing:
-        out.print(f"Sin consultar: {', '.join(map(label, missing))}. Pueden tener precios más bajos.")
+        names = [label(o) + (f" ({days} días)" if (days := sum(r.quote(o).status == "not_checked" for r in rows)) < len(rows)
+                             else "") for o in missing]
+        out.print(f"Sin consultar: {', '.join(names)}. Pueden tener precios más bajos.")
+    if "iryo" in missing:
+        out.print("Iryo no deja consultar sus precios de forma automática. Añade --iryo para copiarlos de su web.")
+
+
+def copy_iryo_month(ways: list[tuple[Station, Station]], found: list[list[prices.DayPrice]], fresh: bool) -> None:
+    pages = [IryoPage(None, direction, x, y, row.day)
+             for direction, (x, y), rows in zip(planner.DIRECTIONS, ways, found) for row in rows
+             if row.quote("iryo").status != "not_served" and (fresh or row.quote("iryo").status == "not_checked")]
+    read_iryo_groups(pages, 8, 1, lambda page, trains: prices.save_copy(page.origin, page.destination, page.day, trains))
 
 
 @command("precios", "prices")
@@ -367,7 +378,8 @@ def month_view(origin: Origin, destination: Destination,
                detail: Annotated[bool, typer.Option("--detalle", "--detail",
                                                     help="Una línea por día, con cada operador.")] = False,
                people: For = None, adults: Adults = None, cards: Discounts = None, direct: Direct = False,
-               operators: Annotated[str, typer.Option("--operadores", "--operators", help="renfe,ouigo")] = "renfe",
+               operators: Operators = None,
+               copy_iryo: Annotated[bool, typer.Option("--iryo", help="Abre las páginas de Iryo para que las copies.")] = False,
                fresh: Fresh = False, times: Times = False, as_json: Json = False) -> None:
     """Muestra el precio más bajo de cada día de un mes."""
     if not month:
@@ -376,8 +388,11 @@ def month_view(origin: Origin, destination: Destination,
     days, hours_wanted = prices.days_of(month), Window.parse(window)
     _, travellers = party(people, adults, cards)
     asked = operator_list(operators)
-    if asked == ["iryo"]:
-        raise UsageError("Los precios de Iryo solo están en su web. Usa --operadores renfe,ouigo.")
+    if copy_iryo:
+        if as_json:
+            raise UsageError("Usa --iryo o --json, no los dos. Las copias de Iryo valen 12 horas también para --json.")
+        need_terminal("precios --iryo")
+        asked = [o for o in OPERATORS if o in asked or o == "iryo"]
     stats, start = cache.Stats(), time.monotonic()
     ways = [(a, b), (b, a)] if both else [(a, b)]
     amount = len(days) * len(ways) * len([o for o in asked if o != "iryo"])
@@ -393,6 +408,11 @@ def month_view(origin: Origin, destination: Destination,
             found.append(prices.month_prices(x, y, days, hours_wanted, travellers, asked, direct, advance, fresh, stats))
     if times:
         print_times(stats, start)
+    if "iryo" in asked:
+        found = [prices.add_copies(rows, x, y, hours_wanted, travellers) for (x, y), rows in zip(ways, found)]
+        if copy_iryo:
+            copy_iryo_month(ways, found, fresh)
+            found = [prices.add_copies(rows, x, y, hours_wanted, travellers) for (x, y), rows in zip(ways, found)]
     quotes = [q for rows in found for r in rows for q in r.quotes]
     if as_json:
         emit({"origin": a.to_dict(), "destination": b.to_dict(), "adults": len(travellers), "cards": travellers,
@@ -683,7 +703,7 @@ def iryo_answer(seen: str) -> tuple[str, str]:
 
 @dataclass(frozen=True)
 class IryoPage:
-    trip: int
+    trip: int | None
     direction: str
     origin: Station
     destination: Station
@@ -691,7 +711,8 @@ class IryoPage:
 
     @property
     def title(self) -> str:
-        return f"viaje {self.trip}, {planner.DIRECTION_WORDS[self.direction]} {day_text(self.day)}"
+        trip = f"viaje {self.trip}, " if self.trip else ""
+        return f"{trip}{planner.DIRECTION_WORDS[self.direction]} {day_text(self.day)}"
 
     def problem(self, text: str) -> str | None:
         return iryo_shop.page_problem(text, self.origin, self.destination, self.day)
@@ -767,6 +788,17 @@ def read_iryo_pages(pages: list[IryoPage], adults: int, save: Callable[[IryoPage
     return True
 
 
+def read_iryo_groups(pages: list[IryoPage], at_once: int, adults: int,
+                     save: Callable[[IryoPage, list[Train]], None]) -> None:
+    for start in range(0, len(pages), at_once):
+        group = pages[start:start + at_once]
+        out.print(f"\nIryo: abro {len(group)} página{'s' * (len(group) != 1)}"
+                  + (f" ({start + 1}-{start + len(group)} de {len(pages)})" if len(pages) > len(group) else "")
+                  + f": {'; '.join(p.title for p in group)}.")
+        if not read_iryo_pages(group, adults, save):
+            break
+
+
 def ask_iryo_train(a, b, day: date, adults: int) -> list[Train] | None:
     trains = []
     while True:
@@ -805,14 +837,7 @@ def iryo(name: PlanName, trip: OneTrip = None,
             planner.save(doc)
             remember(doc)
 
-        pages = iryo_pages(doc, trip, only_above, again)
-        for start in range(0, len(pages), at_once):
-            group = pages[start:start + at_once]
-            out.print(f"\nIryo: abro {len(group)} página{'s' * (len(group) != 1)}"
-                      + (f" ({start + 1}-{start + len(group)} de {len(pages)})" if len(pages) > len(group) else "")
-                      + f": {'; '.join(p.title for p in group)}.")
-            if not read_iryo_pages(group, doc["adults"], save):
-                break
+        read_iryo_groups(iryo_pages(doc, trip, only_above, again), at_once, doc["adults"], save)
         show_plan(doc)
 
 

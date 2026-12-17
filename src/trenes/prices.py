@@ -1,12 +1,13 @@
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
-from . import cache, planner, schedule
+from . import cache, discounts, planner, schedule, store
 from .errors import UsageError
 from .models import OPERATORS, SearchResult, Train
 from .schedule import Window
 from .stations import Station, iryo_serves, ouigo_serves
 
+COPY_VALID_FOR = timedelta(hours=12)
 PRIORITY = ("price", "failed", "not_checked", "sold_out", "no_trains", "not_served")
 
 
@@ -88,6 +89,40 @@ def month_prices(origin: Station, destination: Station, days: list[date], window
         quotes = {r.operator: quote(r, direct) for r in results["out"]}
         rows.append(DayPrice(day, [quotes.get(o) or _not_asked(o, origin, destination) for o in OPERATORS]))
     return rows
+
+
+def _copies() -> dict[str, dict]:
+    oldest = datetime.now(timezone.utc) - COPY_VALID_FOR
+    saved = store.read_json(store.home() / "iryo.json", {})
+    return {k: v for k, v in saved.items() if datetime.fromisoformat(v["fetched_at"]) > oldest}
+
+
+def _copy_key(origin: Station, destination: Station, day: date) -> str:
+    return f"{origin.code}:{destination.code}:{day.isoformat()}"
+
+
+def save_copy(origin: Station, destination: Station, day: date, trains: list[Train]) -> None:
+    copy = {"fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "trains": [t.to_dict() for t in trains]}
+    store.write_json(store.home() / "iryo.json", {**_copies(), _copy_key(origin, destination, day): copy})
+
+
+def add_copies(rows: list[DayPrice], origin: Station, destination: Station, window: Window,
+               cards: list[str | None]) -> list[DayPrice]:
+    copies, found = _copies(), []
+    for row in rows:
+        copy = copies.get(_copy_key(origin, destination, row.day))
+        if copy:
+            trains = [t for t in map(Train.from_dict, copy["trains"]) if window.contains(t.leaves)]
+            for train in trains:
+                for fare in train.fares:
+                    fare.total_cents *= len(cards)
+                train.estimated = len(cards) > 1
+                discounts.estimate(train, cards, discounts.is_abroad(origin, destination))
+            fresh = quote(SearchResult("iryo", row.day, "ok" if trains else "no_trains", trains,
+                                       fetched_at=copy["fetched_at"]))
+            row = DayPrice(row.day, [fresh if q.operator == "iryo" else q for q in row.quotes])
+        found.append(row)
+    return found
 
 
 def cheapest(rows: list[DayPrice]) -> list[DayPrice]:

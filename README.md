@@ -141,13 +141,16 @@ trenes interfaz casa
 ```sh
 trenes precios Madrid Barcelona --mes febrero
 trenes precios Madrid Barcelona --mes febrero --franja tarde --ida-y-vuelta
-trenes precios Madrid Barcelona --mes febrero --operadores renfe,ouigo --detalle
+trenes precios Madrid Barcelona --mes febrero --detalle
+trenes precios Madrid Barcelona --mes febrero --iryo
+trenes precios Madrid Barcelona --mes febrero --operadores renfe
 ```
 
 - Cada día muestra el precio más bajo, para todos los viajeros. El más barato del mes sale en verde.
 - `--detalle` muestra una línea por día, con el precio de cada operador y la hora de salida.
 - Sin precio, el día dice por qué: `sin plazas`, `sin trenes`, `fallo` o `sin consultar`. `≈` marca un precio calculado.
-- Por defecto consulta solo Renfe, una vez por día y sentido. Para añadir Ouigo, usa `--operadores renfe,ouigo` y lee antes los [límites](#límites). Iryo no se consulta.
+- Consulta Renfe y Ouigo, una vez por día y sentido. Son muchas consultas: lee antes los [límites](#límites). Con `--operadores renfe` consulta solo Renfe.
+- `--iryo` abre las páginas de Iryo de cada día, en grupos de 8, para que las copies. Con `t` + Intro terminas antes. Los precios copiados valen 12 horas y salen también sin `--iryo`.
 - Si un operador rechaza una consulta, la CLI deja de preguntarle.
 - `trenes calendario` es otra cosa: guarda los trenes de un plan en un archivo `.ics`.
 
@@ -234,7 +237,7 @@ Después pide, por ejemplo: «Busca trenes a Barcelona todos los viernes de febr
 
 ## Datos
 
-Los planes, los viajeros, el historial y los precios recientes están en `~/.config/trenes`. Solo tu usuario puede leerlos. No hay servidor ni telemetría. Un enlace de compra de Ouigo contiene los nombres de los viajeros y su tipo de descuento.
+Los planes, los viajeros, el historial, los precios recientes y los que copias de Iryo están en `~/.config/trenes`. Solo tu usuario puede leerlos. No hay servidor ni telemetría. Un enlace de compra de Ouigo contiene los nombres de los viajeros y su tipo de descuento.
 
 ## Desarrollo
 
