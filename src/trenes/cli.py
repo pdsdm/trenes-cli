@@ -780,7 +780,7 @@ def optimise(name: PlanName,
     """Busca los viajes más cómodos dentro de un presupuesto."""
     with store.lock():
         doc = store.load_plan(name)
-        outcome = optimizer.optimise(without_auto_pins(doc), round(budget * 100))
+        outcome = optimizer.optimise(without_auto_pins(doc), round(budget * 100), since=parse_day("hoy"))
         if apply and outcome.fits:
             for trip in doc["trips"]:
                 for direction in trip.pop("auto_pins", []):
@@ -806,7 +806,7 @@ def optimise(name: PlanName,
 @app.command("comparar")
 def compare(name: PlanName, as_json: Json = False) -> None:
     """Compara combinaciones, de la más barata a la más cómoda."""
-    options = optimizer.frontier(without_auto_pins(store.load_plan(name)))
+    options = optimizer.frontier(without_auto_pins(store.load_plan(name)), since=parse_day("hoy"))
     if as_json:
         return emit([o.to_dict() for o in options])
     table = Table("Total", "Horas de tren", "Transbordos", "Pagos", box=box.SIMPLE_HEAD, pad_edge=False)

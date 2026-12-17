@@ -187,6 +187,23 @@ def free_directions(trip: dict) -> list[str]:
     return [d for d in directions(trip) if d not in locked]
 
 
+def locked_bookings(trip: dict) -> list[dict]:
+    return [b for b in trip["bookings"] if b["state"] in LOCKED]
+
+
+def pending_bookings(trip: dict) -> list[dict]:
+    return [b for b in trip["bookings"] if b["state"] not in LOCKED]
+
+
+def connects(trip: dict, direction: str, train: Train) -> bool:
+    for booking in locked_bookings(trip):
+        for other, key in booking["trains"].items():
+            bought = train_of(trip, other, key)
+            if bought and not (train.arrives < bought.leaves if direction == "out" else train.leaves > bought.arrives):
+                return False
+    return True
+
+
 def is_complete(trip: dict) -> bool:
     return {d for b in trip["bookings"] for d in b["trains"]} == set(directions(trip))
 
@@ -230,12 +247,11 @@ def choose(plan: dict, trip: dict) -> None:
     free = free_directions(trip)
     if not free:
         return
-    locked = [b for b in trip["bookings"] if b["state"] in LOCKED]
+    locked = locked_bookings(trip)
     out = candidates(plan, trip, "out") if "out" in free else []
     back = candidates(plan, trip, "back") if "back" in free else []
     if locked:
-        bought = next(t for b in locked for d, key in b["trains"].items() if (t := train_of(trip, d, key)))
-        options = [(t,) for t in out if t.arrives < bought.leaves] + [(t,) for t in back if t.leaves > bought.arrives]
+        options = [(t,) for d, trains in (("out", out), ("back", back)) for t in trains if connects(trip, d, t)]
     else:
         options = [(a, b) for a in out for b in back if b.leaves > a.arrives] if trip["back"] else [(a,) for a in out]
     trip["bookings"] = locked

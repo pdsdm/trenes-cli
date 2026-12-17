@@ -1,6 +1,6 @@
 from bisect import bisect_right
 from dataclasses import dataclass, field
-from datetime import datetime, time
+from datetime import date, datetime, time
 from operator import itemgetter
 
 from . import planner
@@ -84,7 +84,7 @@ def _in_time(trip: dict, direction: str, train: Train, limit: time | None) -> bo
 
 
 def _front(plan: dict, trip: dict, arrive_by: dict[str, time]) -> list[Choice] | str:
-    ways = planner.directions(trip)
+    ways = planner.free_directions(trip)
     sides = []
     for way in ways:
         trains = planner.candidates(plan, trip, way)
@@ -94,6 +94,10 @@ def _front(plan: dict, trip: dict, arrive_by: dict[str, time]) -> list[Choice] |
         trains = [t for t in trains if _in_time(trip, way, t, arrive_by.get(way))]
         if not trains:
             return f"{word}: ningún tren llega antes de las {arrive_by[way]:%H:%M}"
+        trains = [t for t in trains if planner.connects(trip, way, t)]
+        if not trains:
+            return ("ninguna ida llega antes de que salga la vuelta" if way == "out"
+                    else "ninguna vuelta sale después de que llegue la ida")
         sides.append([(t.cheapest.total_cents, t.minutes, t.changes, t.operator, t.leaves, t.arrives, t)
                       for t in trains])
     joint = {o for o in plan["operators"] if len(ways) == 2 and planner.one_booking(trip, o)}
@@ -116,13 +120,15 @@ def _front(plan: dict, trip: dict, arrive_by: dict[str, time]) -> list[Choice] |
     return front
 
 
-def _prepare(plan: dict, arrive_by: dict[str, time] | None) -> tuple[int, list[list[Choice]], list[Missing]]:
+def _prepare(plan: dict, arrive_by: dict[str, time] | None,
+             since: date | None) -> tuple[int, list[list[Choice]], list[Missing]]:
     locked, fronts, missing = 0, [], []
     for trip in plan["trips"]:
         if trip["skip"]:
             continue
-        if planner.is_locked(trip):
-            locked += planner.total(trip) or 0
+        locked += sum(b["total_cents"] for b in planner.locked_bookings(trip))
+        free = planner.free_directions(trip)
+        if not free or since and any(parse_day(trip[way]) < since for way in free):
             continue
         front = _front(plan, trip, arrive_by or {})
         if isinstance(front, str):
@@ -194,17 +200,19 @@ def _solve(fronts: list[list[Choice]], room: int) -> list[Choice]:
     return chosen[::-1]
 
 
-def optimise(plan: dict, budget_cents: int, arrive_by: dict[str, time] | None = None) -> Outcome:
+def optimise(plan: dict, budget_cents: int, arrive_by: dict[str, time] | None = None,
+             since: date | None = None) -> Outcome:
     if budget_cents < 0:
         raise UsageError("El presupuesto no puede ser negativo.")
-    locked, fronts, missing = _prepare(plan, arrive_by)
+    locked, fronts, missing = _prepare(plan, arrive_by, since)
     return Outcome(budget_cents, locked, _solve(fronts, budget_cents - locked), missing)
 
 
-def frontier(plan: dict, arrive_by: dict[str, time] | None = None, points: int = 5) -> list[Outcome]:
+def frontier(plan: dict, arrive_by: dict[str, time] | None = None, points: int = 5,
+             since: date | None = None) -> list[Outcome]:
     if points < 1:
         raise UsageError("Pide al menos una alternativa.")
-    locked, fronts, missing = _prepare(plan, arrive_by)
+    locked, fronts, missing = _prepare(plan, arrive_by, since)
     low, high = sum(f[0].total_cents for f in fronts), sum(f[-1].total_cents for f in fronts)
     rooms = [low + (high - low) * i // max(points - 1, 1) for i in range(points)]
     found: list[Outcome] = []

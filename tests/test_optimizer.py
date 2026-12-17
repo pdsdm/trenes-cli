@@ -33,20 +33,28 @@ def plan_of(*trips, adults=1, max_price_cents=None, direct=False):
             "direct": direct, "prefer": "best", "trips": list(trips)}
 
 
-def booked(cents, state):
-    return [{"operator": "ouigo", "trains": {}, "total_cents": cents, "state": state, "locator": None, "updated": None}]
+def booked(cents, state, trains=None):
+    return [{"operator": "ouigo", "trains": trains or {"out": "gone"}, "total_cents": cents, "state": state,
+             "locator": None, "updated": None}]
+
+
+def money(item):
+    return sum(b["total_cents"] for b in item["bookings"] if b["state"] in planner.LOCKED)
 
 
 def ways(plan, item, arrive_by):
     sides = []
-    for way in planner.directions(item):
+    free = planner.free_directions(item)
+    for way in free:
         day = date.fromisoformat(item[way])
         limit = arrive_by.get(way)
         sides.append([t for t in planner.candidates(plan, item, way) if limit is None or (
             t.arrives.date() == day and t.arrives.time() <= limit)])
     found = []
     for trains in product(*sides):
-        if len(trains) == 2 and trains[1].leaves <= trains[0].arrives:
+        whole = {way: planner.train_of(item, way, key) for b in item["bookings"] if b["state"] in planner.LOCKED
+                 for way, key in b["trains"].items()} | dict(zip(free, trains))
+        if whole.get("back") and whole["back"].leaves <= whole["out"].arrives:
             continue
         joined = len(trains) == 2 and trains[0].operator == trains[1].operator and planner.one_booking(
             item, trains[0].operator)
@@ -57,8 +65,8 @@ def ways(plan, item, arrive_by):
 
 
 def brute(plan, arrive_by):
-    locked = sum(planner.total(t) for t in plan["trips"] if not t["skip"] and planner.is_locked(t))
-    options = {t["n"]: ways(plan, t, arrive_by) for t in plan["trips"] if not t["skip"] and not planner.is_locked(t)}
+    locked = sum(money(t) for t in plan["trips"] if not t["skip"])
+    options = {t["n"]: ways(plan, t, arrive_by) for t in plan["trips"] if not t["skip"] and planner.free_directions(t)}
     totals = {(locked + sum(c for c, _ in combo), sum(p for _, p in combo))
               for combo in product(*(o for o in options.values() if o))}
     return totals, {n for n, o in options.items() if not o}
@@ -77,8 +85,11 @@ def random_plan(rng):
         item = trip(n, side(day), side(day + timedelta(days=2)) if rng.random() < .8 else None, day)
         if rng.random() < .15:
             item["back"], item["trains"]["back"] = item["out"], side(day)
-        if rng.random() < .15:
-            item["bookings"] = booked(rng.randrange(1000, 9000), rng.choice(("opened", "paid", "unknown", "planned")))
+        if rng.random() < .4:
+            legs = rng.choice([[d] for d in planner.directions(item)] + [planner.directions(item)])
+            if all(item["trains"][d] for d in legs):
+                item["bookings"] = booked(rng.randrange(1000, 9000), rng.choice((*planner.LOCKED, "planned")),
+                                          {d: rng.choice(item["trains"][d])["key"] for d in legs})
         item["skip"] = rng.random() < .1
         trips.append(item)
     return plan_of(*trips, adults=rng.randint(1, 3), max_price_cents=rng.choice((None, None, 6000)),
@@ -130,6 +141,39 @@ def test_locked_money_counts_and_skipped_does_not():
     result = optimise(plan_of(paid, skipped, trip(3, [ride("renfe", FRIDAY, "10:00", 120, 3000)])), 6500)
     assert (result.locked_cents, result.total_cents, result.short_cents, result.fits) == (4000, 7000, 500, False)
     assert [c.n for c in result.choices] == [3]
+
+
+@pytest.mark.parametrize("state", planner.LOCKED)
+@pytest.mark.parametrize("bought, pending", [("out", "back"), ("back", "out")])
+def test_pending_leg_of_a_bought_trip_is_optimised(state, bought, pending):
+    sunday = FRIDAY + timedelta(days=2)
+    days = {"out": FRIDAY, "back": sunday}
+    sides = {bought: [ride("renfe", days[bought], "10:00", 150, 6000)],
+             pending: [ride("ouigo", days[pending], "10:00", 150, 2500), ride("iryo", days[pending], "12:00", 140, 4000)]}
+    item = trip(1, sides["out"], sides["back"])
+    item["bookings"] = booked(6000, state, {bought: sides[bought][0]["key"]})
+    result = optimise(plan_of(item), 9000)
+    assert (result.locked_cents, result.total_cents, result.fits) == (6000, 8500, True)
+    assert [c.trains for c in result.choices] == [{pending: sides[pending][0]["key"]}]
+
+
+@pytest.mark.parametrize("bought, reason", [("out", "ninguna vuelta sale después de que llegue la ida"),
+                                            ("back", "ninguna ida llega antes de que salga la vuelta")])
+def test_pending_leg_must_connect_with_the_bought_one(bought, reason):
+    item = trip(1, [ride("ouigo", FRIDAY, "10:00", 180, 1000)], [ride("ouigo", FRIDAY, "12:00", 180, 1000)])
+    item["back"] = item["out"]
+    item["bookings"] = booked(1000, "paid", {bought: item["trains"][bought][0]["key"]})
+    result = optimise(plan_of(item), 9000)
+    assert (result.total_cents, result.missing[0].reason) == (1000, reason)
+
+
+def test_past_pending_leg_is_not_chosen():
+    sunday = FRIDAY + timedelta(days=2)
+    item = trip(1, [ride("renfe", FRIDAY, "10:00", 150, 6000)], [ride("ouigo", sunday, "10:00", 150, 2500)])
+    item["bookings"] = booked(6000, "paid", {"out": item["trains"]["out"][0]["key"]})
+    assert optimise(plan_of(item), 9000, since=sunday).total_cents == 8500
+    late = optimise(plan_of(item), 9000, since=sunday + timedelta(days=1))
+    assert (late.total_cents, late.choices, late.missing) == (6000, [], [])
 
 
 def test_arrival_after_midnight_is_late():

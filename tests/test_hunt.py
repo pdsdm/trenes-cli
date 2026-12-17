@@ -115,6 +115,21 @@ def test_paid_outbound_leaves_the_return_free(opened, market):
         call("editar", "feb", "--viaje", "1", "--ida", "auto")
 
 
+def test_budget_changes_only_the_pending_leg(opened, market):
+    make()
+    call("editar", "feb", "--viaje", "1", "--ida", "renfe:18:00")
+    call("marcar", "feb", "--viaje", "1", "--tramo", "ida", "--estado", "pagado", "--localizador", "X1")
+    for n in ("2", "3", "4"):
+        call("editar", "feb", "--viaje", n, "--saltar")
+    market["back"] = 2500
+    call("actualizar", "feb")
+    paid = trip()["bookings"][0]
+    result = json.loads(call("optimizar", "feb", "--presupuesto", "90", "--aplicar", "--json").output)
+    assert (result["locked_cents"], result["total_cents"], result["fits"]) == (6000, 8500, True)
+    assert [list(t["trains"]) for t in result["trips"]] == [["back"]]
+    assert trip()["bookings"][0] == paid and planner.total(trip()) == 8500
+
+
 def test_return_can_be_bought_after_the_outbound_day(opened, monkeypatch):
     make()
     call("editar", "feb", "--viaje", "1", "--ida", "renfe:18:00")
