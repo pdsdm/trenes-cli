@@ -1,13 +1,6 @@
 <div align="center">
 
-```text
-         __                                
-        / /_________  ____  ___  _____     
-       / __/ ___/ _ \/ __ \/ _ \/ ___/     
-      / /_/ /  /  __/ / / /  __(__  )      
-      \__/_/   \___/_/ /_/\___/____/       
-═╪═╪═╪═╪═╪═╪═╪═╪═╪═╪═╪═╪═╪═╪═╪═╪═╪═╪═╪═╪═╪═
-```
+# trenes
 
 Busca, planifica y compra trenes de Renfe, Ouigo e Iryo desde la terminal.
 
