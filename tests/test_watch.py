@@ -178,6 +178,63 @@ def test_locked_and_skipped_trips_are_silent(plan, market, state):
     assert watch.compare(after, plan) == []
 
 
+@pytest.fixture
+def half(plan, market):
+    def make(bought, state="paid"):
+        trip = plan["trips"][0]
+        planner.pin(plan, trip, bought, "renfe:18:00")
+        planner.choose(plan, trip)
+        next(b for b in trip["bookings"] if bought in b["trains"])["state"] = state
+        return plan
+    return make
+
+
+@pytest.mark.parametrize("state", planner.LOCKED)
+@pytest.mark.parametrize("bought, pending, word", [("out", "back", "vuelta"), ("back", "out", "ida")])
+def test_pending_leg_of_a_bought_trip_is_watched(half, market, state, bought, pending, word):
+    market[pending] = 4000
+    before = again(half(bought, state))
+    market[pending] = 2500
+    after = again(before)
+    (event,) = watch.compare(before, after)
+    assert (event.kind, event.before_cents, event.after_cents, event.locked_cents) == ("fell", 4000, 2500, 6000)
+    assert event.text == (f"Viaje 1 (vie 5 feb): la {word} baja de 40,00\u00a0€ a 25,00\u00a0€. Ahorras 15,00\u00a0€. "
+                          "Total del viaje: 85,00\u00a0€, con 60,00\u00a0€ ya comprometidos")
+    (paid,) = [b for b in after["trips"][0]["bookings"] if bought in b["trains"]]
+    assert (paid["state"], paid["total_cents"]) == (state, 6000)
+    assert kinds(watch.compare(after, before)) == ["rose"]
+
+
+def test_bought_leg_gives_no_events(half):
+    before = half("out")
+    after = copy.deepcopy(before)
+    after["trips"][0]["trains"]["out"] = []
+    after["trips"][0]["checks"]["out"]["renfe"]["status"] = "blocked"
+    assert watch.compare(before, after) == []
+
+
+def test_pending_return_is_watched_after_the_outbound_leaves(half, market):
+    before = half("out")
+    market["back"] = 2500
+    after = again(before)
+    assert kinds(watch.compare(before, after, now=datetime(2027, 2, 6, 9, 0, tzinfo=MADRID))) == ["fell"]
+    assert watch.compare(before, after, now=datetime(2027, 2, 7, 19, 1, tzinfo=MADRID)) == []
+
+
+def test_pending_return_found_lost_and_sold_out(half):
+    before = half("out")
+    after = copy.deepcopy(before)
+    trip = after["trips"][0]
+    for train in trip["trains"]["back"]:
+        train["available"] = False
+    planner.choose(after, trip)
+    events = watch.compare(before, after)
+    assert kinds(events) == ["sold_out", "lost"]
+    assert events[1].text.endswith("ya no hay trenes para la vuelta que cumplan el plan (antes 40,00\u00a0€)")
+    (event,) = watch.compare(after, before)
+    assert event.text.endswith("ya hay trenes para la vuelta, por 40,00\u00a0€")
+
+
 def test_compare_does_not_change_the_plans(plan, market):
     market["out"] = 1000
     after = again(plan)

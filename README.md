@@ -56,10 +56,10 @@ trenes calendario casa
 trenes interfaz casa
 ```
 
-- `--presupuesto` es para todo el plan y todos los viajeros. `optimizar` busca menos horas, menos transbordos y menos pagos sin pasar de ese total. Sin `--aplicar` solo muestra el resultado.
+- `--presupuesto` es para todo el plan y todos los viajeros. `optimizar` busca menos horas, menos transbordos y menos pagos sin pasar de ese total. Sin `--aplicar` solo muestra el resultado. Si ya has comprado un tramo, conserva esa compra y solo cambia el otro.
 - `--llega-antes` es la última hora de llegada de cada trayecto.
 - `historial` usa los precios que guardas con `plan`, `actualizar`, `iryo` y `vigilar`. No predice precios.
-- `vigilar` usa launchd en macOS y cron en Linux. El ordenador tiene que estar encendido y conectado. No consulta Iryo. `--una-vez` consulta ahora.
+- `vigilar` usa launchd en macOS y cron en Linux. El ordenador tiene que estar encendido y conectado. No consulta Iryo. `--una-vez` consulta ahora. Si ya has comprado un tramo, avisa de los cambios del otro.
 - `calendario` crea un archivo `.ics` con los trenes pagados. `--todo` incluye los demás.
 - `interfaz` abre una pantalla para revisar y cambiar planes con el teclado. Las compras se hacen con `trenes comprar`.
 

@@ -35,6 +35,7 @@ class Event:
     before_cents: int | None
     after_cents: int | None
     text: str
+    locked_cents: int = 0
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -64,7 +65,7 @@ def _status(trip: dict, direction: str, operator: str) -> str:
 
 
 def _comparable(plan: dict, before: dict, after: dict) -> bool:
-    for direction in planner.directions(after):
+    for direction in planner.free_directions(after):
         for operator in plan["operators"]:
             pair = {_status(before, direction, operator), _status(after, direction, operator)}
             if not pair <= {*ANSWERED, *NOT_ASKED} or "ok" in pair and pair & {*NOT_ASKED}:
@@ -72,13 +73,17 @@ def _comparable(plan: dict, before: dict, after: dict) -> bool:
     return True
 
 
-def _price(trip: dict) -> str:
-    return euros(planner.total(trip), any(planner.is_estimated(trip, b) for b in trip["bookings"]))
+def _cents(bookings: list[dict]) -> int | None:
+    return sum(b["total_cents"] for b in bookings) if bookings else None
+
+
+def _price(trip: dict, bookings: list[dict]) -> str:
+    return euros(_cents(bookings), any(planner.is_estimated(trip, b) for b in bookings))
 
 
 def _sold_out(before: dict, after: dict) -> list[str]:
     texts = []
-    for booking in before["bookings"]:
+    for booking in planner.pending_bookings(before):
         for direction, key in booking["trains"].items():
             if _status(after, direction, booking["operator"]) not in ANSWERED:
                 continue
@@ -91,7 +96,7 @@ def _sold_out(before: dict, after: dict) -> list[str]:
 
 
 def _departed(trip: dict, now: datetime) -> bool:
-    trains = [planner.train_of(trip, d, key) for b in trip["bookings"] for d, key in b["trains"].items()]
+    trains = [planner.train_of(trip, d, key) for b in planner.pending_bookings(trip) for d, key in b["trains"].items()]
     return any(t and t.leaves <= now for t in trains)
 
 
@@ -102,22 +107,35 @@ def compare(before: dict, after: dict, threshold_cents: int = 100, now: datetime
         old = old_trips.get(new["n"])
         if not old or (old["out"], old["back"]) != (new["out"], new["back"]):
             continue
-        if any(t["skip"] or planner.is_locked(t) for t in (old, new)) or now and _departed(old, now):
+        free = planner.free_directions(new)
+        if old["skip"] or new["skip"] or not free or free != planner.free_directions(old) or now and _departed(old, now):
             continue
         comparable = _comparable(after, old, new)
-        was, total = planner.total(old), planner.total(new) if comparable else None
+        pending = planner.pending_bookings(new)
+        was, total = _cents(planner.pending_bookings(old)), _cents(pending) if comparable else None
+        bought = planner.locked_bookings(new)
+        locked = _cents(bought) or 0
+        word = planner.DIRECTION_WORDS[free[0]] if bought else ""
+        leg, whose = (f" para la {word}", f"la {word} ") if bought else ("", "")
+        before_text = _price(old, planner.pending_bookings(old))
         head = f"Viaje {new['n']} ({day_text(date.fromisoformat(new['out']))}): "
-        events += [Event("sold_out", new["n"], was, total, head + text) for text in _sold_out(old, new)]
+        events += [Event("sold_out", new["n"], was, total, head + text, locked) for text in _sold_out(old, new)]
         if not comparable or was == total:
             continue
         if was is None:
-            events.append(Event("found", new["n"], was, total, f"{head}ya hay trenes, por {_price(new)}"))
+            events.append(Event("found", new["n"], was, total, f"{head}ya hay trenes{leg}, por {_price(new, pending)}",
+                                locked))
         elif total is None:
             events.append(Event("lost", new["n"], was, total,
-                                f"{head}ya no hay trenes que cumplan el plan (antes {_price(old)})"))
+                                f"{head}ya no hay trenes{leg} que cumplan el plan (antes {before_text})", locked))
         elif abs(total - was) >= threshold_cents:
             kind, verb = ("fell", "baja") if total < was else ("rose", "sube")
-            events.append(Event(kind, new["n"], was, total, f"{head}{verb} de {_price(old)} a {_price(new)}"))
+            text = f"{head}{whose}{verb} de {before_text} a {_price(new, pending)}"
+            if bought:
+                saving = f" Ahorras {euros(was - total)}." if total < was else ""
+                text += (f".{saving} Total del viaje: {_price(new, new['bookings'])}, "
+                         f"con {_price(new, bought)} ya comprometidos")
+            events.append(Event(kind, new["n"], was, total, text, locked))
     return events
 
 
