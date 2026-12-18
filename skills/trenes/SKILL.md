@@ -17,8 +17,8 @@ Change the request into exact flags, run the CLI, and report the result.
 - Other discounts: `dorada` (Renfe only) and `estudiante` (Ouigo only).
 - "Lo más barato": `--prefiere precio`. "Lo más rápido": `--prefiere rapido`. "Sin transbordos": `--directo`.
 - "Gastar menos de 250 € al mes": run `trenes plan`, then `trenes optimizar NAME --presupuesto 250`. Add `--aplicar` only when the user accepts the result. If `complete` is `false`, the total is a subtotal and `fits: null` means that nobody knows if the full plan fits. Report the trips in `missing`. Add `--parcial` only when the user accepts an incomplete plan.
-- "Me da igual un día antes o después": `trenes encontrar ... --flexible 1 --nombre NAME --json` for a new plan, or `trenes cambios NAME --json` for a saved one. Report `suggestions` and `failed`. Run `trenes cambios NAME --viaje 2 --vuelta 2027-02-15 --aplicar` only when the user accepts that change. New dates use Renfe, Ouigo and the Iryo pages that the user copied in the last 12 hours.
-- "¿Qué día es más barato?": `trenes precios Madrid Barcelona --mes 2027-02 --json`. Add `--franja tarde` for a time of day and `--ida-y-vuelta` for both directions. `status` is `price`, `sold_out`, `no_trains`, `failed`, `not_checked` or `not_served`. It searches Renfe and Ouigo. For Iryo prices, ask the user to run the same command with `--iryo` in a terminal. The copies are valid for 12 hours.
+- "Me da igual un día antes o después": `trenes encontrar ... --flexible 1 --nombre NAME --json` for a new plan, or `trenes cambios NAME --json` for a saved one. Report `suggestions` and `failed`. Run `trenes cambios NAME --viaje 2 --vuelta 2027-02-15 --aplicar` only when the user accepts that change. New dates use all the operators of the plan.
+- "¿Qué día es más barato?": `trenes precios Madrid Barcelona --mes 2027-02 --json`. Add `--franja tarde` for a time of day and `--ida-y-vuelta` for both directions. `status` is `price`, `sold_out`, `no_trains`, `failed`, `not_checked` or `not_served`. It searches the three operators. Iryo allows 12 searches every 30 minutes for all commands, so a month needs about 3 runs. The other days have the status `not_checked`. Run the same command again after 30 minutes, without `--actualizar`, to continue. Iryo prices are valid for 12 hours.
 - "Llegar antes de las 23:00": `--llega-antes 23:00`.
 - "Avísame si baja": `trenes vigilar NAME`. It installs a scheduled task on this computer, so ask first.
 - Ask only for a missing origin, destination or period.
@@ -38,9 +38,9 @@ Prices in JSON are in cents, for all travellers. `estimated: true` means that th
 ## Report
 
 - Give the total, the trains and the number of payments.
-- `buscar` and `plan` can use prices from the last 15 minutes. `cached: true` in `buscar --json` marks them, and `fetched_at` gives the time. Add `--actualizar` if the user wants prices from now.
+- `buscar` and `plan` can use prices from the last 15 minutes, or 12 hours for Iryo. `cached: true` in `buscar --json` marks them, and `fetched_at` gives the time. Add `--actualizar` if the user wants prices from now.
 - Say which operators failed or have no price. Do not say that a train is the cheapest of all if Iryo has the status `not_checked`.
-- For Iryo prices, ask the user to run `trenes iryo feb` in a terminal.
+- If Iryo prices are missing, run `trenes actualizar feb` after 30 minutes, or ask the user to run `trenes iryo feb` in a terminal to copy them.
 - Say that a price with `estimated: true` is approximate.
 
 ## Purchase

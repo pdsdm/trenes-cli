@@ -23,7 +23,7 @@ La CLI calcula las fechas, consulta Renfe y Ouigo, y elige un tren para cada tra
 
 ## Instalar
 
-Necesitas Python 3.12, [uv](https://docs.astral.sh/uv/) y Google Chrome, en macOS o Linux. Chrome se usa para buscar en Ouigo.
+Necesitas Python 3.12, [uv](https://docs.astral.sh/uv/) y Google Chrome, en macOS o Linux. Chrome se usa para buscar en Ouigo e Iryo.
 
 ```sh
 uv tool install git+https://github.com/pdsdm/trenes-cli
@@ -104,7 +104,7 @@ trenes marcar feb --viaje 1 --estado pagado --localizador ABC123
 - `--prefiere` es `mejor`, `precio`, `rapido`, `primero` o `ultimo`. `mejor` suma al precio 12 € por hora de viaje y 10 € por transbordo, por persona, y 3 € por cada pago.
 - `--directo` muestra solo trenes sin transbordo.
 - `buscar` oculta una conexión si otro tren es mejor en hora, precio y transbordos. `--todo` la muestra. `--abrir iryo` abre la web del operador. `--iryo` la abre y lee el precio cuando copias la página.
-- `buscar` y `plan` guardan los precios de Renfe y Ouigo durante 15 minutos, igual que `precios`. Si repites la misma búsqueda, la CLI usa esos precios y muestra la hora de la consulta. Con `--actualizar` consulta otra vez. `trenes actualizar`, `vigilar` y `comprar` siempre consultan otra vez.
+- `buscar` y `plan` guardan los precios de Renfe y Ouigo durante 15 minutos, igual que `precios`. Los de Iryo se guardan 12 horas. Si repites la misma búsqueda, la CLI usa esos precios y muestra la hora de la consulta. Con `--actualizar` consulta otra vez. `trenes actualizar`, `vigilar` y `comprar` siempre consultan otra vez. En Iryo, `actualizar` y `vigilar` usan el precio guardado si llegan al [límite](#límites).
 - `--tiempos` muestra el número de consultas y lo que tardan.
 - Los totales son para todos los viajeros.
 - `--json` funciona en `buscar`, `precios`, `plan`, `ver`, `editar`, `actualizar`, `planes` y `estaciones`. Los precios van en céntimos.
@@ -129,7 +129,7 @@ trenes interfaz casa
 - `--presupuesto` es para todo el plan y todos los viajeros. `optimizar` busca menos horas, menos transbordos y menos pagos sin pasar de ese total. Sin `--aplicar` solo muestra el resultado. Si faltan precios, muestra un subtotal y los viajes pendientes. Para guardar un plan incompleto, añade `--aplicar --parcial`. Si ya has comprado un tramo, conserva esa compra y solo cambia el otro.
 - `--llega-antes` es la última hora de llegada de cada trayecto. `editar` tampoco acepta un tren que llega más tarde.
 - `historial` usa los precios que guardas con `plan`, `actualizar`, `iryo` y `vigilar`. No predice precios.
-- `vigilar` usa launchd en macOS y cron en Linux. El ordenador tiene que estar encendido y conectado. De Iryo solo usa lo que has copiado. `--una-vez` consulta ahora. Si ya has comprado un tramo, avisa de los cambios del otro.
+- `vigilar` usa launchd en macOS y cron en Linux. El ordenador tiene que estar encendido y conectado. `--una-vez` consulta ahora. Si ya has comprado un tramo, avisa de los cambios del otro.
 - `calendario` crea un archivo `.ics` con los trenes pagados. `--todo` incluye los demás.
 - `interfaz` abre una pantalla para revisar y cambiar planes con el teclado. Las compras se hacen con `trenes comprar`.
 
@@ -149,7 +149,7 @@ trenes precios Madrid Barcelona --mes febrero --operadores renfe
 - Cada día muestra el precio más bajo, para todos los viajeros. El más barato del mes sale en verde.
 - `--detalle` muestra una línea por día, con el precio de cada operador y la hora de salida.
 - Sin precio, el día dice por qué: `sin plazas`, `sin trenes`, `fallo` o `sin consultar`. `≈` marca un precio calculado.
-- Consulta Renfe y Ouigo, una vez por día y sentido. Son muchas consultas: lee antes los [límites](#límites). Con `--operadores renfe` consulta solo Renfe.
+- Consulta cada operador una vez por día y sentido. En Iryo busca 12 días y para. Repite el comando a partir de la hora que muestra, y sigue donde paró. Son muchas consultas: lee antes los [límites](#límites). Con `--operadores renfe` consulta solo Renfe.
 - `--iryo` abre las páginas de Iryo de cada día, en grupos de 8, para que las copies. Con `t` + Intro terminas antes. Lo que copias aquí, en `buscar --iryo` o en `trenes iryo` vale 12 horas para todas las búsquedas.
 - Si un operador rechaza una consulta, la CLI deja de preguntarle.
 - `trenes calendario` es otra cosa: guarda los trenes de un plan en un archivo `.ics`.
@@ -173,7 +173,7 @@ trenes cambios feb --aplicar
 - `cambios` hace lo mismo con un plan guardado. Con `--viaje` muestra todas las fechas de ese viaje. El plan solo cambia con `--aplicar`.
 - Sin `--viaje`, `--aplicar` guarda la mejor combinación. Los viajes no se solapan y los tramos comprados no cambian.
 - Un cambio se recomienda si ahorra más de 15 € por persona y día movido, contando también las horas de tren, los transbordos y los pagos.
-- Las fechas nuevas se buscan en Renfe y Ouigo, y usan los precios de Iryo que ya has copiado. Son muchas consultas: lee antes los [límites](#límites). Con `--operadores renfe` consulta solo Renfe.
+- Las fechas nuevas se buscan en todos los operadores del plan. Son muchas consultas: lee antes los [límites](#límites). Con `--operadores renfe` consulta solo Renfe.
 
 </details>
 
@@ -197,9 +197,9 @@ trenes cambios feb --aplicar
 |---|---|---|
 | Renfe | Automáticos | Ruta y fechas. Eliges personas, descuento y tren |
 | Ouigo | Automáticos, con Chrome | Trenes, tarifa, viajeros, nombres y descuento |
-| Iryo | Copias la página y la CLI lee el portapapeles | Ruta y fecha |
+| Iryo | Automáticos, con Chrome y un límite. También puedes copiar la página | Ruta y fecha |
 
-Iryo bloquea los navegadores automáticos. `trenes iryo` abre a la vez todas las páginas del plan en tu navegador normal, en grupos de 8. En cada una, selecciona todo y copia (Cmd+A, Cmd+C), en cualquier orden. La CLI detecta cada copia y la asigna a su viaje por la fecha y el sentido. Con `--a-la-vez 1` abre las páginas de una en una. También puedes pegar el texto en la terminal o escribir un tren a mano.
+Iryo puede bloquear la búsqueda automática en cualquier momento. Si falla o faltan precios, cópialos tú. `trenes iryo` abre a la vez todas las páginas del plan en tu navegador normal, en grupos de 8. En cada una, selecciona todo y copia (Cmd+A, Cmd+C), en cualquier orden. La CLI detecta cada copia y la asigna a su viaje por la fecha y el sentido. Con `--a-la-vez 1` abre las páginas de una en una. También puedes pegar el texto en la terminal o escribir un tren a mano.
 
 Renfe usa dos webs: la antigua hasta el 24 de enero de 2027 y la nueva desde el 25. Una ida y vuelta que cruza esa fecha necesita dos compras.
 
@@ -211,7 +211,7 @@ Un enlace completo de Ouigo crea una reserva temporal en su web. Ábrelo solo si
 
 Si un viaje necesita dos compras, la CLI comprueba las dos antes de abrir la primera. Usa `trenes marcar PLAN --viaje 1 --tramo ida --estado pagado` para apuntar una sola.
 
-Un precio de Iryo con más de 12 horas necesita tu confirmación o una copia nueva.
+Si la CLI no puede comprobar un precio de Iryo, usa el último que tiene. Si tiene más de 12 horas, necesita tu confirmación o una copia nueva.
 
 La CLI apunta cada compra antes de abrir la web. No la abre otra vez hasta que das el resultado.
 
@@ -233,6 +233,7 @@ Después pide, por ejemplo: «Busca trenes a Barcelona todos los viernes de febr
 - Un descuento por persona.
 - Una compra admite 9 viajeros.
 - Las condiciones de un operador pueden prohibir la búsqueda automática. Las [condiciones de Ouigo](https://www.ouigo.com/es/condiciones-generales-de-venta-ouigo) prohíben los robots que extraen contenido. Usa `--operadores renfe,iryo` para no consultar Ouigo.
+- Iryo bloquea tu conexión después de unas 16 consultas seguidas. La CLI hace como máximo 12 cada 30 minutos, entre todos los comandos. `comprar` no espera, pero sus consultas también cuentan. Si Iryo rechaza una consulta, la CLI espera 30 minutos.
 - La CLI no compara las condiciones de las tarifas. Léelas en la web antes de pagar.
 
 ## Datos
