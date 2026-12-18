@@ -304,13 +304,17 @@ def test_watch_target_is_saved_and_alerts_once(opened, market, monkeypatch):
     assert "Sin cambios" in call("vigilar", "feb", "--una-vez").output and len(sent) == 1
     monkeypatch.setattr(cli.shutil, "which", lambda name: "/bin/trenes")
     monkeypatch.setattr(cli.watch, "schedule", lambda name, every, program: "Vale.")
+    started = []
+    monkeypatch.setattr(cli.watch, "start", lambda name, program: started.append(
+        store.load_plan(name).get("watch", {}).get("target_cents")) or len(started) < 3)
     monkeypatch.setattr(cli.watch, "scheduled", lambda: [cli.watch.Scheduled("feb", 6), cli.watch.Scheduled("gone", 6)])
     assert "baja a 60,00" in " ".join(call("vigilar", "feb").output.split())
     listed = call("vigilar").output
     assert "feb: cada 6 horas, objetivo 60,00" in listed and "gone: cada 6 horas\n" in listed
-    call("vigilar", "feb", "--objetivo", "0")
+    assert "primera consulta empieza ahora" in " ".join(call("vigilar", "feb", "--objetivo", "0").output.split())
     assert "watch" not in store.load_plan("feb")
-    call("vigilar", "feb", "--objetivo", "60")
+    assert "No he podido empezar" in call("vigilar", "feb", "--objetivo", "60").output
+    assert started == [6000, None, 6000]
     monkeypatch.setattr(cli.watch, "unschedule", lambda name: True)
     call("vigilar", "feb", "--parar")
     assert store.load_plan("feb")["watch"]["target_cents"] == 6000

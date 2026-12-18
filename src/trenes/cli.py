@@ -1625,6 +1625,10 @@ def watch_prices(name: Annotated[Optional[str], typer.Argument(metavar="[PLAN]")
         if goal := target_text(doc["name"]):
             out.print(f"Aviso si un viaje pendiente baja{goal.replace(', objetivo', ' a')} o menos. "
                       f"Para quitarlo: `trenes vigilar {doc['name']} --objetivo 0`.")
+        if watch.start(doc["name"], executable):
+            out.print("La primera consulta empieza ahora, en segundo plano. Para ver el resultado: `trenes vigilar`.")
+        else:
+            out.print(f"No he podido empezar la primera consulta. Hazla con `trenes vigilar {doc['name']} --una-vez`.")
         out.print(f"El ordenador tiene que estar encendido. Para terminar: `trenes vigilar {doc['name']} --parar`.")
         return
     if target is not None:

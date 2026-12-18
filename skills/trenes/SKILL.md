@@ -22,7 +22,7 @@ Change the request into exact flags, run the CLI, and report the result.
 - "Llegar antes de las 23:00": `--llega-antes 23:00`.
 - "¿Es buen precio?", "¿compro ya?": `trenes aconsejar NAME --json`. It makes no searches, so run `trenes actualizar NAME` first. `verdict` is `low`, `normal`, `high` or `insufficient`, against the median of saved prices. If it is `insufficient`, run `trenes precios` for the same route, month and travellers, with `--ida-y-vuelta` for round trips: it saves more prices. It does not predict prices.
 - "Lo mismo el mes que viene": `trenes perfiles lista`, then `trenes perfiles usar PROFILE --json`. It makes the plan for the month after the last one. Add `--mes` for another month. If there is no profile, save one from a plan: `trenes perfiles guardar PROFILE NAME`. It does not buy and does not start alerts.
-- "Avísame si baja": `trenes vigilar NAME`. It installs a scheduled task on this computer, so ask first.
+- "Avísame si baja": `trenes vigilar NAME`. It installs a scheduled task on this computer, so ask first. The first check starts immediately, in the background.
 - "Avísame si baja de 30 €": `trenes vigilar NAME --objetivo 30`. The price is for the full trip (both ways) and all travellers.
 - Ask only for a missing origin, destination or period.
 

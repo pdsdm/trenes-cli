@@ -353,6 +353,20 @@ def schedule(plan_name: str, every_hours: int, executable: str) -> str:
     return f"El plan {plan_name!r} se comprueba cada {every_hours} horas."
 
 
+def start(plan_name: str, executable: str) -> bool:
+    store.check_name(plan_name)
+    if _on_mac():
+        return run(["launchctl", "kickstart", f"gui/{os.getuid()}/{LABEL}.{plan_name}"]).returncode == 0
+    executable = _executable(executable)
+    try:
+        with open(_log(plan_name), "ab") as log:
+            subprocess.Popen([executable, "vigilar", plan_name, "--una-vez"], stdin=subprocess.DEVNULL, stdout=log,
+                             stderr=log, env={**os.environ, **_environment(executable)}, start_new_session=True)
+    except OSError:
+        return False
+    return True
+
+
 def unschedule(plan_name: str) -> bool:
     store.check_name(plan_name)
     if _on_mac():

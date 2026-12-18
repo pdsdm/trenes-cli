@@ -398,6 +398,21 @@ def test_refused_launch_agent_leaves_no_file(system, mac, program, tmp_path):
     assert list((tmp_path / "user/Library/LaunchAgents").iterdir()) == []
 
 
+def test_first_check_starts_now_on_mac(system, mac, program):
+    assert watch.start("finde", program) is True
+    assert system.calls == [["launchctl", "kickstart", f"gui/{os.getuid()}/es.trenes.vigilar.finde"]]
+    system.fail["kickstart"] = 3
+    assert watch.start("finde", program) is False
+
+
+def test_first_check_starts_now_on_linux(linux, program, tmp_path, monkeypatch):
+    started, popen = [], subprocess.Popen
+    monkeypatch.setattr(watch.subprocess, "Popen", lambda *args, **options: started.append(popen(*args, **options)))
+    assert watch.start("finde", program) is True
+    assert started[0].wait(10) == 0
+    assert (tmp_path / "logs/finde.log").read_text().splitlines() == [str(tmp_path), "vigilar", "finde", "--una-vez"]
+
+
 OTHER = ("# mine\r\n\n  MAILTO=ana@example.com  \n0 5 * * * backup\t%d \x0c\x85 \udcff\n"
          "# 0 1 * * * x # es.trenes.vigilar.finde 6h\n1 1 * * * y # es.trenes.vigilar.finde 6h extra\n")
 
