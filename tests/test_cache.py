@@ -8,7 +8,7 @@ from datetime import date, datetime, timedelta, timezone
 import pytest
 from typer.testing import CliRunner
 
-from trenes import cache, cli, history, planner, store
+from trenes import cache, cli, copies, history, planner, quota, store
 from trenes.models import SearchResult
 from trenes.schedule import Window
 from trenes.stations import resolve
@@ -219,3 +219,48 @@ def test_plan_uses_copies_and_the_rest_asks_again(web, monkeypatch):
         web.clock += timedelta(minutes=1)
         call(*args)
         assert len(web.calls) == count
+
+
+def month(fresh=False, **options):
+    requests = [planner.Request(MADRID, BARCELONA, date(2027, 2, d), None, Window(), Window(), [None])
+                for d in range(1, 29)]
+    return [r["out"][0] for r in planner.search(requests, ["iryo"], fresh=fresh, **options)]
+
+
+@pytest.mark.parametrize("fresh, total", [(False, 28), (True, 36)])
+def test_iryo_month_continues_where_it_stopped(web, fresh, total):
+    for done, calls in ((12, 12), (24, 24), (28, total)):
+        assert [r.status for r in month(fresh)].count("ok") == done
+        assert len(web.calls) == calls
+        if calls != 28:
+            month(fresh)
+            assert len(web.calls) == calls
+        web.clock += quota.PERIOD
+
+
+def test_iryo_prices_are_kept_twelve_hours(web):
+    ask(operators=["iryo"])
+    web.clock += timedelta(hours=11)
+    assert ask(operators=["iryo"])["out"][0].cached and len(web.calls) == 1
+    web.clock += timedelta(hours=1)
+    ask(operators=["iryo"])
+    assert len(web.calls) == 2
+
+
+def test_iryo_refusal_stops_every_search_and_keeps_old_prices(web):
+    ask(operators=["iryo"])
+    web.status = "blocked"
+    web.clock += timedelta(hours=1)
+    result = ask(fresh=True, operators=["iryo"])["out"][0]
+    assert result.status == "ok" and result.cached and result.message == "refused"
+    month()
+    assert len(web.calls) == 2
+
+
+def test_purchase_check_ignores_the_limit_and_the_copies(web):
+    copies.save(MADRID, BARCELONA, DAY, [web.train("iryo", DAY, "18:00", "21:00", 1000)])
+    month()
+    web.price = 9000
+    request = planner.Request(MADRID, BARCELONA, DAY, None, Window(), Window(), [None])
+    result = planner.search([request], ["iryo"], live=True)[0]["out"][0]
+    assert result.trains[0].cheapest.total_cents == 9000

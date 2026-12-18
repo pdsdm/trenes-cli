@@ -44,7 +44,7 @@ Discounts = Annotated[Optional[str], typer.Option(
 Direct = Annotated[bool, typer.Option("--directo", "--direct", help="Solo trenes sin transbordo.")]
 Operators = Annotated[Optional[str], typer.Option("--operadores", "--operators", help="renfe,ouigo,iryo")]
 Fresh = Annotated[bool, typer.Option("--actualizar", "--fresh", help="Consulta otra vez, sin usar los precios "
-                                     "guardados en los últimos 15 minutos.")]
+                                     "guardados: 15 minutos, o 12 horas en Iryo.")]
 CopyIryo = Annotated[bool, typer.Option("--iryo", help="Abre las páginas de Iryo para que las copies.")]
 Times = Annotated[bool, typer.Option("--tiempos", "--timing", help="Muestra el número de consultas y lo que tardan.")]
 Origin = Annotated[str, typer.Argument(metavar="ORIGEN")]
@@ -288,7 +288,9 @@ def search(origin: Origin, destination: Destination,
         if discounts.is_abroad(a, b) and any(c in discounts.FAMILY for c in travellers):
             out.print("[dim]Renfe no da el descuento de familia numerosa entre España y Francia.[/dim]")
         for r in found[direction]:
-            if r.status not in ("ok", "not_served", "not_checked", "no_trains"):
+            if r.status == "not_checked":
+                out.print(f"{label(r.operator)}: {escape(r.message or 'sin consultar.')}")
+            elif r.status not in ("ok", "not_served", "not_checked", "no_trains"):
                 out.print(f"{label(r.operator)}: {escape(r.message or r.status)}")
             elif r.message and r.status != "not_served":
                 out.print(f"[dim]{escape(r.message)}[/dim]")
@@ -353,8 +355,10 @@ def print_month(rows: list[prices.DayPrice], title: str, asked: list[str], detai
             reasons = " ".join(dict.fromkeys(q.message or "Consulta fallida." for _, q in failed))
             out.print(f"{label(operator)}: ha fallado {days}. {escape(reasons)}")
         stopped = [d for d, q in quotes if q.status == "not_checked" and q.message]
+        why = dict.fromkeys(q.message for _, q in quotes if q.status == "not_checked" and q.message)
         if stopped:
-            out.print(f"{label(operator)}: he parado. Quedan {len(stopped)} día{'s' * (len(stopped) != 1)} sin consultar.")
+            out.print(f"{label(operator)}: he parado. Quedan {len(stopped)} día{'s' * (len(stopped) != 1)} sin consultar."
+                      + "".join(f" {escape(m)}" for m in why))
     missing = [o for o in OPERATORS if any(r.quote(o).status == "not_checked" and not r.quote(o).message for r in rows)]
     if missing:
         names = [label(o) + (f" ({days} días)" if (days := sum(r.quote(o).status == "not_checked" for r in rows)) < len(rows)
@@ -530,7 +534,8 @@ def show_plan(plan: dict) -> None:
                   f"Actualízalo con `trenes actualizar {plan['name']}`.[/yellow]")
     unchecked = [t for t in active if any(planner.iryo_missing(t, d) for d in planner.free_directions(t))]
     if unchecked:
-        out.print(f"Faltan los precios de Iryo. Cópialos de su web con `trenes iryo {plan['name']}`.")
+        out.print(f"Faltan precios de Iryo. Repite `trenes actualizar {plan['name']}` dentro de 30 minutos, "
+                  f"o cópialos de su web con `trenes iryo {plan['name']}`.")
     for trip in active:
         for note in planner.gaps(trip):
             if "sin consultar" not in note:

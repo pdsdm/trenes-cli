@@ -19,7 +19,7 @@ ACCEPT = ("--viaje", "2", "--vuelta", "2027-02-15", "--aplicar")
 def prices(monkeypatch, train):
     state = {"table": copy.deepcopy(PRICES), "other": 9000, "asked": [], "failed": set()}
 
-    def fake(requests, operators, progress=None, fresh=True, stats=None):
+    def fake(requests, operators, progress=None, fresh=True, stats=None, live=False):
         def result(operator, way, day):
             state["asked"].append((operator, way, day.isoformat()))
             if day.isoformat() in state["failed"]:

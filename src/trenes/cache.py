@@ -13,6 +13,7 @@ from .errors import TrenesError
 from .models import SearchResult
 
 VALID_FOR = timedelta(minutes=15)
+IRYO_VALID_FOR = timedelta(hours=12)
 KEPT = ("ok", "no_trains")
 
 
@@ -55,17 +56,22 @@ def folder() -> Path:
 
 def _path(key: list) -> Path:
     text = json.dumps([__version__, *key], ensure_ascii=False)
-    return folder() / f"{hashlib.sha256(text.encode()).hexdigest()}.json"
+    prefix = "iryo-" if key[0] == "iryo" else ""
+    return folder() / f"{prefix}{hashlib.sha256(text.encode()).hexdigest()}.json"
 
 
-def _is_valid(moment: datetime) -> bool:
-    return timedelta(0) <= now() - moment < VALID_FOR
+def _valid_for(path: Path) -> timedelta:
+    return IRYO_VALID_FOR if path.name.startswith("iryo-") else VALID_FOR
 
 
-def _read(key: list) -> list[SearchResult] | None:
+def _is_valid(path: Path, moment: datetime) -> bool:
+    return timedelta(0) <= now() - moment < _valid_for(path)
+
+
+def read(key: list) -> list[SearchResult] | None:
     try:
         saved = store.read_json(_path(key), None)
-        if not saved or not _is_valid(datetime.fromisoformat(saved["fetched_at"])):
+        if not saved or not _is_valid(_path(key), datetime.fromisoformat(saved["fetched_at"])):
             return None
         results = [SearchResult.from_dict(r) for r in saved["results"]]
         for result in results:
@@ -81,7 +87,7 @@ def _read(key: list) -> list[SearchResult] | None:
 def _remove_old() -> None:
     for path in folder().glob("*.json"):
         with suppress(FileNotFoundError):
-            if time.time() - path.stat().st_mtime > VALID_FOR.total_seconds():
+            if time.time() - path.stat().st_mtime > _valid_for(path).total_seconds():
                 path.unlink()
 
 
@@ -112,12 +118,12 @@ class Session:
             return [SearchResult.from_dict(r) for r in self._answers[path]]
 
     def _load(self, key: list, ask: Callable[[], list[SearchResult]]) -> list[SearchResult]:
-        if not self.fresh and (saved := _read(key)) is not None:
+        if not self.fresh and (saved := read(key)) is not None:
             self.stats.count(copies=1)
             return saved
         with self.stats.waiting():
             results = ask()
-        if any(r.status != "not_served" for r in results):
+        if any(r.status not in ("not_served", "not_checked") for r in results):
             self.stats.count(queries=1)
         moment = now().isoformat(timespec="seconds")
         for result in results:

@@ -65,8 +65,8 @@ def test_month_asks_each_operator_once_for_each_day(web):
     special["ouigo", 9] = 2130
     result = ask()
     assert result.exit_code == 0
-    assert sorted(c[0] for c in calls) == ["iryo"] * 28 + ["ouigo"] * 28 + ["renfe"] * 28
-    assert "Sin consultar" not in flat(result)
+    assert sorted(c[0] for c in calls) == ["iryo"] * 12 + ["ouigo"] * 28 + ["renfe"] * 28
+    assert "iryo: he parado. Quedan 16 días sin consultar. Iryo limita las consultas." in flat(result)
 
 
 def test_month_can_ask_only_renfe(web):
@@ -129,7 +129,7 @@ def test_round_trip_shows_both_directions(web):
     calls, _ = web
     found = data("--ida-y-vuelta")
     assert len(found["out"]) == len(found["back"]) == 28
-    assert len(calls) == 168 and len({c[1] for c in calls}) == 2
+    assert len(calls) == 124 and len({c[1] for c in calls}) == 2
 
 
 def test_discount_is_estimated(web):
@@ -215,7 +215,7 @@ def test_old_iryo_copies_are_ignored(copies, monkeypatch):
     copies["answers"] = [page(5), "t"]
     ask("--iryo")
     monkeypatch.setattr(copied, "VALID_FOR", timedelta(0))
-    assert iryo_quotes()["2027-02-05"]["status"] == "failed"
+    assert iryo_quotes()["2027-02-05"]["status"] == "not_checked"
 
 
 def test_a_copy_is_shared_with_the_other_commands(copies):
@@ -226,7 +226,7 @@ def test_a_copy_is_shared_with_the_other_commands(copies):
     run.invoke(cli.app, ["plan", "Madrid", "Barcelona", "--ida", "viernes@cualquiera", "--vuelta", "domingo@cualquiera",
                          "--mes", "2027-02", "--nombre", "feb"])
     checks = [t["checks"][d]["iryo"]["status"] for t in store.load_plan("feb")["trips"] for d in ("out", "back")]
-    assert checks == ["ok", "ok"] + ["upstream_unavailable"] * 6
+    assert checks == ["ok", "ok"] + ["not_checked"] * 6
 
 
 def test_copies_of_a_plan_keep_the_price_of_one_person(copies):

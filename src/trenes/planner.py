@@ -1,13 +1,13 @@
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
-from . import cache, copies, discounts, schedule, store
+from . import cache, copies, discounts, quota, schedule, store
 from .errors import UsageError
 from .models import OPERATORS, SearchResult, Train, euros
 from .operators import iryo, ouigo, renfe
 from .schedule import MADRID, Rule, Window, parse_day, parse_time
-from .stations import Station, normalise, resolve
+from .stations import Station, iryo_serves, normalise, resolve
 
 PREFERENCES = ("best", "price", "fastest", "earliest", "latest")
 PREFERENCE_WORDS = {"mejor": "best", "precio": "price", "rapido": "fastest", "primero": "earliest", "ultimo": "latest"}
@@ -39,7 +39,7 @@ class Request:
 
 
 def search(requests: list[Request], operators: list[str], progress=lambda text: None, fresh: bool = True,
-           stats: cache.Stats | None = None, stop_when_blocked: bool = False) -> list[dict]:
+           stats: cache.Stats | None = None, stop_when_blocked: bool = False, live: bool = False) -> list[dict]:
     session = cache.Session(fresh, stats)
     found = [{"out": [], "back": []} for _ in requests]
     refused: set[str] = set()
@@ -97,25 +97,56 @@ def search(requests: list[Request], operators: list[str], progress=lambda text: 
                     found[index][direction].append(result)
                 progress(f"Ouigo {r.day}")
 
+    def iryo_ask(browser, origin: Station, destination: Station, day: date, adults: int) -> SearchResult:
+        if iryo_serves(origin, destination):
+            if not live and (free := quota.free_at()):
+                return SearchResult("iryo", day, "not_checked",
+                                    message=f"Iryo limita las consultas. Repite el comando a partir de las "
+                                            f"{free.astimezone(MADRID) + timedelta(minutes=1):%H:%M}.")
+            quota.use()
+        result = iryo.search(browser, origin, destination, day, adults)
+        if result.status == "blocked":
+            quota.block()
+        return result
+
+    def iryo_one(browser, index: int, direction: str) -> None:
+        r = requests[index]
+        pair, day, window = ((r.origin, r.destination), r.day, r.out_window) if direction == "out" else (
+            (r.destination, r.origin), r.back, r.back_window)
+        key = iryo_key(index, direction)
+        copy = None if live else copies.find(*pair, day, window, r.cards)
+        if copy and (not fresh or cache.now() - datetime.fromisoformat(copy.fetched_at) < cache.VALID_FOR):
+            result = copy
+        else:
+            result = session.get(key, lambda: [iryo_ask(browser, *pair, day, r.adults)])[0]
+            if result.status not in ANSWERED and not live:
+                saved = copy or next(iter(cache.read(key) or []), None)
+                if saved:
+                    saved.message = result.message
+                    result = saved
+        if result is not copy:
+            result.trains = [t for t in result.trains if window.contains(t.leaves)]
+            for train in result.trains:
+                discounts.estimate(train, r.cards, discounts.is_abroad(*pair))
+            if result.status == "ok" and not result.trains:
+                result.status = "no_trains"
+        found[index][direction].append(result)
+        progress(f"Iryo {day}")
+
+    def iryo_key(index: int, direction: str) -> list:
+        r = requests[index]
+        a, b, day = (r.origin, r.destination, r.day) if direction == "out" else (r.destination, r.origin, r.back)
+        return ["iryo", a.code, b.code, day.isoformat(), r.adults]
+
+    def iryo_age(job: tuple[int, str]) -> str:
+        saved = cache.read(iryo_key(*job))
+        return saved[0].fetched_at if saved else ""
+
     def iryo_all() -> None:
+        jobs = [(i, d) for i, r in enumerate(requests) for d in DIRECTIONS if d == "out" or r.back]
         with iryo.browser() as browser:
-            for index, r in enumerate(requests):
-                for direction, pair, day, window in (("out", (r.origin, r.destination), r.day, r.out_window),
-                                                     ("back", (r.destination, r.origin), r.back, r.back_window)):
-                    if not day or is_stopped("iryo", index, (direction,)):
-                        continue
-                    result = copies.find(*pair, day, window, r.cards)
-                    if result is None:
-                        key = ["iryo", pair[0].code, pair[1].code, day.isoformat(), r.adults]
-                        result = session.get(key, lambda: [iryo.search(browser, *pair, day, r.adults)])[0]
-                        note_refusal(result)
-                        result.trains = [t for t in result.trains if window.contains(t.leaves)]
-                        for train in result.trains:
-                            discounts.estimate(train, r.cards, discounts.is_abroad(*pair))
-                        if result.status == "ok" and not result.trains:
-                            result.status = "no_trains"
-                    found[index][direction].append(result)
-                    progress(f"Iryo {day}")
+            for job in sorted(jobs, key=iryo_age):
+                iryo_one(browser, *job)
 
     with ThreadPoolExecutor(3) as pool:
         jobs = [pool.submit(f) for name, f in (("renfe", renfe_all), ("ouigo", ouigo_all), ("iryo", iryo_all))
@@ -193,8 +224,11 @@ def new_plan(name: str, origin: Station, destination: Station, out: Rule, back: 
 
 
 def search_trips(plan: dict, jobs: list[tuple[dict, list[str]]], operators: list[str],
-                 progress=lambda text: None, fresh: bool = True, stats: cache.Stats | None = None) -> list[dict]:
-    found = search([request_for(plan, trip, wanted) for trip, wanted in jobs], operators, progress, fresh, stats)
+                 progress=lambda text: None, fresh: bool = True, stats: cache.Stats | None = None,
+                 live: bool = False) -> list[dict]:
+    options = {"live": True} if live else {}
+    found = search([request_for(plan, trip, wanted) for trip, wanted in jobs], operators, progress, fresh, stats,
+                   **options)
     return [{"out": [], "back": results["out"]} if wanted == ["back"] else results
             for (_, wanted), results in zip(jobs, found)]
 

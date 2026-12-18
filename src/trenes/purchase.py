@@ -49,7 +49,7 @@ def age(trip: dict, booking: dict) -> str | None:
 
 def check(plan: dict, trip: dict, booking: dict) -> Check:
     trains = trains_of(trip, booking)
-    results = planner.search_trips(plan, [(trip, list(booking["trains"]))], [booking["operator"]])[0]
+    results = planner.search_trips(plan, [(trip, list(booking["trains"]))], [booking["operator"]], live=True)[0]
     for direction, key in booking["trains"].items():
         result = results[direction][0]
         if result.status not in ("ok", "no_trains"):

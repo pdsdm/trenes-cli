@@ -47,7 +47,7 @@ def market(monkeypatch, train):
 
     state = {"out": 5000, "back": 4000, "renfe": "ok"}
 
-    def fake(requests, operators, progress=None, fresh=True, stats=None):
+    def fake(requests, operators, progress=None, fresh=True, stats=None, live=False):
         found = []
         for r in requests:
             days = {"out": r.day, "back": r.back}
