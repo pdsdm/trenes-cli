@@ -8,11 +8,11 @@ license-files = ["LICENSE", "licenses/*.txt"]
 requires-python = ">=3.12"
 dependencies = [
     "httpx[http2]>=0.28.1",
-    "nodriver>=0.50.99",
     "rich>=13",
     "textual>=8.2.8",
     "typer>=0.15",
     "tzdata; sys_platform == 'win32'",
+    "zendriver>=0.20.1",
 ]
 
 [project.scripts]

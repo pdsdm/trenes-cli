@@ -8,7 +8,9 @@ from .errors import ApiChangedError, BlockedError, TrenesError, UpstreamError
 
 WAIT_SECONDS = 25
 SPACING = 2.0
-START_TRIES = 3
+START_SECONDS = 15
+START_POLL = 0.1
+TAB_SECONDS = 10
 
 
 class Browser:
@@ -42,12 +44,9 @@ class Browser:
         self._loop = None
 
     async def _stop(self, driver) -> None:
-        process = driver._process
-        driver.stop()
+        await driver.stop()
         others = asyncio.all_tasks() - self._fetches - {asyncio.current_task()}
         await asyncio.wait_for(asyncio.gather(*others, return_exceptions=True), 5)
-        if process:
-            await asyncio.wait_for(process.wait(), 5)
 
     def _run(self, job):
         with self._guard:
@@ -60,22 +59,35 @@ class Browser:
     async def _start(self):
         if self._driver is not None:
             return self._driver
-        import nodriver
-        from nodriver.core import util
+        import zendriver
 
-        for _ in range(START_TRIES):
-            try:
-                self._driver = await nodriver.start(headless=True)
-                return self._driver
-            except Exception:
-                for orphan in list(util.get_registered_instances()):
-                    if orphan._process:
-                        try:
-                            await self._stop(orphan)
-                        except Exception:
-                            pass
-                    util.get_registered_instances().discard(orphan)
-        raise UpstreamError(f"Para buscar en {self.name} hace falta Google Chrome. Chrome no ha arrancado.")
+        try:
+            self._driver = await zendriver.start(headless=True, browser_connection_timeout=START_POLL,
+                                                 browser_connection_max_tries=round(START_SECONDS / START_POLL))
+        except Exception:
+            raise UpstreamError(f"Para buscar en {self.name} hace falta Google Chrome. "
+                                "Chrome no ha arrancado.") from None
+        return self._driver
+
+    async def _drop(self, driver) -> None:
+        if driver is None or self._driver is not driver:
+            return
+        self._driver = None
+        try:
+            await driver.stop()
+        except Exception:
+            pass
+
+    async def _open_tab(self):
+        async with self._opening:
+            for last in (False, True):
+                driver = await self._start()
+                try:
+                    return driver, await asyncio.wait_for(driver.get("about:blank", new_tab=True), TAB_SECONDS)
+                except Exception:
+                    await self._drop(driver)
+                    if last:
+                        raise
 
     def fetch(self, url: str) -> dict:
         wait = self.spacing - (time.monotonic() - self._last)
@@ -87,21 +99,19 @@ class Browser:
             self._last = time.monotonic()
 
     async def _fetch(self, url: str) -> dict:
-        from nodriver import cdp
+        from zendriver import cdp
 
         task = asyncio.current_task()
         self._fetches.add(task)
         task.add_done_callback(self._fetches.discard)
-        async with self._opening:
-            driver = await self._start()
-        tab, posts, answers, refused = None, set(), [], []
+        driver, tab, posts, answers, refused = None, None, set(), [], []
         done = asyncio.Event()
 
-        def sent(event):
+        async def sent(event):
             if self.api in event.request.url and event.request.method == "POST":
                 posts.add(event.request_id)
 
-        def received(event):
+        async def received(event):
             if event.type_ == cdp.network.ResourceType.DOCUMENT and event.response.status in (403, 429, 503):
                 refused.append(event.response.status)
                 done.set()
@@ -112,13 +122,12 @@ class Browser:
                 elif event.response.status == 200:
                     answers.append(event.request_id)
 
-        def finished(event):
+        async def finished(event):
             if event.request_id in answers:
                 done.set()
 
         try:
-            async with self._opening:
-                tab = await driver.get("about:blank", new_tab=True)
+            driver, tab = await self._open_tab()
             tab.add_handler(cdp.network.RequestWillBeSent, sent)
             tab.add_handler(cdp.network.ResponseReceived, received)
             tab.add_handler(cdp.network.LoadingFinished, finished)
@@ -149,8 +158,5 @@ class Browser:
                 try:
                     await tab.close()
                 except Exception:
-                    self._driver = None
-                    try:
-                        await self._stop(driver)
-                    except Exception:
-                        pass
+                    async with self._opening:
+                        await self._drop(driver)
