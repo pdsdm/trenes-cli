@@ -139,6 +139,61 @@ def compare(before: dict, after: dict, threshold_cents: int = 100, now: datetime
     return events
 
 
+def _trains(trip: dict, bookings: list[dict]) -> str:
+    legs = {d: planner.train_of(trip, d, key) for b in bookings for d, key in b["trains"].items()}
+    return ", ".join(f"{planner.DIRECTION_WORDS[d]} {legs[d].operator.capitalize()} {legs[d].leaves:%H:%M}"
+                     for d in planner.DIRECTIONS if legs.get(d))
+
+
+def reached(before: dict, after: dict, target_cents: int, alerted: dict[str, dict],
+            now: datetime | None = None) -> tuple[list[Event], dict[str, dict]]:
+    events, kept = [], {}
+    old_trips = {t["n"]: t for t in before["trips"]}
+    for new in after["trips"]:
+        number, free = str(new["n"]), planner.free_directions(new)
+        pending = planner.pending_bookings(new)
+        if new["skip"] or not free or now and _departed(new, now):
+            continue
+        about = {"out": new["out"], "back": new["back"], "legs": free}
+        last = alerted.get(number)
+        if last and any(last[k] != v for k, v in about.items()):
+            last = None
+        sure = planner.is_complete(new) and all(_status(new, d, b["operator"]) == "ok" for b in pending for d in b["trains"])
+        total = _cents(pending)
+        if sure and total > target_cents:
+            if last and any(_status(new, d, o) not in ANSWERED for d, o in last["operators"]):
+                kept[number] = last
+            continue
+        if not sure or last and total >= last["cents"]:
+            if last:
+                kept[number] = last
+            continue
+        kept[number] = {**about, "cents": total, "operators": [[d, b["operator"]] for b in pending for d in b["trains"]]}
+        old = old_trips.get(new["n"])
+        same = old and (old["out"], old["back"]) == (new["out"], new["back"]) and planner.free_directions(old) == free
+        was = _cents(planner.pending_bookings(old)) if same and planner.is_complete(old) else None
+        fell = was is not None and was > total
+        locked = planner.locked_bookings(new)
+        leg = f"la {planner.DIRECTION_WORDS[free[0]]} " if locked else ""
+        price = _price(new, pending)
+        change = f"baja de {_price(old, planner.pending_bookings(old))} a {price}" if fell else f"cuesta {price}"
+        saving = f" Ahorras {euros(was - total)}." if fell else ""
+        events.append(Event("target", new["n"], was, total,
+                            f"Viaje {new['n']} ({day_text(date.fromisoformat(new['out']))}): {leg}{change}. "
+                            f"Objetivo: {euros(target_cents)}.{saving} Trenes: {_trains(new, pending)}. "
+                            f"Revisa con `trenes ver {after['name']}`.", _cents(locked) or 0))
+    return events, kept
+
+
+def check(before: dict, after: dict, now: datetime | None = None) -> list[Event]:
+    events, settings = compare(before, after, now=now), after.get("watch", {})
+    if not (target := settings.get("target_cents")):
+        return events
+    hits, settings["alerted"] = reached(before, after, target, settings.get("alerted", {}), now)
+    done = {e.trip for e in hits}
+    return hits + [e for e in events if e.kind in ("sold_out", "lost") or e.kind == "found" and e.trip not in done]
+
+
 def notify(title: str, body: str) -> bool:
     title, body = title.replace("\0", ""), body.replace("\0", "")
     if sys.platform == "darwin":

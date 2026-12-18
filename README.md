@@ -124,6 +124,7 @@ trenes historial casa
 trenes aconsejar casa
 trenes aconsejar casa --viaje 2
 trenes vigilar casa --cada 6
+trenes vigilar casa --objetivo 30
 trenes vigilar casa --parar
 trenes calendario casa
 trenes interfaz casa
@@ -134,6 +135,7 @@ trenes interfaz casa
 - `historial` usa los precios que guardas con `plan`, `actualizar`, `iryo` y `vigilar`. No predice precios.
 - `aconsejar` compara cada tren pendiente con la mediana de los precios que has guardado: misma ruta, sentido, operador, viajeros y descuentos. Si hay datos, compara solo con la misma antelación, día de la semana y franja. Dice `Comprar` si el precio está un 10 % o más por debajo de la mediana, y `Caro` si está un 10 % o más por encima. Necesita 10 trenes que salen en 5 días distintos. No hace consultas: antes usa `trenes actualizar`.
 - `vigilar` usa launchd en macOS y cron en Linux. El ordenador tiene que estar encendido y conectado. `--una-vez` consulta ahora. Si ya has comprado un tramo, avisa de los cambios del otro.
+- `vigilar --objetivo 30` avisa una sola vez cuando el precio de un viaje llega a 30 € o menos, y otra vez si baja más. El precio es el del viaje en el plan, ida y vuelta, para todos los viajeros. Si ya has comprado un tramo, cuenta solo el otro. No avisa de otras subidas y bajadas, pero sí si un tren se agota. El objetivo queda guardado en el plan. `--objetivo 0` lo quita.
 - `calendario` crea un archivo `.ics` con los trenes pagados. `--todo` incluye los demás.
 - `interfaz` abre una pantalla para revisar y cambiar planes con el teclado. Las compras se hacen con `trenes comprar`.
 

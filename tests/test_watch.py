@@ -235,6 +235,68 @@ def test_pending_return_found_lost_and_sold_out(half):
     assert event.text.endswith("ya hay trenes para la vuelta, por 40,00\u00a0€")
 
 
+def aim(plan, cents):
+    plan["watch"] = {"target_cents": cents, "alerted": {}}
+    return plan
+
+
+def next_check(plan, market, **prices):
+    market.update(prices)
+    after = again(plan)
+    return after, watch.check(plan, after)
+
+
+def test_target_alerts_once_for_each_lower_price(plan, market):
+    plan, events = next_check(aim(plan, 7000), market, out=4500)
+    assert events == []
+    plan, (event,) = next_check(plan, market, out=2900)
+    assert (event.kind, event.before_cents, event.after_cents) == ("target", 8500, 6900)
+    text = event.text.replace("\xa0", " ")
+    assert text == ("Viaje 1 (vie 5 feb): baja de 85,00 € a 69,00 €. Objetivo: 70,00 €. Ahorras 16,00 €. "
+                    "Trenes: ida Ouigo 19:00, vuelta Ouigo 19:00. Revisa con `trenes ver finde`.")
+    for price, expected in ((2900, []), (3000, []), (2900, []), (2500, ["target"]), (5000, []), (2900, ["target"])):
+        plan, events = next_check(plan, market, out=price)
+        assert kinds(events) == expected
+
+
+def test_target_already_reached_at_the_first_check(plan, market):
+    _, (event,) = next_check(aim(plan, 9000), market)
+    assert event.kind == "target" and "cuesta 90,00" in event.text and "Ahorras" not in event.text
+
+
+def test_a_failed_search_neither_repeats_nor_hides_a_target_alert(plan, market):
+    plan, events = next_check(aim(plan, 7000), market, out=2900)
+    assert kinds(events) == ["target"]
+    failed = copy.deepcopy(plan)
+    trip = failed["trips"][0]
+    for direction in ("out", "back"):
+        trip["checks"][direction]["ouigo"]["status"] = "blocked"
+    assert watch.check(plan, failed) == []
+    trip["bookings"][0]["total_cents"] = 100
+    assert watch.check(plan, failed) == []
+    assert next_check(failed, market)[1] == []
+    fresh = aim(copy.deepcopy(failed), 7000)
+    assert kinds(next_check(fresh, market)[1]) == ["target"]
+
+
+def test_target_needs_every_leg_and_ignores_skipped_trips(plan, market):
+    market["out"] = 1000
+    for change in (lambda t: t.update(skip=True), lambda t: t["bookings"][0]["trains"].pop("back")):
+        after = again(aim(copy.deepcopy(plan), 9000))
+        change(after["trips"][0])
+        assert "target" not in kinds(watch.check(plan, after))
+
+
+def test_target_keeps_the_sold_out_alert(plan):
+    after = aim(sell(plan), 100)
+    assert "sold_out" in kinds(watch.check(plan, after))
+
+
+def test_target_counts_only_the_pending_leg(half, market):
+    _, (event,) = next_check(aim(half("out"), 3000), market, back=2000)
+    assert event.kind == "target" and event.after_cents == 2000 and event.locked_cents
+
+
 def test_compare_does_not_change_the_plans(plan, market):
     market["out"] = 1000
     after = again(plan)

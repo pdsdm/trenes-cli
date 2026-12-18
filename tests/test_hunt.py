@@ -293,6 +293,25 @@ def test_partial_budget_needs_acceptance(opened):
     assert result.exit_code == 1 and "Solo los viajes con precio cuestan" in " ".join(result.output.split())
 
 
+def test_watch_target_is_saved_and_alerts_once(opened, market, monkeypatch):
+    make()
+    sent = []
+    monkeypatch.setattr(cli.watch, "notify", lambda *text: sent.append(text) or True)
+    call("vigilar", "feb", "--una-vez", "--objetivo", "60")
+    assert not sent and store.load_plan("feb")["watch"]["target_cents"] == 6000
+    market.update(out=1500, back=1500)
+    assert "Objetivo: 60,00" in call("vigilar", "feb", "--una-vez").output and len(sent) == 1
+    assert "Sin cambios" in call("vigilar", "feb", "--una-vez").output and len(sent) == 1
+    monkeypatch.setattr(cli.shutil, "which", lambda name: "/bin/trenes")
+    monkeypatch.setattr(cli.watch, "schedule", lambda name, every, program: "Vale.")
+    monkeypatch.setattr(cli.watch, "scheduled", lambda: [cli.watch.Scheduled("feb", 6), cli.watch.Scheduled("gone", 6)])
+    assert "baja a 60,00" in " ".join(call("vigilar", "feb").output.split())
+    listed = call("vigilar").output
+    assert "feb: cada 6 horas, objetivo 60,00" in listed and "gone: cada 6 horas\n" in listed
+    call("vigilar", "feb", "--objetivo", "0")
+    assert "watch" not in store.load_plan("feb")
+
+
 def test_history_watch_and_calendar(opened, market, monkeypatch, tmp_path):
     make()
     sent = []

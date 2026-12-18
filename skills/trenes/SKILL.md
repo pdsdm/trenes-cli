@@ -22,6 +22,7 @@ Change the request into exact flags, run the CLI, and report the result.
 - "Llegar antes de las 23:00": `--llega-antes 23:00`.
 - "¿Es buen precio?", "¿compro ya?": `trenes aconsejar NAME --json`. It makes no searches, so run `trenes actualizar NAME` first. `verdict` is `low`, `normal`, `high` or `insufficient`, against the median of saved prices. It does not predict prices.
 - "Avísame si baja": `trenes vigilar NAME`. It installs a scheduled task on this computer, so ask first.
+- "Avísame si baja de 30 €": `trenes vigilar NAME --objetivo 30`. The price is for the full trip (both ways) and all travellers.
 - Ask only for a missing origin, destination or period.
 
 ## Commands

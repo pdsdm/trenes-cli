@@ -1476,6 +1476,9 @@ def give_advice(name: PlanName, trip: OneTrip = None, as_json: Json = False) -> 
 @app.command("vigilar")
 def watch_prices(name: Annotated[Optional[str], typer.Argument(metavar="[PLAN]")] = None,
                  every: Annotated[int, typer.Option("--cada", min=3, max=24, help="Horas entre consultas.")] = 6,
+                 target: Annotated[Optional[float], typer.Option(
+                     "--objetivo", "--target", min=0, help="Avisa cuando un viaje cuesta esto o menos, en euros y para todos "
+                     "los viajeros. Con 0 quitas el objetivo.")] = None,
                  stop: Annotated[bool, typer.Option("--parar", help="Deja de vigilar el plan.")] = False,
                  once: Annotated[bool, typer.Option("--una-vez", help="Consulta ahora y avisa si hay cambios.")] = False,
                  ) -> None:
@@ -1483,7 +1486,7 @@ def watch_prices(name: Annotated[Optional[str], typer.Argument(metavar="[PLAN]")
     if not name:
         items = watch.scheduled()
         for item in items:
-            print(f"{item.plan}: cada {item.every_hours} horas")
+            print(f"{item.plan}: cada {item.every_hours} horas{target_text(item.plan)}")
         if not items:
             print("No vigilas ningún plan. Empieza con `trenes vigilar PLAN`.")
         return
@@ -1496,11 +1499,34 @@ def watch_prices(name: Annotated[Optional[str], typer.Argument(metavar="[PLAN]")
         if not executable:
             raise UsageError("No encuentro el comando trenes. Instálalo con `uv tool install .`.")
         out.print(watch.schedule(doc["name"], every, executable))
+        if target is not None:
+            set_target(doc["name"], target)
+        if goal := target_text(doc["name"]):
+            out.print(f"Aviso si un viaje pendiente baja{goal.replace(', objetivo', ' a')} o menos. "
+                      f"Para quitarlo: `trenes vigilar {doc['name']} --objetivo 0`.")
         out.print(f"El ordenador tiene que estar encendido. Para terminar: `trenes vigilar {doc['name']} --parar`.")
         return
+    if target is not None:
+        set_target(doc["name"], target)
     finished = check_once(doc["name"])
     if finished:
         watch.unschedule(doc["name"])
+
+
+def target_text(name: str) -> str:
+    if not store.existing_plan(name):
+        return ""
+    cents = store.load_plan(name).get("watch", {}).get("target_cents")
+    return f", objetivo {euros(cents)}" if cents else ""
+
+
+def set_target(name: str, target: float) -> None:
+    with store.lock():
+        doc = store.load_plan(name)
+        doc.pop("watch", None)
+        if cents := round(target * 100):
+            doc["watch"] = {"target_cents": cents, "alerted": {}}
+        planner.save(doc)
 
 
 def check_once(name: str) -> bool:
@@ -1511,6 +1537,7 @@ def check_once(name: str) -> bool:
                 doc = store.load_plan(name)
                 before = copy.deepcopy(doc)
                 planner.refresh(doc, [t for t in doc["trips"] if not t["skip"]], progress)
+                events = watch.check(before, doc, now=datetime.now(MADRID))
                 planner.save(doc)
                 remember(doc)
             break
@@ -1518,12 +1545,12 @@ def check_once(name: str) -> bool:
             if time.monotonic() > deadline:
                 raise
             time.sleep(5)
-    events = watch.compare(before, doc, now=datetime.now(MADRID))
     for event in events:
         print(event.text)
     if events:
         more = f" Y {len(events) - 3} más." if len(events) > 3 else ""
-        watch.notify(f"trenes: {name}", " ".join(e.text for e in events[:3]) + more)
+        if not watch.notify(f"trenes: {name}", " ".join(e.text for e in events[:3]) + more):
+            err.print("[yellow]No he podido mostrar la notificación. El aviso está en este texto.[/yellow]")
     else:
         print("Sin cambios.")
     today = parse_day("hoy").isoformat()
