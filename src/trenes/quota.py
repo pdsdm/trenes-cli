@@ -35,9 +35,13 @@ def free_at() -> datetime | None:
     return sorted(asked)[-LIMIT] + PERIOD if len(asked) >= LIMIT else None
 
 
-def use() -> None:
+def use(force: bool = False) -> bool:
     with _guard:
-        _save([*_asked(), cache.now()])
+        asked = _asked()
+        if len(asked) >= LIMIT and not force:
+            return False
+        _save([*asked, cache.now()])
+        return True
 
 
 def block() -> None:

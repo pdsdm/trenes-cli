@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import json
+import threading
 import time
 
 from .errors import ApiChangedError, BlockedError, TrenesError, UpstreamError
@@ -11,12 +12,17 @@ START_TRIES = 3
 
 
 class Browser:
-    def __init__(self, name: str, api: str):
+    def __init__(self, name: str, api: str, spacing: float = SPACING):
         self.name = name
         self.api = api
+        self.spacing = spacing
         self._loop = None
+        self._thread = None
         self._driver = None
         self._last = 0.0
+        self._guard = threading.Lock()
+        self._opening = asyncio.Lock()
+        self._fetches: set[asyncio.Task] = set()
 
     def __enter__(self) -> "Browser":
         return self
@@ -26,25 +32,30 @@ class Browser:
             return
         if self._driver:
             try:
-                self._loop.run_until_complete(self._stop(self._driver))
+                self._run(self._stop(self._driver))
             except Exception:
                 pass
             self._driver = None
+        self._loop.call_soon_threadsafe(self._loop.stop)
+        self._thread.join()
         self._loop.close()
         self._loop = None
 
     async def _stop(self, driver) -> None:
         process = driver._process
         driver.stop()
-        others = [t for t in asyncio.all_tasks() if t is not asyncio.current_task()]
+        others = asyncio.all_tasks() - self._fetches - {asyncio.current_task()}
         await asyncio.wait_for(asyncio.gather(*others, return_exceptions=True), 5)
         if process:
             await asyncio.wait_for(process.wait(), 5)
 
     def _run(self, job):
-        if self._loop is None:
-            self._loop = asyncio.new_event_loop()
-        return self._loop.run_until_complete(job)
+        with self._guard:
+            if self._loop is None:
+                self._loop = asyncio.new_event_loop()
+                self._thread = threading.Thread(target=self._loop.run_forever, daemon=True)
+                self._thread.start()
+        return asyncio.run_coroutine_threadsafe(job, self._loop).result()
 
     async def _start(self):
         if self._driver is not None:
@@ -67,7 +78,7 @@ class Browser:
         raise UpstreamError(f"Para buscar en {self.name} hace falta Google Chrome. Chrome no ha arrancado.")
 
     def fetch(self, url: str) -> dict:
-        wait = SPACING - (time.monotonic() - self._last)
+        wait = self.spacing - (time.monotonic() - self._last)
         if wait > 0:
             time.sleep(wait)
         try:
@@ -78,7 +89,11 @@ class Browser:
     async def _fetch(self, url: str) -> dict:
         from nodriver import cdp
 
-        driver = await self._start()
+        task = asyncio.current_task()
+        self._fetches.add(task)
+        task.add_done_callback(self._fetches.discard)
+        async with self._opening:
+            driver = await self._start()
         tab, posts, answers, refused = None, set(), [], []
         done = asyncio.Event()
 
@@ -102,7 +117,8 @@ class Browser:
                 done.set()
 
         try:
-            tab = await driver.get("about:blank", new_tab=True)
+            async with self._opening:
+                tab = await driver.get("about:blank", new_tab=True)
             tab.add_handler(cdp.network.RequestWillBeSent, sent)
             tab.add_handler(cdp.network.ResponseReceived, received)
             tab.add_handler(cdp.network.LoadingFinished, finished)

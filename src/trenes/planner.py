@@ -12,6 +12,7 @@ from .stations import Station, iryo_serves, normalise, resolve
 PREFERENCES = ("best", "price", "fastest", "earliest", "latest")
 PREFERENCE_WORDS = {"mejor": "best", "precio": "price", "rapido": "fastest", "primero": "earliest", "ultimo": "latest"}
 DIRECTIONS = ("out", "back")
+IRYO_TABS = 4
 CENTS_PER_HOUR = 1200
 CENTS_PER_CHANGE = 1000
 CENTS_PER_BOOKING = 300
@@ -99,11 +100,11 @@ def search(requests: list[Request], operators: list[str], progress=lambda text: 
 
     def iryo_ask(browser, origin: Station, destination: Station, day: date, adults: int) -> SearchResult:
         if iryo_serves(origin, destination):
-            if not live and (free := quota.free_at()):
+            if not quota.use(force=live):
+                free = quota.free_at() or cache.now()
                 return SearchResult("iryo", day, "not_checked",
                                     message=f"Iryo limita las consultas. Repite el comando a partir de las "
                                             f"{free.astimezone(MADRID) + timedelta(minutes=1):%H:%M}.")
-            quota.use()
         result = iryo.search(browser, origin, destination, day, adults)
         if result.status == "blocked":
             quota.block()
@@ -145,8 +146,8 @@ def search(requests: list[Request], operators: list[str], progress=lambda text: 
     def iryo_all() -> None:
         jobs = [(i, d) for i, r in enumerate(requests) for d in DIRECTIONS if d == "out" or r.back]
         with iryo.browser() as browser:
-            for job in sorted(jobs, key=iryo_age):
-                iryo_one(browser, *job)
+            with ThreadPoolExecutor(IRYO_TABS) as pool:
+                list(pool.map(lambda job: iryo_one(browser, *job), sorted(jobs, key=iryo_age)))
 
     with ThreadPoolExecutor(3) as pool:
         jobs = [pool.submit(f) for name, f in (("renfe", renfe_all), ("ouigo", ouigo_all), ("iryo", iryo_all))

@@ -36,7 +36,7 @@ def link(origin: Station, destination: Station, day: date, adults: int = 1) -> s
 
 
 def browser() -> Browser:
-    return Browser("Iryo", API)
+    return Browser("Iryo", API, spacing=0)
 
 
 def parse(doc: dict, origin: Station, destination: Station) -> list[Train]:
