@@ -5,9 +5,10 @@ from datetime import date, timedelta
 import pytest
 from typer.testing import CliRunner
 
-from trenes import cli, copies as copied, planner, prices, store
+from trenes import cli, copies as copied, history, planner, prices, store
 from trenes.errors import UsageError
 from trenes.models import SearchResult
+from trenes.stations import resolve
 
 from test_iryo_pages import page
 
@@ -174,9 +175,22 @@ def test_wrong_options_do_not_search(web):
     assert not calls
 
 
-def test_month_does_not_save_history_or_plans(web):
+def test_month_saves_history_but_no_plans(web):
+    ask("--ida-y-vuelta", "--adultos", "2", "--operadores", "renfe,ouigo")
+    a, b = resolve("Madrid").code, resolve("Barcelona").code
+    for way in ((a, b), (b, a)):
+        assert {o: s.trains for o, s in history.route_summary(*way, 2, None).items()} == {"renfe": 28, "ouigo": 28}
+    assert not history.route_summary(a, b, 1, None)
+    assert store.plan_names() == []
+
+
+def test_a_month_gives_enough_data_for_advice(web):
+    run.invoke(cli.app, ["plan", "Madrid", "Barcelona", "--ida", "viernes@tarde", "--mes", "2027-02", "--nombre", "feb"])
+    before = run.invoke(cli.app, ["aconsejar", "feb"])
+    assert "Datos insuficientes" in before.output and "--mes 2027-02" in flat(before)
     ask()
-    assert sorted(p.name for p in store.home().iterdir()) == ["cache"]
+    items = json.loads(run.invoke(cli.app, ["aconsejar", "feb", "--json"]).stdout)["advice"]
+    assert len(items) == 4 and all(i["verdict"] != "insufficient" for i in items)
 
 
 def test_grid_fits_in_80_columns(web, monkeypatch):

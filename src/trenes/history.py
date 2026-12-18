@@ -135,16 +135,20 @@ def route_of(plan: dict, direction: str) -> tuple[str, str]:
 
 
 def record_plan(plan: dict, checked_at: datetime | None = None) -> int:
-    fallback = checked_at or datetime.now(timezone.utc)
-    adults, mix = plan["adults"], _mix(plan["adults"], plan.get("cards"))
+    return record([(*route_of(plan, direction), Train.from_dict(raw)) for trip in plan["trips"]
+                   for direction in DIRECTIONS for raw in trip["trains"].get(direction, [])],
+                  plan["adults"], plan.get("cards"), checked_at)
+
+
+def record(trains: list[tuple[str, str, Train]], adults: int, cards: list[str | None] | None,
+           checked_at: datetime | None = None) -> int:
+    fallback, mix = checked_at or datetime.now(timezone.utc), _mix(adults, cards)
     rows = []
-    for trip in plan["trips"]:
-        for direction in DIRECTIONS:
-            for train in map(Train.from_dict, trip["trains"].get(direction, [])):
-                if fare := train.cheapest:
-                    seen = datetime.fromisoformat(train.fetched_at) if train.fetched_at else fallback
-                    rows.append((train.key, *route_of(plan, direction), adults, mix, _stamp(seen), train.operator,
-                                 train.leaves.date().isoformat(), fare.total_cents, train.estimated))
+    for origin, destination, train in trains:
+        if fare := train.cheapest:
+            seen = datetime.fromisoformat(train.fetched_at) if train.fetched_at else fallback
+            rows.append((train.key, origin, destination, adults, mix, _stamp(seen), train.operator,
+                         train.leaves.date().isoformat(), fare.total_cents, train.estimated))
     if not rows:
         return 0
     with _open() as db:

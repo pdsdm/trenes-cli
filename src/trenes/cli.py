@@ -446,6 +446,9 @@ def month_view(origin: Origin, destination: Destination,
     ways = [(a, b), (b, a)] if both else [(a, b)]
     if copy_iryo:
         copy_iryo_days(ways, [days] * len(ways), fresh)
+    def keep(trains: list[tuple[str, str, Train]]) -> None:
+        save_history(lambda: history.record(trains, len(travellers), travellers))
+
     stats, start = cache.Stats(), time.monotonic()
     amount = len(days) * len(ways) * len(asked)
     count = 0
@@ -457,13 +460,14 @@ def month_view(origin: Origin, destination: Destination,
             status.update(f"Consultando {count} de {amount}")
 
         for x, y in ways:
-            found.append(prices.month_prices(x, y, days, hours_wanted, travellers, asked, direct, advance, fresh, stats))
+            found.append(prices.month_prices(x, y, days, hours_wanted, travellers, asked, direct, advance, fresh, stats,
+                                             keep))
     if complete and "iryo" in asked:
         def ask_iryo() -> None:
             for n, (x, y) in enumerate(ways):
                 if late := [r.day for r in prices.needs_iryo(found[n])]:
                     found[n] = prices.replace_iryo(found[n], prices.month_prices(
-                        x, y, late, hours_wanted, travellers, ["iryo"], direct, progress, False, stats))
+                        x, y, late, hours_wanted, travellers, ["iryo"], direct, progress, False, stats, keep))
 
         fill_iryo(lambda: sum(len(prices.needs_iryo(rows)) for rows in found), ask_iryo)
     if times:
@@ -508,8 +512,12 @@ def open_search(operator: str, a, b, day: date, back: date | None, cards: list[s
 
 
 def remember(plan: dict) -> None:
+    save_history(lambda: history.record_plan(plan))
+
+
+def save_history(save: Callable[[], int]) -> None:
     try:
-        history.record_plan(plan)
+        save()
     except TrenesError as error:
         err.print(f"[yellow]No he guardado el historial: {escape(error.message)}[/yellow]")
 
@@ -1468,6 +1476,11 @@ def give_advice(name: PlanName, trip: OneTrip = None, as_json: Json = False) -> 
         out.print(table)
         if any(not item.reference for item in items):
             out.print(f"Hacen falta precios de {advice.MIN_TRAINS} trenes de {advice.MIN_DAYS} días, del mismo operador y sentido.")
+            a, b = planner.stations(doc)
+            both = " --ida-y-vuelta" if any(t["back"] for t in doc["trips"]) else ""
+            who = f" --para {','.join(doc['people'])}" if doc["people"] else ""
+            out.print(f"Guarda más precios con `trenes precios '{title_name(a.name)}' '{title_name(b.name)}' "
+                      f"--mes {items[0].train.leaves:%Y-%m}{both}{who}`, con los mismos viajeros.")
         out.print(f"Detalle: `trenes aconsejar {doc['name']} --viaje {items[0].trip}`.")
     out.print("Es una comparación con los precios que has guardado. No predice si bajarán.")
     print_ages({o: [i.train.fetched_at for i in items if i.train.operator == o and i.train.fetched_at] for o in OPERATORS})
