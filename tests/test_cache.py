@@ -264,3 +264,40 @@ def test_purchase_check_ignores_the_limit_and_the_copies(web):
     request = planner.Request(MADRID, BARCELONA, DAY, None, Window(), Window(), [None])
     result = planner.search([request], ["iryo"], live=True)[0]["out"][0]
     assert result.trains[0].cheapest.total_cents == 9000
+
+
+@pytest.fixture
+def no_wait(web, monkeypatch):
+    waits = []
+
+    def wait(left):
+        if quota.free_at():
+            web.clock += quota.PERIOD
+        waits.append(left)
+        return True
+    monkeypatch.setattr(cli, "wait_for_iryo", wait)
+    return waits
+
+
+def test_complete_month_fills_every_day(web, no_wait):
+    result = call("precios", "Madrid", "Barcelona", "--mes", "2027-02", "--operadores", "renfe,iryo", "--completo", "--json")
+    rows = json.loads(result.stdout)["out"]
+    assert {r["operators"][2]["status"] for r in rows} == {"price"} and no_wait == [16, 4]
+    assert web.calls.count("renfe") == web.calls.count("iryo") == 28
+
+
+def test_complete_plan_and_refresh_fill_every_trip(web, no_wait):
+    call("plan", "Madrid", "Barcelona", "--ida", "vie", "--vuelta", "dom", "--desde", "2027-02-01", "--hasta",
+         "2027-03-31", "--nombre", "a", "--operadores", "renfe,iryo", "--completo")
+    trips = store.load_plan("a")["trips"]
+    assert len(trips) == 8 and not any(map(planner.needs_iryo, trips)) and web.calls.count("iryo") == 16
+    web.clock += timedelta(hours=13)
+    call("actualizar", "a", "--completo")
+    assert not any(map(planner.needs_iryo, store.load_plan("a")["trips"])) and web.calls.count("iryo") == 32
+    assert web.calls.count("renfe") == 32
+
+
+def test_complete_stops_when_iryo_always_fails(web, no_wait):
+    web.status = "upstream_unavailable"
+    call("precios", "Madrid", "Barcelona", "--mes", "2027-02", "--operadores", "iryo", "--completo")
+    assert len(no_wait) == 2

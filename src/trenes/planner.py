@@ -249,13 +249,21 @@ def apply_results(plan: dict, trip: dict, results: dict) -> None:
     choose(plan, trip)
 
 
+def needs_iryo(trip: dict) -> bool:
+    today, oldest = schedule.today().isoformat(), cache.now() - cache.IRYO_VALID_FOR
+    return not trip["skip"] and any(
+        iryo_missing(trip, d) or any(t["operator"] == "iryo" and t.get("fetched_at")
+                                     and datetime.fromisoformat(t["fetched_at"]) <= oldest for t in trip["trains"][d])
+        for d in free_directions(trip) if trip[d] >= today)
+
+
 def refresh(plan: dict, trips: list[dict], progress=lambda text: None, fresh: bool = True,
-            stats: cache.Stats | None = None) -> None:
+            stats: cache.Stats | None = None, operators: list[str] | None = None) -> None:
     update_cards(plan)
     now = schedule.today().isoformat()
     jobs = [(t, [d for d in free_directions(t) if t[d] >= now]) for t in trips]
     jobs = [(t, wanted) for t, wanted in jobs if wanted]
-    for (trip, _), results in zip(jobs, search_trips(plan, jobs, plan["operators"], progress, fresh, stats)):
+    for (trip, _), results in zip(jobs, search_trips(plan, jobs, operators or plan["operators"], progress, fresh, stats)):
         apply_results(plan, trip, results)
 
 

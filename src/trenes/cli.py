@@ -18,7 +18,7 @@ from rich.console import Console
 from rich.markup import escape
 from rich.table import Table
 
-from . import __version__, cache, copies, discounts, flexible, history, ics, optimizer, planner, prices, purchase, store, watch
+from . import __version__, cache, copies, discounts, flexible, history, ics, optimizer, planner, prices, purchase, quota, store, watch
 from .errors import TrenesError, UsageError
 from .models import OPERATORS, Train, adults_text, euros, useful
 from .operators import iryo as iryo_shop
@@ -46,6 +46,8 @@ Operators = Annotated[Optional[str], typer.Option("--operadores", "--operators",
 Fresh = Annotated[bool, typer.Option("--actualizar", "--fresh", help="Consulta otra vez, sin usar los precios "
                                      "guardados: 15 minutos, o 12 horas en Iryo.")]
 CopyIryo = Annotated[bool, typer.Option("--iryo", help="Abre las páginas de Iryo para que las copies.")]
+Complete = Annotated[bool, typer.Option("--completo", "--complete", help="Espera y sigue hasta tener todos los precios "
+                                        "de Iryo. Un mes tarda alrededor de 1 hora.")]
 Times = Annotated[bool, typer.Option("--tiempos", "--timing", help="Muestra el número de consultas y lo que tardan.")]
 Origin = Annotated[str, typer.Argument(metavar="ORIGEN")]
 Destination = Annotated[str, typer.Argument(metavar="DESTINO")]
@@ -221,6 +223,40 @@ def print_times(stats: cache.Stats, start: float) -> None:
               f"Tiempo local: {max(0, total - stats.waited):.2f} s.")
 
 
+def wait_for_iryo(left: int) -> bool:
+    try:
+        with err.status("") as status:
+            while free := quota.free_at():
+                status.update(f"Iryo: faltan {left} consultas. Sigo a las {moment_text(free + timedelta(minutes=1))}. "
+                              "Ctrl+C para parar.")
+                time.sleep(min(10, max(1, (free - cache.now()).total_seconds())))
+    except KeyboardInterrupt:
+        err.print("He parado. Los precios consultados están guardados.")
+        return False
+    return True
+
+
+def fill_iryo(missing: Callable[[], int], ask: Callable[[], None]) -> None:
+    left, stuck = missing(), 0
+    while left and stuck < 2 and wait_for_iryo(left):
+        ask()
+        now = missing()
+        left, stuck = now, 0 if now < left else stuck + 1
+
+
+def complete_plan(name: str) -> dict:
+    def ask() -> None:
+        with store.lock():
+            doc = store.load_plan(name)
+            planner.refresh(doc, list(filter(planner.needs_iryo, doc["trips"])), progress, False, operators=["iryo"])
+            planner.save(doc)
+            remember(doc)
+
+    if "iryo" in store.load_plan(name)["operators"]:
+        fill_iryo(lambda: sum(map(planner.needs_iryo, store.load_plan(name)["trips"])), ask)
+    return store.load_plan(name)
+
+
 @command("buscar", "search")
 def search(origin: Origin, destination: Destination,
            day: Annotated[Optional[str], typer.Option("--fecha", "--date", "-d",
@@ -391,7 +427,7 @@ def month_view(origin: Origin, destination: Destination,
                                                     help="Una línea por día, con cada operador.")] = False,
                people: For = None, adults: Adults = None, cards: Discounts = None, direct: Direct = False,
                operators: Operators = None,
-               copy_iryo: CopyIryo = False,
+               copy_iryo: CopyIryo = False, complete: Complete = False,
                fresh: Fresh = False, times: Times = False, as_json: Json = False) -> None:
     """Muestra el precio más bajo de cada día de un mes."""
     if not month:
@@ -417,6 +453,14 @@ def month_view(origin: Origin, destination: Destination,
 
         for x, y in ways:
             found.append(prices.month_prices(x, y, days, hours_wanted, travellers, asked, direct, advance, fresh, stats))
+    if complete and "iryo" in asked:
+        def ask_iryo() -> None:
+            for n, (x, y) in enumerate(ways):
+                if late := [r.day for r in prices.needs_iryo(found[n])]:
+                    found[n] = prices.replace_iryo(found[n], prices.month_prices(
+                        x, y, late, hours_wanted, travellers, ["iryo"], direct, progress, False, stats))
+
+        fill_iryo(lambda: sum(len(prices.needs_iryo(rows)) for rows in found), ask_iryo)
     if times:
         print_times(stats, start)
     quotes = [q for rows in found for r in rows for q in r.quotes]
@@ -534,7 +578,7 @@ def show_plan(plan: dict) -> None:
                   f"Actualízalo con `trenes actualizar {plan['name']}`.[/yellow]")
     unchecked = [t for t in active if any(planner.iryo_missing(t, d) for d in planner.free_directions(t))]
     if unchecked:
-        out.print(f"Faltan precios de Iryo. Repite `trenes actualizar {plan['name']}` dentro de 30 minutos, "
+        out.print(f"Faltan precios de Iryo. Búscalos con `trenes actualizar {plan['name']} --completo`, "
                   f"o cópialos de su web con `trenes iryo {plan['name']}`.")
     for trip in active:
         for note in planner.gaps(trip):
@@ -598,10 +642,12 @@ def plan(origin: Origin, destination: Destination,
          direct: Direct = False, operators: Operators = None,
          name: Annotated[Optional[str], typer.Option("--nombre", "--name", help="Nombre del plan.")] = None,
          replace: Annotated[bool, typer.Option("--reemplazar", "--replace", help="Cambia un plan que ya existe.")] = False,
-         fresh: Fresh = False, times: Times = False, as_json: Json = False) -> None:
+         complete: Complete = False, fresh: Fresh = False, times: Times = False, as_json: Json = False) -> None:
     """Planifica el mismo viaje en muchas fechas."""
     doc = create_plan(origin, destination, outbound, inbound, month, start, end, people, adults, cards, max_price, prefer,
                       arrive, direct, operators, name, replace, fresh, times)
+    if complete:
+        doc = complete_plan(doc["name"])
     emit(doc) if as_json else show_plan(doc)
 
 
@@ -660,13 +706,15 @@ def edit(name: PlanName, trip: TripNumber,
 
 
 @command("actualizar", "refresh")
-def refresh(name: PlanName, as_json: Json = False) -> None:
+def refresh(name: PlanName, complete: Complete = False, as_json: Json = False) -> None:
     """Busca otra vez los viajes sin comprar."""
     with store.lock():
         doc = store.load_plan(name)
         planner.refresh(doc, [t for t in doc["trips"] if not t["skip"]], progress)
         planner.save(doc)
         remember(doc)
+    if complete:
+        doc = complete_plan(doc["name"])
     emit(doc) if as_json else show_plan(doc)
 
 

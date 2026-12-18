@@ -90,6 +90,15 @@ def month_prices(origin: Station, destination: Station, days: list[date], window
     return rows
 
 
+def needs_iryo(rows: list[DayPrice]) -> list[DayPrice]:
+    return [r for r in rows if r.quote("iryo").status in ("not_checked", "failed")]
+
+
+def replace_iryo(rows: list[DayPrice], new: list[DayPrice]) -> list[DayPrice]:
+    fresh = {r.day: r.quote("iryo") for r in new}
+    return [DayPrice(r.day, [fresh.get(r.day, q) if q.operator == "iryo" else q for q in r.quotes]) for r in rows]
+
+
 def cheapest(rows: list[DayPrice]) -> list[DayPrice]:
     low = min((r.best.total_cents for r in rows if r.best), default=None)
     return [r for r in rows if r.best and r.best.total_cents == low]
