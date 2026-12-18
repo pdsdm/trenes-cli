@@ -39,9 +39,11 @@ def web(monkeypatch, train):
         return SearchResult(operator, day, "ok", [train(operator, day, "18:00", "21:00", found)])
 
     monkeypatch.setattr(planner.renfe, "Client", Nothing)
-    monkeypatch.setattr(planner.ouigo, "Browser", Nothing)
+    monkeypatch.setattr(planner.ouigo, "browser", Nothing)
+    monkeypatch.setattr(planner.iryo, "browser", Nothing)
     monkeypatch.setattr(planner.renfe, "search", lambda client, a, b, day, adults, window: answer("renfe", day, a))
     monkeypatch.setattr(planner.ouigo, "search", lambda browser, a, b, day, back, cards: [answer("ouigo", day, a)])
+    monkeypatch.setattr(planner.iryo, "search", lambda browser, a, b, day, adults: answer("iryo", day, a))
     monkeypatch.setattr("trenes.schedule.today", lambda: date(2027, 1, 20))
     return calls, special
 
@@ -58,13 +60,13 @@ def flat(result):
     return " ".join(result.output.split())
 
 
-def test_month_asks_renfe_and_ouigo_once_for_each_day(web):
+def test_month_asks_each_operator_once_for_each_day(web):
     calls, special = web
     special["ouigo", 9] = 2130
     result = ask()
     assert result.exit_code == 0
-    assert sorted(c[0] for c in calls) == ["ouigo"] * 28 + ["renfe"] * 28
-    assert "Sin consultar: iryo." in flat(result) and "Añade --iryo" in flat(result)
+    assert sorted(c[0] for c in calls) == ["iryo"] * 28 + ["ouigo"] * 28 + ["renfe"] * 28
+    assert "Sin consultar" not in flat(result)
 
 
 def test_month_can_ask_only_renfe(web):
@@ -127,7 +129,7 @@ def test_round_trip_shows_both_directions(web):
     calls, _ = web
     found = data("--ida-y-vuelta")
     assert len(found["out"]) == len(found["back"]) == 28
-    assert len(calls) == 112 and len({c[1] for c in calls}) == 2
+    assert len(calls) == 168 and len({c[1] for c in calls}) == 2
 
 
 def test_discount_is_estimated(web):
@@ -174,6 +176,7 @@ def test_grid_fits_in_80_columns(web, monkeypatch):
 @pytest.fixture
 def copies(web, monkeypatch):
     state = {"answers": [], "opened": []}
+    web[1].update({("iryo", d): "upstream_unavailable" for d in range(1, 29)})
     monkeypatch.setattr(cli, "need_terminal", lambda command: None)
     monkeypatch.setattr(cli, "clipboard", lambda: "")
     monkeypatch.setattr(cli, "iryo_answer", lambda seen: (state["answers"].pop(0), ""))
@@ -189,7 +192,7 @@ def test_iryo_copies_join_the_month_and_stay_for_later(copies):
     copies["answers"] = [page(7), page(5), "t"]
     text = flat(ask("--iryo"))
     assert len(copies["opened"]) == 8
-    assert "Ida dom 7 feb: 15 trenes" in text and "iryo (26 días)" in text
+    assert "Ida dom 7 feb: 15 trenes" in text and "iryo: ha fallado" in text
     quotes = iryo_quotes()
     assert [d for d, q in quotes.items() if q["status"] == "price"] == ["2027-02-05", "2027-02-07"]
     copies["answers"] = ["t"]
@@ -212,7 +215,7 @@ def test_old_iryo_copies_are_ignored(copies, monkeypatch):
     copies["answers"] = [page(5), "t"]
     ask("--iryo")
     monkeypatch.setattr(copied, "VALID_FOR", timedelta(0))
-    assert iryo_quotes()["2027-02-05"]["status"] == "not_checked"
+    assert iryo_quotes()["2027-02-05"]["status"] == "failed"
 
 
 def test_a_copy_is_shared_with_the_other_commands(copies):
@@ -223,7 +226,7 @@ def test_a_copy_is_shared_with_the_other_commands(copies):
     run.invoke(cli.app, ["plan", "Madrid", "Barcelona", "--ida", "viernes@cualquiera", "--vuelta", "domingo@cualquiera",
                          "--mes", "2027-02", "--nombre", "feb"])
     checks = [t["checks"][d]["iryo"]["status"] for t in store.load_plan("feb")["trips"] for d in ("out", "back")]
-    assert checks == ["ok", "ok"] + ["not_checked"] * 6
+    assert checks == ["ok", "ok"] + ["upstream_unavailable"] * 6
 
 
 def test_copies_of_a_plan_keep_the_price_of_one_person(copies):

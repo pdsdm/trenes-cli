@@ -33,7 +33,10 @@ class Check:
 
 
 def _age(trains: dict[str, Train]) -> str | None:
-    oldest = min(datetime.fromisoformat(t.fetched_at) for t in trains.values())
+    moments = [datetime.fromisoformat(t.fetched_at) for t in trains.values() if t and t.fetched_at]
+    if not moments:
+        return None
+    oldest = min(moments)
     hours = int((datetime.now(timezone.utc) - oldest).total_seconds() // 3600)
     if hours < IRYO_HOURS:
         return None
@@ -46,13 +49,14 @@ def age(trip: dict, booking: dict) -> str | None:
 
 def check(plan: dict, trip: dict, booking: dict) -> Check:
     trains = trains_of(trip, booking)
-    if booking["operator"] != "iryo":
-        results = planner.search_trips(plan, [(trip, list(booking["trains"]))], [booking["operator"]])[0]
-        for direction, key in booking["trains"].items():
-            result = results[direction][0]
-            if result.status not in ("ok", "no_trains"):
-                return Check(None, {}, f"no se ha podido comprobar el precio. {result.message or result.status}")
-            trains[direction] = next((t for t in result.trains if t.key == key), None)
+    results = planner.search_trips(plan, [(trip, list(booking["trains"]))], [booking["operator"]])[0]
+    for direction, key in booking["trains"].items():
+        result = results[direction][0]
+        if result.status not in ("ok", "no_trains"):
+            if booking["operator"] == "iryo" and trains[direction]:
+                continue
+            return Check(None, {}, f"no se ha podido comprobar el precio. {result.message or result.status}")
+        trains[direction] = next((t for t in result.trains if t.key == key), None)
     if any(t is None or t.cheapest is None for t in trains.values()):
         return Check(None, {}, "el tren está completo o ya no existe")
     now = datetime.now(timezone.utc)
@@ -66,7 +70,7 @@ def check(plan: dict, trip: dict, booking: dict) -> Check:
             return Check(total, trains, f"la {planner.DIRECTION_WORDS[direction]} cuesta ahora "
                                         f"{euros(train.cheapest.total_cents)}, más que el máximo")
     old = _age(trains) if booking["operator"] == "iryo" else None
-    warning = f"copiaste el precio de Iryo hace {old}" if old else None
+    warning = f"el precio de Iryo es de hace {old}" if old else None
     return Check(total, trains, warning=warning)
 
 

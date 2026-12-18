@@ -46,6 +46,10 @@ class Web:
         self.calls.append("renfe")
         return self.answer("renfe", day)
 
+    def iryo(self, browser, origin, destination, day, adults):
+        self.calls.append("iryo")
+        return self.answer("iryo", day)
+
     def ouigo(self, browser, origin, destination, day, back, cards):
         self.calls.append("ouigo")
         return [self.answer("ouigo", d) for d in (day, back) if d]
@@ -55,9 +59,11 @@ class Web:
 def web(monkeypatch, train):
     fake = Web(train)
     monkeypatch.setattr(planner.renfe, "Client", Nothing)
-    monkeypatch.setattr(planner.ouigo, "Browser", Nothing)
+    monkeypatch.setattr(planner.ouigo, "browser", Nothing)
+    monkeypatch.setattr(planner.iryo, "browser", Nothing)
     monkeypatch.setattr(planner.renfe, "search", fake.renfe)
     monkeypatch.setattr(planner.ouigo, "search", fake.ouigo)
+    monkeypatch.setattr(planner.iryo, "search", fake.iryo)
     monkeypatch.setattr(cache, "now", lambda: fake.clock)
     monkeypatch.setattr("trenes.schedule.today", lambda: date(2027, 1, 20))
     return fake
@@ -184,7 +190,7 @@ def test_equal_requests_at_the_same_time_ask_once():
 
 
 def test_search_command_shows_the_time_and_the_copy(web):
-    args = ("buscar", "Madrid", "Barcelona", "-d", "2027-02-05")
+    args = ("buscar", "Madrid", "Barcelona", "-d", "2027-02-05", "--operadores", "renfe,ouigo")
     first = " ".join(call(*args).output.split())
     assert "Precios consultados: renfe 10:00, ouigo 10:00." in first and "Son precios guardados" not in first
     web.clock += timedelta(minutes=5)
@@ -200,7 +206,8 @@ def test_plan_uses_copies_and_the_rest_asks_again(web, monkeypatch):
     monkeypatch.setattr(cli, "need_terminal", lambda command: None)
     monkeypatch.setattr(cli.webbrowser, "open", lambda url: True)
     monkeypatch.setattr(cli.watch, "notify", lambda *text: True)
-    make = ("plan", "Madrid", "Barcelona", "--ida", "vie", "--desde", "2027-02-05", "--hasta", "2027-02-05")
+    make = ("plan", "Madrid", "Barcelona", "--ida", "vie", "--desde", "2027-02-05", "--hasta", "2027-02-05",
+            "--operadores", "renfe,ouigo")
     call(*make, "--nombre", "a")
     web.clock += timedelta(minutes=5)
     call(*make, "--nombre", "b")

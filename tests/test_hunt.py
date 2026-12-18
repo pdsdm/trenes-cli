@@ -178,7 +178,7 @@ def test_browser_failure_is_an_upstream_error(monkeypatch):
     async def broken():
         return Broken()
 
-    with ouigo.Browser() as browser:
+    with ouigo.browser() as browser:
         monkeypatch.setattr(browser, "_start", broken)
         with pytest.raises(UpstreamError):
             browser.fetch("https://example.test")

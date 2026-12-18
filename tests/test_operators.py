@@ -71,6 +71,18 @@ def test_ouigo_parse(fixture):
         ouigo.parse({"outbound": [{}]}, "outbound")
 
 
+def test_iryo_parse(fixture):
+    trains = iryo.parse(fixture("iryo"), MADRID, BARCELONA)
+    assert [(t.departure, t.arrival, t.available) for t in trains] == [
+        ("2027-01-15T06:09:00+01:00", "2027-01-15T09:25:00+01:00", True),
+        ("2027-01-15T07:12:00+01:00", "2027-01-15T10:20:00+01:00", False)]
+    assert [(f.name, f.total_cents) for f in trains[0].fares] == [
+        ("Inicial", 3110), ("Inicial Superior", 3710), ("Infinita", 5401), ("Infinita Bistró", 7462)]
+    assert trains[0].service == "0609" and trains[1].cheapest is None
+    with pytest.raises(ApiChangedError):
+        iryo.parse({"data": {}}, MADRID, BARCELONA)
+
+
 def test_ouigo_link(train):
     a, b = train("ouigo", DAY, "16:00", "19:00", 100), train("ouigo", date(2027, 2, 7), "20:00", "23:00", 100)
     query = parse_qs(urlsplit(ouigo.link(MADRID, BARCELONA, DAY, date(2027, 2, 7),

@@ -56,6 +56,10 @@ def merge_prices(fresh: dict, trips: list[dict]) -> dict:
         for new in trips:
             trip = planner.trip_number(plan, new["n"])
             for direction in planner.free_directions(trip):
+                if new["checks"][direction].get("iryo", {}).get("status") != "not_checked":
+                    trip["trains"][direction] = new["trains"][direction]
+                    trip["checks"][direction] = new["checks"][direction]
+                    continue
                 kept = [t for t in trip["trains"][direction] if t["operator"] == "iryo"]
                 trip["trains"][direction] = [t for t in new["trains"][direction] if t["operator"] != "iryo"] + kept
                 trip["checks"][direction] = {**new["checks"][direction], **{

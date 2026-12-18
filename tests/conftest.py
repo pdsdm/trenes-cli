@@ -14,6 +14,17 @@ def home(tmp_path, monkeypatch):
     return tmp_path
 
 
+@pytest.fixture(autouse=True)
+def no_chrome(monkeypatch):
+    from trenes import browser
+    from trenes.errors import UpstreamError
+
+    async def refuse(self):
+        raise UpstreamError("Los tests no abren Chrome.")
+
+    monkeypatch.setattr(browser.Browser, "_start", refuse)
+
+
 @pytest.fixture
 def fixture():
     return lambda name: json.loads((Path(__file__).parent / "fixtures" / f"{name}.json").read_text())

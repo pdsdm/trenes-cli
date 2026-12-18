@@ -1,0 +1,136 @@
+{
+ "data": {
+  "offer": {
+   "commercial_proposals": {
+    "names": [
+     {
+      "name": "Inicial",
+      "products": [
+       "PT_FLEX2"
+      ]
+     },
+     {
+      "name": "Infinita",
+      "products": [
+       "PS_CFFLEX2"
+      ]
+     },
+     {
+      "name": "Infinita Bistró",
+      "products": [
+       "PI_GRFLEX2"
+      ]
+     },
+     {
+      "name": "Inicial Superior",
+      "products": [
+       "PS_FLEX2"
+      ]
+     }
+    ]
+   },
+   "travels": [
+    {
+     "direction": "outbound",
+     "routes": [
+      {
+       "id": "0:RDA|06061|IRYO|2027-01-15|2027-01-15T06:09|2027-01-15T09:25;60000;71801",
+       "bundle_availability": {
+        "logical_availability": true,
+        "availability": true
+       },
+       "legs": [
+        {
+         "service_name": "06061",
+         "departure_station": {
+          "timezone": "Europe/Madrid",
+          "_u_i_c_station_code": "60000",
+          "departure_timestamp": "2027-01-15T06:09:00+0100"
+         },
+         "arrival_station": {
+          "timezone": "Europe/Madrid",
+          "arrival_timestamp": "2027-01-15T09:25:00+0100",
+          "_u_i_c_station_code": "71801"
+         },
+         "id": "0:RDA|06061|IRYO|2027-01-15|2027-01-15T06:09|2027-01-15T09:25;60000;71801"
+        }
+       ],
+       "bundles": [
+        {
+         "price": 54.01,
+         "product_family_id": "IF02",
+         "items": [
+          {
+           "product_code": "PS_CFFLEX2"
+          }
+         ]
+        },
+        {
+         "price": 31.1,
+         "product_family_id": "IQ01",
+         "items": [
+          {
+           "product_code": "PQ_FLEX2"
+          }
+         ]
+        },
+        {
+         "price": 37.1,
+         "product_family_id": "IN01",
+         "items": [
+          {
+           "product_code": "PS_FLEX2"
+          }
+         ]
+        },
+        {
+         "price": 31.1,
+         "product_family_id": "IN02",
+         "items": [
+          {
+           "product_code": "PT_FLEX2"
+          }
+         ]
+        },
+        {
+         "price": 74.62,
+         "product_family_id": "IF01",
+         "items": [
+          {
+           "product_code": "PI_GRFLEX2"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "id": "0:RDA|06071|IRYO|2027-01-15|2027-01-15T07:12|2027-01-15T10:20;60000;71801",
+       "bundle_availability": {
+        "logical_availability": false,
+        "availability": false
+       },
+       "legs": [
+        {
+         "service_name": "06071",
+         "departure_station": {
+          "timezone": "Europe/Madrid",
+          "_u_i_c_station_code": "60000",
+          "departure_timestamp": "2027-01-15T07:12:00+0100"
+         },
+         "arrival_station": {
+          "timezone": "Europe/Madrid",
+          "arrival_timestamp": "2027-01-15T10:20:00+0100",
+          "_u_i_c_station_code": "71801"
+         },
+         "id": "0:RDA|06071|IRYO|2027-01-15|2027-01-15T07:12|2027-01-15T10:20;60000;71801"
+        }
+       ],
+       "bundles": []
+      }
+     ]
+    }
+   ]
+  }
+ },
+ "messages": []
+}

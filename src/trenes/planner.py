@@ -5,9 +5,9 @@ from datetime import date, datetime, timezone
 from . import cache, copies, discounts, schedule, store
 from .errors import UsageError
 from .models import OPERATORS, SearchResult, Train, euros
-from .operators import ouigo, renfe
+from .operators import iryo, ouigo, renfe
 from .schedule import MADRID, Rule, Window, parse_day, parse_time
-from .stations import Station, iryo_serves, normalise, resolve
+from .stations import Station, normalise, resolve
 
 PREFERENCES = ("best", "price", "fastest", "earliest", "latest")
 PREFERENCE_WORDS = {"mejor": "best", "precio": "price", "rapido": "fastest", "primero": "earliest", "ultimo": "latest"}
@@ -19,6 +19,7 @@ DIRECTION_WORDS = {"out": "ida", "back": "vuelta"}
 STATUS_WORDS = {"not_checked": "sin consultar", "blocked": "consulta rechazada", "upstream_unavailable": "no responde",
                 "api_changed": "formato cambiado"}
 VALID_STATUS = ("ok", "no_trains", "not_served", "not_checked")
+ANSWERED = ("ok", "no_trains", "not_served")
 LOCKED = ("opened", "paid", "unknown")
 
 
@@ -81,7 +82,7 @@ def search(requests: list[Request], operators: list[str], progress=lambda text: 
             client.close()
 
     def ouigo_all() -> None:
-        with ouigo.Browser() as browser:
+        with ouigo.browser() as browser:
             for index, r in enumerate(requests):
                 if is_stopped("ouigo", index, DIRECTIONS):
                     continue
@@ -96,18 +97,39 @@ def search(requests: list[Request], operators: list[str], progress=lambda text: 
                     found[index][direction].append(result)
                 progress(f"Ouigo {r.day}")
 
-    with ThreadPoolExecutor(2) as pool:
-        jobs = [pool.submit(f) for name, f in (("renfe", renfe_all), ("ouigo", ouigo_all)) if name in operators]
+    def iryo_all() -> None:
+        with iryo.browser() as browser:
+            for index, r in enumerate(requests):
+                for direction, pair, day, window in (("out", (r.origin, r.destination), r.day, r.out_window),
+                                                     ("back", (r.destination, r.origin), r.back, r.back_window)):
+                    if not day or is_stopped("iryo", index, (direction,)):
+                        continue
+                    result = copies.find(*pair, day, window, r.cards)
+                    if result is None:
+                        key = ["iryo", pair[0].code, pair[1].code, day.isoformat(), r.adults]
+                        result = session.get(key, lambda: [iryo.search(browser, *pair, day, r.adults)])[0]
+                        note_refusal(result)
+                        result.trains = [t for t in result.trains if window.contains(t.leaves)]
+                        for train in result.trains:
+                            discounts.estimate(train, r.cards, discounts.is_abroad(*pair))
+                        if result.status == "ok" and not result.trains:
+                            result.status = "no_trains"
+                    found[index][direction].append(result)
+                    progress(f"Iryo {day}")
+
+    with ThreadPoolExecutor(3) as pool:
+        jobs = [pool.submit(f) for name, f in (("renfe", renfe_all), ("ouigo", ouigo_all), ("iryo", iryo_all))
+                if name in operators]
         for job in jobs:
             job.result()
-    for r, results in zip(requests, found):
-        for direction, pair, day, window in (("out", (r.origin, r.destination), r.day, r.out_window),
-                                             ("back", (r.destination, r.origin), r.back, r.back_window)):
-            if day and "iryo" in operators:
-                status = "not_checked" if iryo_serves(*pair) else "not_served"
-                results[direction].append(copies.find(*pair, day, window, r.cards) or SearchResult("iryo", day, status))
+    for results in found:
+        for direction in DIRECTIONS:
             results[direction].sort(key=lambda x: OPERATORS.index(x.operator))
     return found
+
+
+def iryo_missing(trip: dict, direction: str) -> bool:
+    return trip["checks"][direction].get("iryo", {}).get("status", "not_served") not in ANSWERED
 
 
 def stations(plan: dict) -> tuple[Station, Station]:
@@ -181,7 +203,7 @@ def apply_results(plan: dict, trip: dict, results: dict) -> None:
     for direction in free_directions(trip):
         for result in results[direction]:
             old = [t for t in trip["trains"][direction] if t["operator"] == result.operator]
-            if result.operator == "iryo" and old:
+            if result.operator == "iryo" and old and result.status == "not_checked":
                 continue
             if old and result.status not in VALID_STATUS:
                 trip["checks"][direction][result.operator] = {"status": result.status, "message": result.message}

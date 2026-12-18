@@ -288,9 +288,7 @@ def search(origin: Origin, destination: Destination,
         if discounts.is_abroad(a, b) and any(c in discounts.FAMILY for c in travellers):
             out.print("[dim]Renfe no da el descuento de familia numerosa entre España y Francia.[/dim]")
         for r in found[direction]:
-            if r.status == "not_checked" and open_page != "iryo":
-                out.print(f"{label('iryo')}: los precios solo están en su web. Añade --iryo para copiarlos.")
-            elif r.status not in ("ok", "not_served", "not_checked", "no_trains"):
+            if r.status not in ("ok", "not_served", "not_checked", "no_trains"):
                 out.print(f"{label(r.operator)}: {escape(r.message or r.status)}")
             elif r.message and r.status != "not_served":
                 out.print(f"[dim]{escape(r.message)}[/dim]")
@@ -362,8 +360,6 @@ def print_month(rows: list[prices.DayPrice], title: str, asked: list[str], detai
         names = [label(o) + (f" ({days} días)" if (days := sum(r.quote(o).status == "not_checked" for r in rows)) < len(rows)
                              else "") for o in missing]
         out.print(f"Sin consultar: {', '.join(names)}. Pueden tener precios más bajos.")
-    if "iryo" in missing:
-        out.print("Iryo no deja consultar sus precios de forma automática. Añade --iryo para copiarlos de su web.")
 
 
 def copy_iryo_days(ways: list[tuple[Station, Station]], days: list[list[date]], fresh: bool) -> None:
@@ -406,7 +402,7 @@ def month_view(origin: Origin, destination: Destination,
     if copy_iryo:
         copy_iryo_days(ways, [days] * len(ways), fresh)
     stats, start = cache.Stats(), time.monotonic()
-    amount = len(days) * len(ways) * len([o for o in asked if o != "iryo"])
+    amount = len(days) * len(ways) * len(asked)
     count = 0
     found = []
     with err.status(f"Consultando 0 de {amount}") as status:
@@ -531,11 +527,10 @@ def show_plan(plan: dict) -> None:
     old = [str(t["n"]) for t in active for bk in t["bookings"] if bk["state"] == "planned" and purchase.age(t, bk)]
     if old:
         out.print(f"[yellow]Precio de Iryo antiguo en: {', '.join(dict.fromkeys(old))}. "
-                  f"Cópialo otra vez con `trenes iryo {plan['name']} --otra-vez`.[/yellow]")
-    unchecked = [t for t in active if any(t["checks"][d].get("iryo", {}).get("status") == "not_checked"
-                                          for d in planner.free_directions(t))]
+                  f"Actualízalo con `trenes actualizar {plan['name']}`.[/yellow]")
+    unchecked = [t for t in active if any(planner.iryo_missing(t, d) for d in planner.free_directions(t))]
     if unchecked:
-        out.print(f"Faltan los precios de Iryo. Añádelos con `trenes iryo {plan['name']}`.")
+        out.print(f"Faltan los precios de Iryo. Cópialos de su web con `trenes iryo {plan['name']}`.")
     for trip in active:
         for note in planner.gaps(trip):
             if "sin consultar" not in note:
@@ -733,7 +728,7 @@ def iryo_pages(doc: dict, trip: int | None, only_above: float | None, again: boo
             continue
         for direction in planner.free_directions(item):
             status = item["checks"][direction].get("iryo", {}).get("status")
-            if status == "not_served" or (status != "not_checked" and not again):
+            if status == "not_served" or (status in planner.ANSWERED and not again):
                 continue
             x, y = (a, b) if direction == "out" else (b, a)
             pages.append(IryoPage(item["n"], direction, x, y, parse_day(item[direction])))
@@ -918,7 +913,7 @@ def run_booking(doc: dict, item: dict, booking: dict, no_wait: bool, advice: str
             f"{title}: el precio ha pasado de {euros(approved)} a {euros(now)}. ¿Continuar?")):
         problem = f"el precio ha pasado de {euros(approved)} a {euros(now)}"
     if not problem and checked.warning and (no_wait or not confirm(f"{title}: {checked.warning}. ¿Continuar?")):
-        problem = f"{checked.warning}. Cópialo otra vez con `trenes iryo {doc['name']} --otra-vez`"
+        problem = f"{checked.warning}. Actualízalo con `trenes actualizar {doc['name']}`"
     if problem:
         if no_wait:
             raise UsageError(f"{title}: {problem}. {advice}")
@@ -1237,7 +1232,7 @@ def print_failed(failed: list[str]) -> None:
 
 
 def print_iryo_gap(explored: list[flexible.TripOptions]) -> None:
-    if any(o.trip["checks"][d].get("iryo", {}).get("status") == "not_checked"
+    if any(planner.iryo_missing(o.trip, d)
            for x in explored for o in x.options if o.moved for d in planner.free_directions(o.trip)):
         out.print("Faltan precios de Iryo en algunas fechas. Cópialos con `trenes precios ORIGEN DESTINO --mes MES --iryo`.")
 

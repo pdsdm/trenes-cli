@@ -5,10 +5,11 @@ import sys
 from datetime import date, datetime, time, timedelta, timezone
 from urllib.parse import quote
 
-from ..errors import UsageError
-from ..models import Fare, Train
+from ..browser import Browser
+from ..errors import ApiChangedError, TrenesError, UsageError
+from ..models import Fare, SearchResult, Train
 from ..schedule import MADRID, MONTHS, day_text
-from ..stations import IRYO_CODES, Station, names, normalise
+from ..stations import IRYO_CODES, Station, iryo_serves, names, normalise
 
 BASE = "https://iryo.eu/es/booking/travels"
 CLIENT = "eyJjbGllbnRJZCI6ImIyYyIsImNoYW5uZWwiOiIiLCJpc1JlcXVlc3RQYXJhbSI6dHJ1ZX0%3D"
@@ -18,6 +19,7 @@ CITY_ALIASES = {"alacant": "alicante"}
 FARE_NAMES = re.compile(r"(?:(?:inicial|singular|infinita|bistro|desde|eur) ?)*")
 NOT_A_FARE = re.compile(r"\b(?:complet[oa]s?|agotad[oa]s?|sin plazas|no disponible|ahorra|anade|mascota|extras?)\b")
 MAX_MINUTES = 8 * 60
+API = "api.iryo.eu/b2c/availability/search"
 
 
 def link(origin: Station, destination: Station, day: date, adults: int = 1) -> str:
@@ -31,6 +33,51 @@ def link(origin: Station, destination: Station, day: date, adults: int = 1) -> s
             f"&destination={encode({'uicStationCode': b, 'uicCountryCode': '71'})}&discount=%5B%5D"
             f"&payWithPoints=false&currency=&travels={encode(travels)}&tripDirection=outbound"
             f"&tripIntention=forLeisure&passengerHSelected=false&client={CLIENT}")
+
+
+def browser() -> Browser:
+    return Browser("Iryo", API)
+
+
+def parse(doc: dict, origin: Station, destination: Station) -> list[Train]:
+    trains = []
+    try:
+        offer = doc["data"]["offer"]
+        labels = {product: n["name"] for n in offer["commercial_proposals"]["names"] for product in n["products"]}
+        for travel in offer["travels"]:
+            for route in travel["routes"]:
+                legs = route["legs"]
+                leaves = datetime.strptime(legs[0]["departure_station"]["departure_timestamp"], "%Y-%m-%dT%H:%M:%S%z")
+                arrives = datetime.strptime(legs[-1]["arrival_station"]["arrival_timestamp"], "%Y-%m-%dT%H:%M:%S%z")
+                fares = {}
+                for bundle in route.get("bundles") or []:
+                    name = labels.get(bundle["items"][0]["product_code"])
+                    if name and bundle.get("price") is not None:
+                        fare = Fare(name, round(bundle["price"] * 100), bundle["product_family_id"])
+                        if name not in fares or fare.total_cents < fares[name].total_cents:
+                            fares[name] = fare
+                available = bool(route["bundle_availability"]["availability"]) and bool(fares)
+                trains.append(Train(
+                    "iryo", f"{leaves.astimezone(MADRID):%H%M}", "iryo", leaves.isoformat(), arrives.isoformat(),
+                    origin.name, destination.name, len(legs) - 1, available,
+                    sorted(fares.values(), key=lambda f: f.total_cents), route["id"]))
+    except (KeyError, TypeError, ValueError, IndexError, AttributeError):
+        raise ApiChangedError("La respuesta de Iryo tiene un formato inesperado.") from None
+    return sorted(trains, key=lambda t: t.leaves)
+
+
+def search(browser: Browser, origin: Station, destination: Station, day: date, adults: int) -> SearchResult:
+    if not iryo_serves(origin, destination):
+        return SearchResult("iryo", day, "not_served", message="Iryo no hace esta ruta.")
+    try:
+        trains = parse(browser.fetch(link(origin, destination, day, adults)), origin, destination)
+    except TrenesError as err:
+        return SearchResult("iryo", day, err.kind, message=err.message)
+    now = datetime.now(timezone.utc)
+    trains = [t for t in trains if t.leaves > now and t.leaves.astimezone(MADRID).date() == day]
+    for train in trains:
+        train.fetched_at = now.isoformat(timespec="seconds")
+    return SearchResult("iryo", day, "ok" if trains else "no_trains", trains)
 
 
 def make_train(origin: Station, destination: Station, day: date, leaves: time, arrives: time,
