@@ -52,6 +52,14 @@ trenes plan Madrid Barcelona --ida viernes@tarde --vuelta domingo@noche --mes fe
 trenes interfaz feb
 ```
 
+Los comandos también tienen nombres en inglés:
+
+```sh
+trenes search Madrid Barcelona -d friday --after 16:00
+trenes plan Madrid Barcelona --out friday@afternoon --back sunday@night --month 2027-02 --for ana --name feb
+trenes buy feb
+```
+
 Si haces el mismo viaje cada mes, guarda ese plan como perfil. `usar` crea el plan del mes siguiente:
 
 ```sh
