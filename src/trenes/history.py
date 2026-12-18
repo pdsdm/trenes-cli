@@ -50,6 +50,15 @@ class Change:
 
 
 @dataclass(frozen=True)
+class Seen:
+    train: str
+    leaves: datetime
+    observed: datetime
+    cents: int
+    estimated: bool
+
+
+@dataclass(frozen=True)
 class Bucket:
     days: str
     median_cents: int
@@ -120,7 +129,7 @@ def _moment(text: str) -> datetime:
     return datetime.fromisoformat(text).astimezone(MADRID)
 
 
-def _route(plan: dict, direction: str) -> tuple[str, str]:
+def route_of(plan: dict, direction: str) -> tuple[str, str]:
     pair = plan["origin"], plan["destination"]
     return pair if direction == "out" else pair[::-1]
 
@@ -134,7 +143,7 @@ def record_plan(plan: dict, checked_at: datetime | None = None) -> int:
             for train in map(Train.from_dict, trip["trains"].get(direction, [])):
                 if fare := train.cheapest:
                     seen = datetime.fromisoformat(train.fetched_at) if train.fetched_at else fallback
-                    rows.append((train.key, *_route(plan, direction), adults, mix, _stamp(seen), train.operator,
+                    rows.append((train.key, *route_of(plan, direction), adults, mix, _stamp(seen), train.operator,
                                  train.leaves.date().isoformat(), fare.total_cents, train.estimated))
     if not rows:
         return 0
@@ -169,7 +178,7 @@ def changes(plan: dict) -> list[Change]:
             rows = db.execute(
                 "SELECT observed, cents, estimated FROM observations WHERE train = ? AND origin = ? "
                 "AND destination = ? AND adults = ? AND cards = ? ORDER BY observed",
-                (key, *_route(plan, direction), adults, mix)).fetchall()
+                (key, *route_of(plan, direction), adults, mix)).fetchall()
             if not rows:
                 continue
             prices = [cents for _, cents, _ in rows]
@@ -183,8 +192,23 @@ def _bucket(days: int) -> str | None:
     return next(name for name, last in BUCKETS if last is None or days <= last) if days >= 0 else None
 
 
-def _typical(trains: dict[str, list[int]]) -> int:
+def lead(departure: date, observed: datetime) -> str | None:
+    return _bucket((departure - observed.astimezone(MADRID).date()).days)
+
+
+def typical(trains: dict[str, list[int]]) -> int:
     return round(median(median(prices) for prices in trains.values()))
+
+
+def seen(origin_code: str, destination_code: str, operator: str, adults: int,
+         cards: list[str | None] | None) -> list[Seen]:
+    with _open() as db:
+        rows = db.execute(
+            "SELECT train, observed, cents, estimated FROM observations "
+            "WHERE origin = ? AND destination = ? AND adults = ? AND cards = ? AND operator = ?",
+            (origin_code, destination_code, adults, _mix(adults, cards), operator)).fetchall()
+    return [Seen(key, datetime.fromisoformat(key[-16:]), _moment(observed), cents, bool(estimated))
+            for key, observed, cents, estimated in rows]
 
 
 def route_summary(origin_code: str, destination_code: str, adults: int,
@@ -203,11 +227,11 @@ def route_summary(origin_code: str, destination_code: str, adults: int,
         groups = defaultdict(lambda: defaultdict(list))
         for key, departure, observed, cents, _ in mine:
             trains[key].append(cents)
-            if name := _bucket((date.fromisoformat(departure) - _moment(observed).date()).days):
+            if name := lead(date.fromisoformat(departure), _moment(observed)):
                 groups[name][key].append(cents)
-        buckets = [Bucket(name, _typical(groups[name]), len(groups[name]), sum(map(len, groups[name].values())))
+        buckets = [Bucket(name, typical(groups[name]), len(groups[name]), sum(map(len, groups[name].values())))
                    for name, _ in BUCKETS if name in groups]
-        summary[operator] = OperatorSummary(operator, min(row[3] for row in mine), _typical(trains), len(trains),
+        summary[operator] = OperatorSummary(operator, min(row[3] for row in mine), typical(trains), len(trains),
                                             len(mine), any(row[4] for row in mine), buckets)
     return summary
 

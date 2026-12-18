@@ -76,6 +76,7 @@ trenes comprar feb
 | `trenes optimizar` | Busca los viajes más cómodos dentro de un presupuesto |
 | `trenes cambios` | Busca fechas cercanas más baratas para un plan |
 | `trenes historial` | Muestra cómo han cambiado los precios |
+| `trenes aconsejar` | Dice si un precio es bajo, normal o caro |
 | `trenes vigilar` | Consulta los precios cada pocas horas y avisa |
 | `trenes interfaz` | Abre los planes en una pantalla interactiva |
 | `trenes comprar` | Abre cada compra lista para que pagues |
@@ -107,7 +108,7 @@ trenes marcar feb --viaje 1 --estado pagado --localizador ABC123
 - `buscar` y `plan` guardan los precios de Renfe y Ouigo durante 15 minutos, igual que `precios`. Los de Iryo se guardan 12 horas. Si repites la misma búsqueda, la CLI usa esos precios y muestra la hora de la consulta. Con `--actualizar` consulta otra vez. `trenes actualizar`, `vigilar` y `comprar` siempre consultan otra vez. En Iryo, `actualizar` y `vigilar` usan el precio guardado si llegan al [límite](#límites).
 - `--tiempos` muestra el número de consultas y lo que tardan.
 - Los totales son para todos los viajeros.
-- `--json` funciona en `buscar`, `precios`, `plan`, `ver`, `editar`, `actualizar`, `planes` y `estaciones`. Los precios van en céntimos.
+- `--json` funciona en `buscar`, `precios`, `plan`, `ver`, `editar`, `actualizar`, `aconsejar`, `planes` y `estaciones`. Los precios van en céntimos.
 
 </details>
 
@@ -120,6 +121,8 @@ trenes plan Madrid Barcelona --ida viernes@tarde --vuelta domingo@tarde --mes fe
 trenes comparar casa
 trenes optimizar casa --presupuesto 250 --aplicar
 trenes historial casa
+trenes aconsejar casa
+trenes aconsejar casa --viaje 2
 trenes vigilar casa --cada 6
 trenes vigilar casa --parar
 trenes calendario casa
@@ -129,6 +132,7 @@ trenes interfaz casa
 - `--presupuesto` es para todo el plan y todos los viajeros. `optimizar` busca menos horas, menos transbordos y menos pagos sin pasar de ese total. Sin `--aplicar` solo muestra el resultado. Si faltan precios, muestra un subtotal y los viajes pendientes. Para guardar un plan incompleto, añade `--aplicar --parcial`. Si ya has comprado un tramo, conserva esa compra y solo cambia el otro.
 - `--llega-antes` es la última hora de llegada de cada trayecto. `editar` tampoco acepta un tren que llega más tarde.
 - `historial` usa los precios que guardas con `plan`, `actualizar`, `iryo` y `vigilar`. No predice precios.
+- `aconsejar` compara cada tren pendiente con la mediana de los precios que has guardado: misma ruta, sentido, operador, viajeros y descuentos. Si hay datos, compara solo con la misma antelación, día de la semana y franja. Dice `Comprar` si el precio está un 10 % o más por debajo de la mediana, y `Caro` si está un 10 % o más por encima. Necesita 10 trenes que salen en 5 días distintos. No hace consultas: antes usa `trenes actualizar`.
 - `vigilar` usa launchd en macOS y cron en Linux. El ordenador tiene que estar encendido y conectado. `--una-vez` consulta ahora. Si ya has comprado un tramo, avisa de los cambios del otro.
 - `calendario` crea un archivo `.ics` con los trenes pagados. `--todo` incluye los demás.
 - `interfaz` abre una pantalla para revisar y cambiar planes con el teclado. Las compras se hacen con `trenes comprar`.
