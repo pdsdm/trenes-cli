@@ -1,0 +1,41 @@
+from datetime import date, timedelta
+
+from . import planner, schedule, store
+from .errors import UsageError
+
+COPIED = ("origin", "destination", "out", "back", "people", "max_price_cents", "prefer", "operators", "direct",
+          "arrive_by", "flexible")
+SAME_WEEK = timedelta(days=3)
+
+
+def load(name: str) -> tuple[str, dict]:
+    saved = store.profiles()
+    found = next((n for n in saved if n.casefold() == name.casefold()), None)
+    if not found:
+        raise UsageError(f"No hay ningún perfil {name!r}. Perfiles: {', '.join(saved) or 'ninguno'}.")
+    return found, saved[found]
+
+
+def from_plan(plan: dict, budget_cents: int | None, target_cents: int | None) -> dict:
+    target = target_cents if target_cents is not None else plan.get("watch", {}).get("target_cents")
+    return {**{k: plan[k] for k in COPIED if k in plan}, "cards": planner.saved_cards(plan),
+            "budget_cents": budget_cents or None, "target_cents": target or None}
+
+
+def plans_of(name: str, profile: dict) -> list[dict]:
+    plans = map(store.load_plan, store.plan_names())
+    return [p for p in plans if p.get("profile") == name
+            and (p["origin"], p["destination"]) == (profile["origin"], profile["destination"])]
+
+
+def next_month(plans: list[dict]) -> str:
+    today = schedule.today()
+    last = max((date.fromisoformat(t["out"]) for p in plans for t in p["trips"]), default=None)
+    if not last or (last.year, last.month) < (today.year, today.month):
+        return f"{today:%Y-%m}"
+    return f"{last.replace(day=1) + timedelta(days=31):%Y-%m}"
+
+
+def planned(plans: list[dict], day: date) -> str | None:
+    return next((p["name"] for p in plans for t in p["trips"]
+                 if abs(date.fromisoformat(t["out"]) - day) <= SAME_WEEK), None)

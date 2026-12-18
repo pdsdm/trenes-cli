@@ -81,6 +81,14 @@ def save_people(data: dict[str, dict]) -> None:
     write_json(home() / "people.json", data)
 
 
+def profiles() -> dict[str, dict]:
+    return read_json(home() / "profiles.json", {})
+
+
+def save_profiles(data: dict[str, dict]) -> None:
+    write_json(home() / "profiles.json", data)
+
+
 def pick_people(text: str | None) -> list[str]:
     if not text:
         return []

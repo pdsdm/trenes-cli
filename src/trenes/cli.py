@@ -18,8 +18,8 @@ from rich.console import Console
 from rich.markup import escape
 from rich.table import Table
 
-from . import (__version__, advice, cache, copies, discounts, flexible, history, ics, optimizer, planner, prices, purchase,
-               quota, store, watch)
+from . import (__version__, advice, cache, copies, discounts, flexible, history, ics, optimizer, planner, prices, profiles,
+               purchase, quota, store, watch)
 from .errors import TrenesError, UsageError
 from .models import OPERATORS, Train, adults_text, euros, useful
 from .operators import iryo as iryo_shop
@@ -34,6 +34,9 @@ app = typer.Typer(no_args_is_help=True, add_completion=False, rich_markup_mode=N
 people_app = typer.Typer(no_args_is_help=True, help="Viajeros guardados en este ordenador.")
 app.add_typer(people_app, name="personas")
 app.add_typer(people_app, name="people", hidden=True)
+profiles_app = typer.Typer(no_args_is_help=True, help="Viajes que se repiten cada mes.")
+app.add_typer(profiles_app, name="perfiles")
+app.add_typer(profiles_app, name="profiles", hidden=True)
 out = Console(highlight=False)
 err = Console(stderr=True, highlight=False)
 
@@ -602,7 +605,8 @@ def show_plan(plan: dict) -> None:
 def create_plan(origin: str, destination: str, outbound: str | None, inbound: str | None, month: str | None,
                 start: str | None, end: str | None, people: str | None, adults: int | None, cards: str | None,
                 max_price: float | None, prefer: str, arrive: str | None, direct: bool, operators: str | None,
-                name: str | None, replace: bool, fresh: bool, times: bool, **extra: object) -> dict:
+                name: str | None, replace: bool, fresh: bool, times: bool,
+                planned: Callable[[date], str | None] = lambda day: None, **extra: object) -> dict:
     if not outbound:
         raise UsageError("Falta la ida. Por ejemplo: --ida viernes@tarde")
     if bool(month) == bool(start and end):
@@ -613,6 +617,11 @@ def create_plan(origin: str, destination: str, outbound: str | None, inbound: st
     days = expand(go, ret, first, last)
     if not days:
         raise UsageError("Ninguna fecha de este periodo cumple la regla.")
+    taken = {day: other for day, _ in days if (other := planned(day))}
+    days = [(day, ret) for day, ret in days if day not in taken]
+    if not days:
+        raise UsageError(f"Esas fechas ya están en: {', '.join(dict.fromkeys(taken.values()))}. "
+                         "Elige otro mes con --mes, o usa `trenes actualizar`.")
     if len(days) > 31:
         raise UsageError("Un plan admite 31 viajes como máximo. Usa un periodo más corto.")
     ids, travellers = party(people, adults, cards)
@@ -1073,6 +1082,100 @@ def people_remove(person: Annotated[str, typer.Argument(metavar="ALIAS")]) -> No
         raise UsageError(f"No hay nadie con el alias {person!r}.")
     store.save_people(data)
     print(f"{person} quitado.")
+
+
+@command("guardar", "save", group=profiles_app)
+def profile_save(profile: Annotated[str, typer.Argument(metavar="PERFIL", help="Nombre corto, por ejemplo casa.")],
+                 name: PlanName,
+                 budget: Annotated[Optional[float], typer.Option(
+                     "--presupuesto", "--budget", min=0, help="Euros al mes, para todos los viajeros.")] = None,
+                 target: Annotated[Optional[float], typer.Option(
+                     "--objetivo", "--target", min=0, help="Precio de un viaje para `trenes vigilar`, en euros.")] = None) -> None:
+    """Guarda las opciones de un plan para repetirlas."""
+    with store.lock():
+        doc, saved = store.load_plan(name), store.profiles()
+        title = next((n for n in saved if n.casefold() == profile.casefold()), store.check_name(profile))
+        saved[title] = profiles.from_plan(doc, *(None if x is None else round(x * 100) for x in (budget, target)))
+        doc["profile"] = title
+        store.save_profiles(saved)
+        planner.save(doc)
+    print(f"Perfil {title} guardado con las opciones de {doc['name']}. Crea el mes siguiente con `trenes perfiles usar {title}`.")
+
+
+def profile_text(profile: dict) -> str:
+    a, b = planner.stations(profile)
+    days = "ida {} {}".format(*rule_text(profile["out"]))
+    days += ", vuelta {} {}".format(*rule_text(profile["back"])) if profile["back"] else ""
+    who = ", ".join(profile["people"]) or who_text(profile["cards"])
+    parts = [f"{title_name(a.name)} → {title_name(b.name)}", days, who]
+    parts += [f"{word} {euros(profile[key])}" for word, key in (("presupuesto", "budget_cents"), ("objetivo", "target_cents"))
+              if profile[key]]
+    return ", ".join(parts)
+
+
+def rule_text(text: str) -> tuple[str, str]:
+    rule = Rule.parse(text)
+    return WEEKDAYS[rule.weekday], str(rule.window)
+
+
+@command("lista", "list", group=profiles_app)
+def profile_list(as_json: Json = False) -> None:
+    """Lista los perfiles."""
+    saved = store.profiles()
+    if as_json:
+        return emit(saved)
+    if not saved:
+        print("No hay perfiles. Guarda uno con `trenes perfiles guardar PERFIL PLAN`.")
+    for title, profile in saved.items():
+        print(f"{title}: {profile_text(profile)}")
+
+
+@command("quitar", "remove", group=profiles_app)
+def profile_remove(profile: Annotated[str, typer.Argument(metavar="PERFIL")]) -> None:
+    """Quita un perfil. Sus planes se conservan."""
+    with store.lock():
+        title, _ = profiles.load(profile)
+        store.save_profiles({k: v for k, v in store.profiles().items() if k != title})
+    print(f"Perfil {title} quitado. Sus planes se conservan.")
+
+
+@command("usar", "use", group=profiles_app)
+def profile_use(profile: Annotated[str, typer.Argument(metavar="PERFIL")],
+                month: Annotated[Optional[str], typer.Option(
+                    "--mes", "--month", help="febrero o 2027-02. Por defecto, el mes siguiente al último plan.")] = None,
+                name: Annotated[Optional[str], typer.Option("--nombre", "--name", help="Nombre del plan.")] = None,
+                complete: Complete = False, fresh: Fresh = False, as_json: Json = False) -> None:
+    """Crea el plan de otro mes con las opciones de un perfil."""
+    title, saved = profiles.load(profile)
+    made = profiles.plans_of(title, saved)
+    month = month or profiles.next_month(made)
+    people = ",".join(saved["people"]) or None
+    cards = None if people else ",".join(card or "ninguno" for card in saved["cards"])
+    limit = saved["max_price_cents"]
+    extra = {"flexible": saved["flexible"]} if saved.get("flexible") else {}
+    doc = create_plan(saved["origin"], saved["destination"], saved["out"], saved["back"], month, None, None, people,
+                      None if people else len(saved["cards"]), cards, limit / 100 if limit else None, saved["prefer"],
+                      saved.get("arrive_by"), saved.get("direct", False), ",".join(saved["operators"]),
+                      name or f"{title}-{month_range(month)[0]:%Y-%m}", False, fresh, False,
+                      planned=lambda day: profiles.planned(made, day), profile=title, **extra)
+    if complete:
+        doc = complete_plan(doc["name"])
+    if as_json:
+        return emit(doc)
+    show_plan(doc)
+    if saved["budget_cents"]:
+        print_budget(doc, saved["budget_cents"])
+    if saved["target_cents"]:
+        out.print(f"Para recibir avisos: `trenes vigilar {doc['name']} --objetivo {saved['target_cents'] / 100:g}`.")
+
+
+def print_budget(doc: dict, budget: int) -> None:
+    spent = sum(planner.total(t) or 0 for t in doc["trips"])
+    out.print(f"Presupuesto: {euros(budget)}. " + (
+        f"Faltan {euros(spent - budget)}. Busca otra combinación con `trenes optimizar {doc['name']} "
+        f"--presupuesto {budget / 100:g}`." if spent > budget else
+        f"Quedan {euros(budget - spent)}." if all(map(planner.is_complete, doc["trips"])) else
+        "No sé si el plan cabe: hay viajes sin precio."))
 
 
 def saved_option(plan: dict, outcome: optimizer.Outcome) -> None:

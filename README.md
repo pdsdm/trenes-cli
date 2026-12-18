@@ -52,6 +52,13 @@ trenes plan Madrid Barcelona --ida viernes@tarde --vuelta domingo@noche --mes fe
 trenes interfaz feb
 ```
 
+Si haces el mismo viaje cada mes, guarda ese plan como perfil. `usar` crea el plan del mes siguiente:
+
+```sh
+trenes perfiles guardar casa feb --presupuesto 250 --objetivo 30
+trenes perfiles usar casa
+```
+
 Abre las compras:
 
 ```sh
@@ -82,6 +89,7 @@ trenes comprar feb
 | `trenes comprar` | Abre cada compra lista para que pagues |
 | `trenes marcar` | Apunta a mano el resultado de una compra |
 | `trenes calendario` | Crea un archivo `.ics` con los trenes pagados |
+| `trenes perfiles` | Repite los mismos viajes otro mes |
 | `trenes personas` | Gestiona los viajeros guardados |
 
 `trenes COMANDO --help` muestra todas las opciones. Los nombres en inglés (`search`, `buy`, `--back`…) también funcionan.
@@ -136,6 +144,7 @@ trenes interfaz casa
 - `aconsejar` compara cada tren pendiente con la mediana de los precios que has guardado: misma ruta, sentido, operador, viajeros y descuentos. Si hay datos, compara solo con la misma antelación, día de la semana y franja. Dice `Comprar` si el precio está un 10 % o más por debajo de la mediana, y `Caro` si está un 10 % o más por encima. Necesita 10 trenes que salen en 5 días distintos. No hace consultas: antes usa `trenes actualizar`. Si faltan datos, `trenes precios` con la misma ruta y los mismos viajeros guarda los de un mes.
 - `vigilar` usa launchd en macOS y cron en Linux. El ordenador tiene que estar encendido y conectado. `--una-vez` consulta ahora. Si ya has comprado un tramo, avisa de los cambios del otro.
 - `vigilar --objetivo 30` avisa una sola vez cuando el precio de un viaje llega a 30 € o menos, y otra vez si baja más. El precio es el del viaje en el plan, ida y vuelta, para todos los viajeros. Si ya has comprado un tramo, cuenta solo el otro. No avisa de otras subidas y bajadas, pero sí si un tren se agota. El objetivo queda guardado en el plan. `--objetivo 0` lo quita.
+- `perfiles guardar` copia la ruta, los días, las franjas, los viajeros y las demás opciones de un plan, pero no los trenes elegidos. `perfiles usar casa` crea `casa-2027-03` y no repite las semanas que ya están en otro plan del perfil. Con `--mes` eliges el mes. No cambia los planes anteriores, no compra y no activa `vigilar`: muestra el comando. Usa el descuento actual de cada persona guardada.
 - `calendario` crea un archivo `.ics` con los trenes pagados. `--todo` incluye los demás.
 - `interfaz` abre una pantalla para revisar y cambiar planes con el teclado. Las compras se hacen con `trenes comprar`.
 
@@ -246,7 +255,7 @@ Después pide, por ejemplo: «Busca trenes a Barcelona todos los viernes de febr
 
 ## Datos
 
-Los planes, los viajeros, el historial, los precios recientes y los que copias de Iryo están en `~/.config/trenes`. Solo tu usuario puede leerlos. No hay servidor ni telemetría. Un enlace de compra de Ouigo contiene los nombres de los viajeros y su tipo de descuento.
+Los planes, los perfiles, los viajeros, el historial, los precios recientes y los que copias de Iryo están en `~/.config/trenes`. Solo tu usuario puede leerlos. No hay servidor ni telemetría. Un enlace de compra de Ouigo contiene los nombres de los viajeros y su tipo de descuento.
 
 ## Desarrollo
 
