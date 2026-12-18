@@ -310,6 +310,12 @@ def test_watch_target_is_saved_and_alerts_once(opened, market, monkeypatch):
     assert "feb: cada 6 horas, objetivo 60,00" in listed and "gone: cada 6 horas\n" in listed
     call("vigilar", "feb", "--objetivo", "0")
     assert "watch" not in store.load_plan("feb")
+    call("vigilar", "feb", "--objetivo", "60")
+    monkeypatch.setattr(cli.watch, "unschedule", lambda name: True)
+    call("vigilar", "feb", "--parar")
+    assert store.load_plan("feb")["watch"]["target_cents"] == 6000
+    call("vigilar", "feb", "--parar", "--objetivo", "0")
+    assert "watch" not in store.load_plan("feb")
 
 
 def test_watch_list_shows_the_last_checks_and_failures(opened, market, monkeypatch):

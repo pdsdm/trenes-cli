@@ -1611,6 +1611,8 @@ def watch_prices(name: Annotated[Optional[str], typer.Argument(metavar="[PLAN]")
         return
     if stop:
         print(f"Ya no vigilo {name}." if watch.unschedule(name) else f"No vigilaba {name}.")
+        if target is not None:
+            set_target(name, target)
         return
     doc = store.load_plan(name)
     if not once:
