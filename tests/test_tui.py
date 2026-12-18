@@ -229,3 +229,127 @@ def test_prices_are_not_mixed_with_a_replaced_plan(plan):
 def test_run_rejects_an_unknown_plan():
     with pytest.raises(UsageError, match="No hay ningún plan"):
         tui.run("nada")
+
+
+async def press(app, pilot, *keys):
+    await pilot.press(*keys)
+    await pilot.pause()
+
+
+@pytest.mark.asyncio
+async def test_cheaper_trip_and_undo(plan):
+    app = PlanApp("feb")
+    async with app.run_test(size=(80, 24)) as pilot:
+        await press(app, pilot, "c")
+        assert "No hay otra opción" in app.status and not app.undoable
+        await press(app, pilot, "enter", "up", "enter", "escape")
+        assert planner.total(trip()) == 10000
+        assert "ahorrar 10,00" in text(app, "#detail").replace("\xa0", " ")
+        await press(app, pilot, "c")
+        assert planner.total(trip()) == 9000 and set(trip()["pins"]) == {"out", "back"}
+        await press(app, pilot, "u")
+        assert planner.total(trip()) == 10000 and set(trip()["pins"]) == {"out"}
+        await press(app, pilot, "u")
+        assert planner.total(trip()) == 9000 and not trip()["pins"]
+        await press(app, pilot, "s", "u")
+        assert not trip()["skip"]
+        await press(app, pilot, "u")
+        assert "No hay cambios" in app.status
+
+
+@pytest.mark.asyncio
+async def test_undo_keeps_new_prices_and_other_trips(plan):
+    app = PlanApp("feb")
+    async with app.run_test() as pilot:
+        await press(app, pilot, "enter", "up", "enter")
+        doc = store.load_plan("feb")
+        doc["trips"][1]["skip"] = True
+        planner.save(doc)
+        plan["out"] = 3000
+        await pilot.press("r")
+        await settle(app, pilot)
+        await press(app, pilot, "u")
+        assert planner.total(trip()) == 7000 and trip(2)["skip"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("edit, words", [
+    (lambda t: t["bookings"][0].update(state="paid"), "compra abierta o pagada"),
+    (lambda t: t["pins"].clear(), "otro comando lo ha cambiado"),
+])
+async def test_undo_is_refused_after_a_purchase_or_another_change(plan, edit, words):
+    app = PlanApp("feb")
+    async with app.run_test() as pilot:
+        await press(app, pilot, "enter", "up", "enter")
+        doc = store.load_plan("feb")
+        edit(doc["trips"][0])
+        planner.save(doc)
+        await press(app, pilot, "u")
+        assert words in app.status and app.failed and store.load_plan("feb") == doc
+        await press(app, pilot, "u")
+        assert "No hay cambios" in app.status
+
+
+@pytest.mark.asyncio
+async def test_undo_waits_for_another_command(plan):
+    app = PlanApp("feb")
+    async with app.run_test() as pilot:
+        await press(app, pilot, "s")
+        with store.lock():
+            await press(app, pilot, "u")
+        assert "Otro comando" in app.status and trip()["skip"]
+        await press(app, pilot, "u")
+        assert not trip()["skip"]
+
+
+@pytest.mark.asyncio
+async def test_budget(plan):
+    app = PlanApp("feb")
+    async with app.run_test(size=(80, 24)) as pilot:
+        await press(app, pilot, "b", *"x", "enter")
+        assert "por ejemplo 250" in text(app, "#question")
+        await press(app, pilot, "backspace", *"300,50", "enter")
+        assert store.load_plan("feb")["budget_cents"] == 30050
+        assert "quedan 30,50" in text(app, "#totals")
+        await press(app, pilot, "b", "escape")
+        assert store.load_plan("feb")["budget_cents"] == 30050
+        await press(app, pilot, "b", *["backspace"] * 6, *"200", "enter")
+        assert "te pasas 70,00" in text(app, "#totals")
+        await press(app, pilot, "b", *["backspace"] * 6, "enter")
+        assert store.load_plan("feb")["budget_cents"] is None and "Presupuesto" not in text(app, "#totals")
+
+
+@pytest.mark.asyncio
+async def test_trips_that_need_attention(plan):
+    doc = store.load_plan("feb")
+    doc["trips"][1]["bookings"][0]["state"] = "opened"
+    doc["trips"][2].update(trains={"out": [], "back": []}, bookings=[])
+    planner.save(doc)
+    app = PlanApp("feb")
+    async with app.run_test(size=(80, 24)) as pilot:
+        await pilot.pause()
+        assert "los viajes 2, 3" in text(app, "#totals")
+        assert app.screen._compositor.render_strips()[-1].text.rstrip().endswith("q Salir")
+        for row in (1, 2, 1):
+            await press(app, pilot, "n")
+            assert app.screen.query_one(Table).cursor_row == row
+        assert "compra sin confirmar" in text(app, "#detail")
+
+
+def test_attention_ignores_skipped_and_past_trips(plan, monkeypatch):
+    doc = store.load_plan("feb")
+    doc["trips"][0]["bookings"] = []
+    assert tui.attention(doc, doc["trips"][0]) == ["falta un tren"] and not tui.attention(doc, doc["trips"][1])
+    assert tui.attention(doc, {**doc["trips"][0], "skip": True}) == []
+    monkeypatch.setattr(tui, "parse_day", lambda text: date(2027, 3, 1))
+    assert tui.attention(doc, doc["trips"][0]) == []
+
+
+@pytest.mark.asyncio
+async def test_difference_with_the_chosen_train(plan):
+    app = PlanApp("feb")
+    async with app.run_test(size=(80, 24)) as pilot:
+        await press(app, pilot, "enter")
+        assert "que el elegido" not in text(app, "#detail")
+        await press(app, pilot, "up")
+        assert "10,00\xa0€ más que el elegido" in text(app, "#detail")

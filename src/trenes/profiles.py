@@ -19,7 +19,7 @@ def load(name: str) -> tuple[str, dict]:
 def from_plan(plan: dict, budget_cents: int | None, target_cents: int | None) -> dict:
     target = target_cents if target_cents is not None else plan.get("watch", {}).get("target_cents")
     return {**{k: plan[k] for k in COPIED if k in plan}, "cards": planner.saved_cards(plan),
-            "budget_cents": budget_cents or None, "target_cents": target or None}
+            "budget_cents": (plan.get("budget_cents") if budget_cents is None else budget_cents) or None, "target_cents": target or None}
 
 
 def plans_of(name: str, profile: dict) -> list[dict]:

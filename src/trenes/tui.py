@@ -1,5 +1,6 @@
 import asyncio
 import copy
+import re
 import time
 from collections.abc import Callable
 from datetime import date
@@ -8,11 +9,12 @@ from rich.text import Text
 from textual import on, work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
+from textual.containers import Vertical
 from textual.events import Resize
-from textual.screen import Screen
-from textual.widgets import DataTable, Footer, Static
+from textual.screen import ModalScreen, Screen
+from textual.widgets import DataTable, Footer, Input, Static
 
-from . import discounts, history, planner, store
+from . import discounts, history, planner, purchase, store
 from .errors import TrenesError, UsageError
 from .models import Train, adults_text, euros, useful
 from .schedule import day_text, parse_day
@@ -26,6 +28,7 @@ STATE_WORDS = {"planned": "pendiente", "opened": "abierto", "paid": "pagado", "f
 WIDE = 110
 SAVE_TRIES = 10
 SAVE_PAUSE = 0.5
+CHOICES = ("skip", "pins", "auto_pins", "no_limit")
 
 
 class ReplacedError(TrenesError):
@@ -43,6 +46,31 @@ def change(name: str, created: str | None, n: int, action: Callable[[dict, dict]
     with store.lock():
         plan = current(name, created)
         action(plan, planner.trip_number(plan, n))
+        planner.save(plan)
+    return plan
+
+
+def choices(trip: dict) -> dict:
+    return copy.deepcopy({**{k: trip[k] for k in CHOICES if k in trip}, "free": planner.free_directions(trip)})
+
+
+def restore(plan: dict, trip: dict, before: dict, after: dict) -> None:
+    now = choices(trip)
+    if now["free"] != after["free"]:
+        raise UsageError(f"No puedo deshacer el cambio del viaje {trip['n']}: ya tiene una compra abierta o pagada.")
+    if now != after:
+        raise UsageError(f"No puedo deshacer el cambio del viaje {trip['n']}: otro comando lo ha cambiado después.")
+    for key in CHOICES:
+        trip.pop(key, None)
+    trip.update({k: copy.deepcopy(v) for k, v in before.items() if k != "free"})
+    if any(before.get(k) != after.get(k) for k in CHOICES if k != "skip"):
+        planner.choose(plan, trip)
+
+
+def set_budget(name: str, created: str | None, cents: int) -> dict:
+    with store.lock():
+        plan = current(name, created)
+        plan["budget_cents"] = cents or None
         planner.save(plan)
     return plan
 
@@ -139,6 +167,51 @@ def state_text(trip: dict) -> Text:
     return Text(", ").join(words if planner.is_complete(trip) else [*words, Text("incompleto", RED)])
 
 
+def upcoming(trip: dict) -> bool:
+    today = parse_day("today").isoformat()
+    return any(trip[d] >= today for d in planner.free_directions(trip))
+
+
+def attention(plan: dict, trip: dict) -> list[str]:
+    if trip["skip"]:
+        return []
+    states = {b["state"] for b in trip["bookings"]}
+    found = [words for words, yes in (("compra sin confirmar", states & {"opened", "unknown"}),
+                                      ("compra no pagada", "failed" in states)) if yes]
+    if not upcoming(trip):
+        return found
+    if not planner.is_complete(trip):
+        found.append("falta un tren")
+    if any(b["state"] not in planner.LOCKED and purchase.age(trip, b) for b in trip["bookings"]):
+        found.append("precio de Iryo antiguo")
+    if failed_checks(trip):
+        found.append("consulta fallida")
+    return found
+
+
+def cheaper(plan: dict, trip: dict) -> tuple[int, dict] | None:
+    if trip["skip"] or not upcoming(trip) or not planner.is_complete(trip):
+        return None
+    other = copy.deepcopy(trip)
+    other.update(pins={}, no_limit=[])
+    planner.choose({**plan, "prefer": "price"}, other)
+    saving = planner.total(trip) - (planner.total(other) or 0)
+    return (saving, other) if saving > 0 and planner.is_complete(other) else None
+
+
+def budget_text(plan: dict) -> Text | None:
+    if not (budget := plan.get("budget_cents")):
+        return None
+    active = [t for t in plan["trips"] if not t["skip"]]
+    left = budget - sum(planner.total(t) or 0 for t in active)
+    text = Text(f"Presupuesto {euros(budget)}: ")
+    if left < 0:
+        return text.append(f"te pasas {euros(-left)}", RED)
+    if all(map(planner.is_complete, active)):
+        return text.append(f"quedan {euros(left)}", "green")
+    return text.append(f"quedan {euros(left)} para los viajes sin tren", "yellow")
+
+
 def plan_totals(plan: dict) -> str:
     active = [t for t in plan["trips"] if not t["skip"]]
     bookings = [(t, b) for t in active for b in t["bookings"]]
@@ -199,6 +272,8 @@ class PlanApp(App[None]):
     .text { padding: 0 1; height: auto; }
     .heading { text-style: bold; padding: 0 1; height: 1; color: $accent; }
     .status { padding: 0 1; height: auto; max-height: 4; }
+    BudgetScreen { align: center middle; }
+    #budget { width: 60; height: auto; border: solid $primary; background: $surface; padding: 1; }
     .status.error { color: $text-error; background: $error-muted; }
     #detail { min-height: 3; border-top: solid $primary; }
     Table { height: 1fr; }
@@ -211,6 +286,7 @@ class PlanApp(App[None]):
         self.refreshing: str | None = None
         self.leaving = False
         self.status, self.failed = "", False
+        self.undoable: list[tuple[str, str | None, int, dict, dict]] = []
 
     def on_mount(self) -> None:
         self.push_screen(PlansScreen())
@@ -239,15 +315,49 @@ class PlanApp(App[None]):
                     screen.draw()
 
     def edit(self, n: int, action: Callable[[dict, dict], None], done: Callable[[dict], str]) -> None:
+        name, created, before = self.plan["name"], self.plan.get("created"), {}
+
+        def recorded(plan: dict, trip: dict) -> None:
+            before.update(choices(trip))
+            action(plan, trip)
+
         try:
-            plan = change(self.plan["name"], self.plan.get("created"), n, action)
+            plan = change(name, created, n, recorded)
         except TrenesError as error:
             return self.say(error.message, True)
+        after = choices(planner.trip_number(plan, n))
+        if after != before:
+            self.undoable.append((name, created, n, before, after))
         self.show_plan(plan)
         self.say(done(planner.trip_number(plan, n)))
 
     def skip_trip(self, n: int) -> None:
         self.edit(n, toggle_skip, lambda trip: f"Viaje {n} {'saltado' if trip['skip'] else 'recuperado'}.")
+
+    def undo(self) -> None:
+        mine = [x for x in self.undoable if x[:2] == (self.plan["name"], self.plan.get("created"))]
+        if not mine:
+            return self.say("No hay cambios para deshacer.")
+        name, created, n, before, after = mine[-1]
+        try:
+            plan = change(name, created, n, lambda plan, trip: restore(plan, trip, before, after))
+        except store.BusyError as error:
+            return self.say(error.message, True)
+        except TrenesError as error:
+            self.undoable.remove(mine[-1])
+            return self.say(error.message, True)
+        self.undoable.remove(mine[-1])
+        self.show_plan(plan)
+        self.say(f"Viaje {n}: cambio deshecho.")
+
+    def save_budget(self, cents: int | None) -> None:
+        if cents is None:
+            return
+        try:
+            self.show_plan(set_budget(self.plan["name"], self.plan.get("created"), cents))
+        except TrenesError as error:
+            return self.say(error.message, True)
+        self.say(f"Presupuesto: {euros(cents)}." if cents else "Presupuesto quitado.")
 
     @work(exclusive=False)
     async def refresh_prices(self) -> None:
@@ -317,6 +427,29 @@ class BaseScreen(Screen[None]):
         self.app.pop_screen()
 
 
+class BudgetScreen(ModalScreen[int | None]):
+    BINDINGS = [Binding("escape", "cancel", "Cancelar")]
+
+    def __init__(self, cents: int | None):
+        super().__init__()
+        self.cents = cents
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="budget"):
+            yield Static("Euros para todo el plan y todos los viajeros. Vacío o 0 lo quita.", id="question")
+            yield Input(f"{self.cents / 100:.2f}".replace(".", ",") if self.cents else "")
+
+    @on(Input.Submitted)
+    def finish(self, event: Input.Submitted) -> None:
+        text = event.value.replace("€", "").strip() or "0"
+        if not re.fullmatch(r"\d{1,6}([.,]\d{1,2})?", text):
+            return self.query_one("#question", Static).update(Text("Escribe una cantidad, por ejemplo 250.", RED))
+        self.dismiss(round(float(text.replace(",", ".")) * 100))
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+
 class PlansScreen(BaseScreen):
     def compose(self) -> ComposeResult:
         yield Static("Planes guardados", classes="title")
@@ -350,8 +483,9 @@ class PlansScreen(BaseScreen):
 
 
 class PlanScreen(BaseScreen):
-    BINDINGS = [Binding("s", "skip", "Saltar/recuperar"), Binding("r", "refresh", "Actualizar precios"),
-                Binding("escape", "back", "Planes")]
+    BINDINGS = [Binding("s", "skip", "Saltar"), Binding("r", "refresh", "Precios"), Binding("c", "cheaper", "Más barato"),
+                Binding("u", "undo", "Deshacer"), Binding("b", "budget", "Presupuesto", show=False),
+                Binding("n", "next", "Siguiente aviso", show=False), Binding("escape", "back", "Planes")]
 
     def compose(self) -> ComposeResult:
         yield Static(id="title", classes="title")
@@ -391,17 +525,24 @@ class PlanScreen(BaseScreen):
         rows = []
         for trip in plan["trips"]:
             chosen = chosen_trains(trip)
-            cells = [Text(str(trip["n"])), *(self.train_cell(trip, d, chosen.get(d), wide) if trip[d] else Text("")
+            alert = attention(plan, trip)
+            cells = [Text(f"{trip['n']}{' !' if alert else ''}", "yellow" if alert else ""), *(self.train_cell(trip, d, chosen.get(d), wide) if trip[d] else Text("")
                                              for d in ways),
                      Text(trip_price(trip), justify="right"), state_text(trip)]
             if trip["skip"]:
                 cells = [Text(c.plain, "dim", justify=c.justify) for c in cells]
             rows.append((str(trip["n"]), cells))
         self.query_one("#title", Static).update(Text(f"{plan['name']}: {route_text(plan)}"))
-        self.query_one("#who", Static).update(Text(who_text(plan)))
+        self.query_one("#who", Static).update(
+            Text(who_text(plan)).append("" if plan.get("budget_cents") else ". Pulsa b para poner un presupuesto.", "dim"))
         self.query_one(Table).fill([*columns, "Total", "Estado"], rows)
         guess = any(planner.is_estimated(t, b) for t in plan["trips"] if not t["skip"] for b in t["bookings"])
         totals = Text(plan_totals(plan), "bold")
+        if budget := budget_text(plan):
+            totals.append("\n").append_text(budget).append(" (b: cambiar)", "not bold")
+        if alerts := [str(t["n"]) for t in plan["trips"] if attention(plan, t)]:
+            totals.append(f"\nRevisa {'el viaje' if len(alerts) == 1 else 'los viajes'} {', '.join(alerts)}. "
+                          "Pulsa n para ir al siguiente.", "yellow")
         if guess:
             totals.append("\n≈ Precio calculado. El precio final está en la web.", "not bold")
         if any("iryo" in n and "sin consultar" in n for t in plan["trips"] if not t["skip"] and not planner.is_locked(t)
@@ -435,6 +576,13 @@ class PlanScreen(BaseScreen):
             lines.append(Text(f"{len(codes)} pago{'s' * (len(codes) != 1)}: {', '.join(codes)}"))
         if not planner.is_complete(trip) and not any(planner.problem(plan, trip, d) for d in planner.directions(trip)):
             lines.append(Text(f"Falta un tren: {no_train_reason(plan, trip)}.", RED))
+        if alert := [a for a in attention(plan, trip) if a not in ("falta un tren", "consulta fallida")]:
+            lines.append(Text(f"Revisa: {', '.join(alert)}.", "yellow"))
+        if found := cheaper(plan, trip):
+            saving, other = found
+            names = ", ".join(f"{planner.DIRECTION_WORDS[d]} {t.operator} {t.leaves:%H:%M}" for d in planner.free_directions(trip)
+                              if (t := chosen_trains(other).get(d)))
+            lines.append(Text(f"Puedes ahorrar {euros(saving)}: {names}. Pulsa c para cambiar.", "green"))
         if notes := failed_checks(trip):
             lines.append(Text(", ".join(notes), "yellow"))
         self.query_one("#detail", Static).update(Text("\n").join(lines))
@@ -449,13 +597,44 @@ class PlanScreen(BaseScreen):
         if selected := self.query_one(Table).selected:
             self.app.skip_trip(int(selected))
 
+    def action_cheaper(self) -> None:
+        if not (selected := self.query_one(Table).selected):
+            return
+        n = int(selected)
+        saved = []
+
+        def action(plan: dict, trip: dict) -> None:
+            if not (found := cheaper(plan, trip)):
+                raise UsageError(f"No hay otra opción más barata para el viaje {n}.")
+            saving, other = found
+            keys = {d: key for b in other["bookings"] for d, key in b["trains"].items()}
+            for d in planner.free_directions(trip):
+                planner.pin(plan, trip, d, keys[d])
+            planner.choose(plan, trip)
+            saved.append(saving)
+
+        self.app.edit(n, action, lambda trip: f"Viaje {n}: ahorras {euros(saved[0])}. Pulsa u para deshacer.")
+
+    def action_undo(self) -> None:
+        self.app.undo()
+
+    def action_budget(self) -> None:
+        self.app.push_screen(BudgetScreen(self.app.plan.get("budget_cents")), self.app.save_budget)
+
+    def action_next(self) -> None:
+        table, trips = self.query_one(Table), self.app.plan["trips"]
+        rows = [i for i, t in enumerate(trips) if attention(self.app.plan, t)]
+        if not rows:
+            return self.app.say("Ningún viaje necesita revisión.")
+        table.move_cursor(row=next((i for i in rows if i > table.cursor_row), rows[0]))
+
     def action_refresh(self) -> None:
         self.app.refresh_prices()
 
 
 class TrainsScreen(BaseScreen):
     BINDINGS = [Binding("tab", "app.focus_next", "Ida/vuelta"), Binding("a", "auto", "Auto"),
-                Binding("m", "over_limit", "Sin máx."), Binding("r", "refresh", "Precios"),
+                Binding("m", "over_limit", "Sin máx."), Binding("u", "undo", "Deshacer", show=False), Binding("r", "refresh", "Precios"),
                 Binding("escape", "back", "Volver")]
 
     def __init__(self, n: int):
@@ -536,6 +715,11 @@ class TrainsScreen(BaseScreen):
                                             f"{duration(train)}, {changes(train)}\n{train_price(train)}")
             if train.cheapest:
                 text.append(f" en total, tarifa {train.cheapest.name}")
+                now = chosen_trains(self.trip).get(table.id)
+                if now and now.cheapest and now.key != train.key:
+                    gap = train.cheapest.total_cents - now.cheapest.total_cents
+                    text.append(f". {f'{euros(abs(gap))} {"más" if gap > 0 else "menos"}' if gap else 'Cuesta igual'} "
+                                "que el elegido", "green" if gap < 0 else "")
             if train.estimated:
                 text.append(". ≈ Descuento calculado")
         self.query_one("#detail", Static).update(text)
@@ -565,7 +749,7 @@ class TrainsScreen(BaseScreen):
             train = chosen_trains(trip).get(direction)
             if not train:
                 return f"{word} cambiada. Falta un tren: {no_train_reason(self.app.plan, trip)}."
-            return f"{word} {'automática' if service == 'auto' else 'fijada'}: {hours(train)} {train.operator}."
+            return f"{word} {'automática' if service == 'auto' else 'fijada'}: {hours(train)} {train.operator}. Pulsa u para deshacer."
 
         self.app.edit(self.n, action, done)
 
@@ -576,6 +760,9 @@ class TrainsScreen(BaseScreen):
     def action_over_limit(self) -> None:
         if selected := self.active.selected:
             self.pin(self.active.id, selected, True)
+
+    def action_undo(self) -> None:
+        self.app.undo()
 
     def action_auto(self) -> None:
         self.pin(self.active.id, "auto")

@@ -1152,7 +1152,7 @@ def profile_use(profile: Annotated[str, typer.Argument(metavar="PERFIL")],
     people = ",".join(saved["people"]) or None
     cards = None if people else ",".join(card or "ninguno" for card in saved["cards"])
     limit = saved["max_price_cents"]
-    extra = {"flexible": saved["flexible"]} if saved.get("flexible") else {}
+    extra = {k: saved[k] for k in ("flexible", "budget_cents") if saved.get(k)}
     doc = create_plan(saved["origin"], saved["destination"], saved["out"], saved["back"], month, None, None, people,
                       None if people else len(saved["cards"]), cards, limit / 100 if limit else None, saved["prefer"],
                       saved.get("arrive_by"), saved.get("direct", False), ",".join(saved["operators"]),
@@ -1231,6 +1231,7 @@ def optimise(name: PlanName,
                 for direction in trip.pop("auto_pins", []):
                     trip["pins"].pop(direction, None)
             saved_option(doc, outcome)
+            doc["budget_cents"] = outcome.budget_cents
             planner.save(doc)
     if as_json:
         return emit({**outcome.to_dict(), "applied": apply and outcome.fits})
