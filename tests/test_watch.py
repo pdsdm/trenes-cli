@@ -297,6 +297,28 @@ def test_target_counts_only_the_pending_leg(half, market):
     assert event.kind == "target" and event.after_cents == 2000 and event.locked_cents
 
 
+def test_a_changed_discount_is_not_a_price_change(plan, market):
+    market["out"] = 2900
+    after = again(plan)
+    after["cards"] = ["dorada"]
+    assert watch.compare(plan, after) == []
+    (event,) = watch.check(plan, aim(after, 7000))
+    assert event.kind == "target" and "cuesta" in event.text
+
+
+def test_alert_shows_the_new_train(plan, market):
+    market["out"] = 6100
+    (event,) = watch.compare(plan, again(plan))
+    assert event.text.endswith(". Cambia el tren: antes ida Ouigo 19:00, vuelta Ouigo 19:00; "
+                               "ahora ida Renfe 18:00, vuelta Ouigo 19:00")
+
+
+def test_failed_operators(plan, market):
+    assert watch.failed_operators(plan) == []
+    market["renfe"] = "blocked"
+    assert watch.failed_operators(again(plan)) == ["renfe"]
+
+
 def test_compare_does_not_change_the_plans(plan, market):
     market["out"] = 1000
     after = again(plan)

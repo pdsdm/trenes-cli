@@ -16,7 +16,7 @@ from xml.parsers.expat import ExpatError
 from . import planner, store
 from .errors import TrenesError, UsageError
 from .models import euros
-from .schedule import day_text
+from .schedule import day_text, today
 
 LABEL = "es.trenes.vigilar"
 MIN_HOURS, MAX_HOURS = 3, 24
@@ -100,8 +100,14 @@ def _departed(trip: dict, now: datetime) -> bool:
     return any(t and t.leaves <= now for t in trains)
 
 
+def _moved(old: dict, new: dict) -> str:
+    was, now = _trains(old, planner.pending_bookings(old)), _trains(new, planner.pending_bookings(new))
+    return f" Cambia el tren: antes {was}; ahora {now}." if was and was != now else ""
+
+
 def compare(before: dict, after: dict, threshold_cents: int = 100, now: datetime | None = None) -> list[Event]:
     events = []
+    same_party = planner.cards_of(before) == planner.cards_of(after)
     old_trips = {t["n"]: t for t in before["trips"]}
     for new in after["trips"]:
         old = old_trips.get(new["n"])
@@ -120,7 +126,7 @@ def compare(before: dict, after: dict, threshold_cents: int = 100, now: datetime
         before_text = _price(old, planner.pending_bookings(old))
         head = f"Viaje {new['n']} ({day_text(date.fromisoformat(new['out']))}): "
         events += [Event("sold_out", new["n"], was, total, head + text, locked) for text in _sold_out(old, new)]
-        if not comparable or was == total:
+        if not comparable or not same_party or was == total:
             continue
         if was is None:
             events.append(Event("found", new["n"], was, total, f"{head}ya hay trenes{leg}, por {_price(new, pending)}",
@@ -135,6 +141,8 @@ def compare(before: dict, after: dict, threshold_cents: int = 100, now: datetime
                 saving = f" Ahorras {euros(was - total)}." if total < was else ""
                 text += (f".{saving} Total del viaje: {_price(new, new['bookings'])}, "
                          f"con {_price(new, bought)} ya comprometidos")
+            if moved := _moved(old, new):
+                text += f".{moved.removesuffix('.')}"
             events.append(Event(kind, new["n"], was, total, text, locked))
     return events
 
@@ -171,6 +179,7 @@ def reached(before: dict, after: dict, target_cents: int, alerted: dict[str, dic
         kept[number] = {**about, "cents": total, "operators": [[d, b["operator"]] for b in pending for d in b["trains"]]}
         old = old_trips.get(new["n"])
         same = old and (old["out"], old["back"]) == (new["out"], new["back"]) and planner.free_directions(old) == free
+        same = same and planner.cards_of(before) == planner.cards_of(after)
         was = _cents(planner.pending_bookings(old)) if same and planner.is_complete(old) else None
         fell = was is not None and was > total
         locked = planner.locked_bookings(new)
@@ -180,7 +189,8 @@ def reached(before: dict, after: dict, target_cents: int, alerted: dict[str, dic
         saving = f" Ahorras {euros(was - total)}." if fell else ""
         events.append(Event("target", new["n"], was, total,
                             f"Viaje {new['n']} ({day_text(date.fromisoformat(new['out']))}): {leg}{change}. "
-                            f"Objetivo: {euros(target_cents)}.{saving} Trenes: {_trains(new, pending)}. "
+                            f"Objetivo: {euros(target_cents)}.{saving} Trenes: {_trains(new, pending)}."
+                            f"{_moved(old, new) if same else ''} "
                             f"Revisa con `trenes ver {after['name']}`.", _cents(locked) or 0))
     return events, kept
 
@@ -192,6 +202,25 @@ def check(before: dict, after: dict, now: datetime | None = None) -> list[Event]
     hits, settings["alerted"] = reached(before, after, target, settings.get("alerted", {}), now)
     done = {e.trip for e in hits}
     return hits + [e for e in events if e.kind in ("sold_out", "lost") or e.kind == "found" and e.trip not in done]
+
+
+def status_path(plan_name: str) -> Path:
+    return store.home() / "watch" / f"{store.check_name(plan_name)}.json"
+
+
+def status(plan_name: str) -> dict:
+    return store.read_json(status_path(plan_name), {})
+
+
+def save_status(plan_name: str, **values: object) -> None:
+    store.write_json(status_path(plan_name), {**status(plan_name), **values})
+
+
+def failed_operators(plan: dict) -> list[str]:
+    first = today().isoformat()
+    return [o for o in plan["operators"] if any(
+        _status(t, d, o) not in (*ANSWERED, *NOT_ASKED)
+        for t in plan["trips"] if not t["skip"] for d in planner.free_directions(t) if t[d] >= first)]
 
 
 def notify(title: str, body: str) -> bool:

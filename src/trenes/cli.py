@@ -1604,6 +1604,8 @@ def watch_prices(name: Annotated[Optional[str], typer.Argument(metavar="[PLAN]")
         items = watch.scheduled()
         for item in items:
             print(f"{item.plan}: cada {item.every_hours} horas{target_text(item.plan)}")
+            for line in watch_lines(item.plan):
+                print(f"  {line}")
         if not items:
             print("No vigilas ningún plan. Empieza con `trenes vigilar PLAN`.")
         return
@@ -1637,6 +1639,19 @@ def target_text(name: str) -> str:
     return f", objetivo {euros(cents)}" if cents else ""
 
 
+def watch_lines(name: str) -> list[str]:
+    saved = watch.status(name)
+    if not saved:
+        return ["Todavía no ha hecho ninguna consulta."]
+    last, good = (saved.get(k) and moment_text(datetime.fromisoformat(saved[k])) for k in ("checked_at", "ok_at"))
+    lines = [f"Última consulta correcta: {good or 'ninguna'}."]
+    if saved.get("problem"):
+        lines.append(f"La última consulta, {last}, ha fallado: {saved['problem']}")
+    if saved.get("notified") is False:
+        lines.append(f"No he podido mostrar el último aviso. Compruébalo con `trenes ver {name}`.")
+    return lines
+
+
 def set_target(name: str, target: float) -> None:
     with store.lock():
         doc = store.load_plan(name)
@@ -1647,6 +1662,14 @@ def set_target(name: str, target: float) -> None:
 
 
 def check_once(name: str) -> bool:
+    try:
+        return run_check(name)
+    except TrenesError as error:
+        watch.save_status(name, checked_at=datetime.now(MADRID).isoformat(timespec="seconds"), problem=error.message)
+        raise
+
+
+def run_check(name: str) -> bool:
     deadline = time.monotonic() + 120
     while True:
         try:
@@ -1662,11 +1685,19 @@ def check_once(name: str) -> bool:
             if time.monotonic() > deadline:
                 raise
             time.sleep(5)
+    moment = datetime.now(MADRID).isoformat(timespec="seconds")
+    failed = watch.failed_operators(doc)
+    watch.save_status(name, checked_at=moment, problem=f"{', '.join(o.capitalize() for o in failed)}." if failed else None,
+                      **({} if failed else {"ok_at": moment}))
     for event in events:
         print(event.text)
     if events:
         more = f" Y {len(events) - 3} más." if len(events) > 3 else ""
-        if not watch.notify(f"trenes: {name}", " ".join(e.text for e in events[:3]) + more):
+        shown = watch.notify(f"trenes: {name}", " ".join(e.text.rstrip(".") + "." for e in events[:3]) + more)
+        watch.save_status(name, notified=shown)
+        if all(e.kind != "target" for e in events):
+            print(f"Revisa con `trenes ver {name}`.")
+        if not shown:
             err.print("[yellow]No he podido mostrar la notificación. El aviso está en este texto.[/yellow]")
     else:
         print("Sin cambios.")
