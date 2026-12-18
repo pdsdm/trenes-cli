@@ -92,6 +92,16 @@ class Window:
         return window
 
 
+def parse_weekdays(text: str) -> list[int]:
+    found = set()
+    for name in text.split(","):
+        weekday = DAYS.get(normalise(name.strip()))
+        if weekday is None:
+            raise UsageError(f"{name.strip()!r} no es un día de la semana. Usa por ejemplo viernes,domingo.")
+        found.add(weekday)
+    return sorted(found)
+
+
 @dataclass(frozen=True)
 class Rule:
     weekday: int

@@ -152,9 +152,24 @@ def test_current_month_starts_today_and_past_months_are_refused(web):
         prices.days_of("2026-12")
 
 
+def test_only_the_chosen_weekdays_are_searched(web):
+    calls, _ = web
+    found = data("--dias", "domingo, Viernes,vie")
+    assert [r["date"][-2:] for r in found["out"]] == ["05", "07", "12", "14", "19", "21", "26", "28"]
+    assert found["weekdays"] == [4, 6]
+    assert len(calls) == 24
+    assert "Más barato: vie 5 feb" in flat(ask("--dias", "viernes,domingo"))
+
+
+def test_chosen_weekdays_that_are_all_past_are_refused(monkeypatch):
+    monkeypatch.setattr("trenes.schedule.today", lambda: date(2027, 1, 30))
+    with pytest.raises(UsageError):
+        prices.days_of("2027-01", [4])
+
+
 def test_wrong_options_do_not_search(web):
     calls, _ = web
-    for options in (["--franja", "x"], ["--iryo", "--json"]):
+    for options in (["--franja", "x"], ["--dias", "x"], ["--dias", ""], ["--dias", "viernes,"], ["--iryo", "--json"]):
         assert isinstance(ask(*options).exception, UsageError)
     assert not calls
 

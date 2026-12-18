@@ -54,12 +54,16 @@ class DayPrice:
                 "operators": [q.to_dict() for q in self.quotes]}
 
 
-def days_of(month: str) -> list[date]:
+def days_of(month: str, weekdays: list[int] | None = None) -> list[date]:
     first, last = schedule.month_range(month)
     first = max(first, schedule.today())
     if first > last:
         raise UsageError("Ese mes ya ha pasado.")
-    return [first + timedelta(days=n) for n in range((last - first).days + 1)]
+    days = [first + timedelta(days=n) for n in range((last - first).days + 1)]
+    days = [d for d in days if weekdays is None or d.weekday() in weekdays]
+    if not days:
+        raise UsageError("Ya no quedan esos días de la semana en ese mes.")
+    return days
 
 
 def quote(result: SearchResult, direct: bool = False) -> Quote:

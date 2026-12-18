@@ -24,7 +24,8 @@ from .models import OPERATORS, Train, adults_text, euros, useful
 from .operators import iryo as iryo_shop
 from .operators import ouigo as ouigo_shop
 from .operators import renfe as renfe_shop
-from .schedule import MADRID, MONTHS, WEEKDAYS, Rule, Window, day_text, expand, month_range, parse_day, parse_time
+from .schedule import (MADRID, MONTHS, WEEKDAYS, Rule, Window, day_text, expand, month_range, parse_day, parse_time,
+                       parse_weekdays)
 from .stations import Station, find, iryo_serves, normalise, resolve, short_name, title_name
 
 app = typer.Typer(no_args_is_help=True, add_completion=False, rich_markup_mode=None, pretty_exceptions_enable=False,
@@ -419,6 +420,8 @@ def need_iryo_copies(command: str, operators: list[str], as_json: bool) -> list[
 @command("precios", "prices")
 def month_view(origin: Origin, destination: Destination,
                month: Annotated[Optional[str], typer.Option("--mes", "--month", help="febrero o 2027-02")] = None,
+               weekdays: Annotated[Optional[str], typer.Option("--dias", "--days",
+                                                               help="Solo esos días de la semana: viernes,domingo.")] = None,
                window: Annotated[str, typer.Option("--franja", "--window",
                                                    help="16:00-21:00, mañana, tarde, noche o cualquiera.")] = "cualquiera",
                both: Annotated[bool, typer.Option("--ida-y-vuelta", "--round-trip",
@@ -433,7 +436,8 @@ def month_view(origin: Origin, destination: Destination,
     if not month:
         raise UsageError("Falta el mes. Por ejemplo: --mes febrero")
     a, b = route(origin, destination)
-    days, hours_wanted = prices.days_of(month), Window.parse(window)
+    chosen = parse_weekdays(weekdays) if weekdays is not None else None
+    days, hours_wanted = prices.days_of(month, chosen), Window.parse(window)
     _, travellers = party(people, adults, cards)
     asked = operator_list(operators)
     if copy_iryo:
@@ -466,7 +470,7 @@ def month_view(origin: Origin, destination: Destination,
     quotes = [q for rows in found for r in rows for q in r.quotes]
     if as_json:
         emit({"origin": a.to_dict(), "destination": b.to_dict(), "adults": len(travellers), "cards": travellers,
-              "month": f"{days[0]:%Y-%m}", "window": str(hours_wanted), "direct": direct,
+              "month": f"{days[0]:%Y-%m}", "weekdays": chosen, "window": str(hours_wanted), "direct": direct,
               "out": [r.to_dict() for r in found[0]], "back": [r.to_dict() for r in found[1]] if both else []})
     else:
         hours_text = "" if hours_wanted == Window() else f", {hours_wanted}"

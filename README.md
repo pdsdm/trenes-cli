@@ -141,12 +141,14 @@ trenes interfaz casa
 ```sh
 trenes precios Madrid Barcelona --mes febrero
 trenes precios Madrid Barcelona --mes febrero --franja tarde --ida-y-vuelta
+trenes precios Madrid Barcelona --mes febrero --dias viernes,domingo
 trenes precios Madrid Barcelona --mes febrero --detalle
 trenes precios Madrid Barcelona --mes febrero --iryo
 trenes precios Madrid Barcelona --mes febrero --operadores renfe
 ```
 
 - Cada día muestra el precio más bajo, para todos los viajeros. El más barato del mes sale en verde.
+- `--dias viernes,domingo` consulta solo esos días de la semana. Hace menos consultas y termina antes.
 - `--detalle` muestra una línea por día, con el precio de cada operador y la hora de salida.
 - Sin precio, el día dice por qué: `sin plazas`, `sin trenes`, `fallo` o `sin consultar`. `≈` marca un precio calculado.
 - Consulta cada operador una vez por día y sentido. En Iryo busca 12 días y para. Repite el comando a partir de la hora que muestra, y sigue donde paró. Con `--completo` espera y sigue solo: un mes tarda alrededor de 1 hora. Ctrl+C para, y los precios quedan guardados. `--completo` también funciona en `plan` y `actualizar`. Son muchas consultas: lee antes los [límites](#límites). Con `--operadores renfe` consulta solo Renfe.
