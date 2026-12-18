@@ -171,16 +171,17 @@ def test_cuenca_is_the_fast_station():
 
 
 def test_browser_failure_is_an_upstream_error(monkeypatch):
-    from playwright.sync_api import Error
-
     class Broken:
-        def new_page(self):
-            raise Error("Target closed")
+        async def get(self, *args, **kwargs):
+            raise ConnectionError("Target closed")
 
-    browser = ouigo.Browser()
-    monkeypatch.setattr(browser, "_start", lambda: Broken())
-    with pytest.raises(UpstreamError):
-        browser.fetch("https://example.test")
+    async def broken():
+        return Broken()
+
+    with ouigo.Browser() as browser:
+        monkeypatch.setattr(browser, "_start", broken)
+        with pytest.raises(UpstreamError):
+            browser.fetch("https://example.test")
 
 
 def test_arrival_limit(market):

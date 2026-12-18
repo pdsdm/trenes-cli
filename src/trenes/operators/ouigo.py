@@ -1,3 +1,6 @@
+import asyncio
+import base64
+import json
 import time
 from datetime import date, datetime, timezone
 from urllib.parse import urlencode
@@ -53,69 +56,110 @@ def parse(doc: dict, direction: str) -> list[Train]:
 
 class Browser:
     def __init__(self):
-        self._playwright = None
-        self._browser = None
+        self._loop = None
+        self._driver = None
         self._last = 0.0
 
     def __enter__(self) -> "Browser":
         return self
 
     def __exit__(self, *exc: object) -> None:
-        if self._browser:
-            self._browser.close()
-        if self._playwright:
-            self._playwright.stop()
-
-    def _start(self):
-        if self._browser is None:
-            from playwright.sync_api import Error, sync_playwright
-
-            self._playwright = sync_playwright().start()
+        if self._loop is None:
+            return
+        if self._driver:
             try:
-                self._browser = self._playwright.chromium.launch(channel="chrome", headless=True)
-            except Error:
+                self._loop.run_until_complete(self._stop())
+            except Exception:
+                pass
+            self._driver = None
+        self._loop.close()
+        self._loop = None
+
+    async def _stop(self) -> None:
+        process = self._driver._process
+        self._driver.stop()
+        others = [t for t in asyncio.all_tasks() if t is not asyncio.current_task()]
+        await asyncio.wait_for(asyncio.gather(*others, return_exceptions=True), 5)
+        if process:
+            await asyncio.wait_for(process.wait(), 5)
+
+    def _run(self, job):
+        if self._loop is None:
+            self._loop = asyncio.new_event_loop()
+        return self._loop.run_until_complete(job)
+
+    async def _start(self):
+        if self._driver is None:
+            import nodriver
+
+            try:
+                self._driver = await nodriver.start(headless=True)
+            except Exception:
                 raise UpstreamError("Para buscar en Ouigo hace falta Google Chrome. Chrome no ha arrancado.") from None
-        return self._browser
+        return self._driver
 
     def fetch(self, url: str) -> dict:
-        from playwright.sync_api import Error
-
-        browser = self._start()
         wait = SPACING - (time.monotonic() - self._last)
         if wait > 0:
             time.sleep(wait)
         self._last = time.monotonic()
-        page, answers, refused = None, [], []
+        return self._run(self._fetch(url))
 
-        def listen(response):
-            if response.request.is_navigation_request() and response.status in (403, 429, 503):
-                refused.append(response.status)
-            elif "/api/Sale/journeysearch" in response.url and response.request.method == "POST":
-                if response.status in (401, 403, 429):
-                    refused.append(response.status)
-                elif response.status == 200:
-                    answers.append(response)
+    async def _fetch(self, url: str) -> dict:
+        from nodriver import cdp
+
+        driver = await self._start()
+        tab, posts, answers, refused = None, set(), [], []
+        done = asyncio.Event()
+
+        def sent(event):
+            if "/api/Sale/journeysearch" in event.request.url and event.request.method == "POST":
+                posts.add(event.request_id)
+
+        def received(event):
+            if event.type_ == cdp.network.ResourceType.DOCUMENT and event.response.status in (403, 429, 503):
+                refused.append(event.response.status)
+                done.set()
+            elif event.request_id in posts:
+                if event.response.status in (401, 403, 429):
+                    refused.append(event.response.status)
+                    done.set()
+                elif event.response.status == 200:
+                    answers.append(event.request_id)
+
+        def finished(event):
+            if event.request_id in answers:
+                done.set()
 
         try:
-            page = browser.new_page()
-            page.on("response", listen)
-            page.goto(url, wait_until="domcontentloaded", timeout=WAIT_SECONDS * 1000)
-            end = time.monotonic() + WAIT_SECONDS
-            while not answers and not refused and time.monotonic() < end:
-                page.wait_for_timeout(200)
+            tab = await driver.get("about:blank", new_tab=True)
+            tab.add_handler(cdp.network.RequestWillBeSent, sent)
+            tab.add_handler(cdp.network.ResponseReceived, received)
+            tab.add_handler(cdp.network.LoadingFinished, finished)
+            await tab.send(cdp.network.enable())
+            await tab.send(cdp.page.navigate(url))
+            try:
+                await asyncio.wait_for(done.wait(), WAIT_SECONDS)
+            except TimeoutError:
+                pass
             if refused:
                 raise BlockedError(f"Ouigo ha rechazado la consulta ({refused[0]}). Espera antes de volver a intentarlo.")
-            if not answers:
+            if not done.is_set():
                 raise UpstreamError("Ouigo no ha respondido a tiempo.")
-            return answers[0].json()
-        except Error as err:
+            body, encoded = await tab.send(cdp.network.get_response_body(answers[0]))
+            return json.loads(base64.b64decode(body) if encoded else body)
+        except TrenesError:
+            raise
+        except ValueError:
+            raise ApiChangedError("La respuesta de Ouigo tiene un formato inesperado.") from None
+        except Exception as err:
             raise UpstreamError(f"Ha fallado la página de Ouigo ({type(err).__name__}).") from None
         finally:
-            if page:
+            if tab:
                 try:
-                    page.close()
-                except Error:
-                    self._browser = None
+                    await tab.close()
+                except Exception:
+                    self._driver = None
 
 
 def search(browser: Browser, origin: Station, destination: Station, day: date, back: date | None,
