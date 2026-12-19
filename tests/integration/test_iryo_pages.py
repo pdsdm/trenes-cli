@@ -1,37 +1,15 @@
-import webbrowser
-from pathlib import Path
-
 import pytest
-from typer.testing import CliRunner
 
-from trenes import cli, planner, store
-from trenes.cli import common
-from trenes.cli import iryo as iryo_cli
+from trenes import planner, store
 
-PAGE = (Path(__file__).parent / "fixtures" / "iryo.txt").read_text(encoding="utf-8")
-
-
-def page(day, back=False):
-    text = PAGE.replace("05 feb", f"{day:02} feb").replace("05 Febrero", f"{day:02} Febrero")
-    if back:
-        text = text.replace("Madrid-Atocha", "@").replace("Barcelona-Sants", "Madrid-Atocha").replace("@", "Barcelona-Sants")
-    return text
+from .helpers import call, page
 
 
 @pytest.fixture
-def copies(market, monkeypatch):
-    state = {"answers": [], "opened": []}
-    monkeypatch.setattr(common, "need_terminal", lambda command: None)
-    monkeypatch.setattr(iryo_cli, "clipboard", lambda: "")
-    monkeypatch.setattr(iryo_cli, "iryo_answer", lambda seen: (state["answers"].pop(0), ""))
-    monkeypatch.setattr(webbrowser, "open", lambda url: state["opened"].append(url) or True)
+def copies(market, iryo_clipboard):
     call("plan", "Madrid", "Barcelona", "--ida", "viernes@cualquiera", "--vuelta", "domingo@cualquiera",
          "--mes", "2027-02", "--nombre", "feb")
-    return state
-
-
-def call(*args, **kw):
-    return CliRunner().invoke(cli.app, list(args), catch_exceptions=False, **kw)
+    return iryo_clipboard
 
 
 def status():

@@ -2,18 +2,11 @@ import json
 from datetime import date
 
 import pytest
-from typer.testing import CliRunner
 
-from trenes import cli, store
+from trenes import store
 from trenes.errors import UsageError
 
-
-def call(*args):
-    return CliRunner().invoke(cli.app, list(args), catch_exceptions=False)
-
-
-def flat(result):
-    return " ".join(result.output.split())
+from .helpers import call, flat
 
 
 @pytest.fixture(autouse=True)

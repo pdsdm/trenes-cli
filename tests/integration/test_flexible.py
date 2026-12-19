@@ -4,11 +4,12 @@ import random
 from datetime import date, timedelta
 
 import pytest
-from typer.testing import CliRunner
 
-from trenes import cli, flexible, planner, store, watch
+from trenes import flexible, planner, store, watch
 from trenes.errors import UsageError
 from trenes.models import SearchResult
+
+from .helpers import call
 
 PRICES = {"out": {"2027-02-05": 1900, "2027-02-12": 2400, "2027-02-19": 3500, "2027-02-26": 2200},
           "back": {"2027-02-07": 2900, "2027-02-14": 1900, "2027-02-21": 2500, "2027-02-28": 3200, "2027-02-15": 100}}
@@ -36,10 +37,6 @@ def prices(monkeypatch, train):
     monkeypatch.setattr(planner, "search", fake)
     monkeypatch.setattr("trenes.schedule.today", lambda: date(2027, 1, 20))
     return state
-
-
-def call(*args):
-    return CliRunner().invoke(cli.app, list(args), catch_exceptions=False)
 
 
 def find(*args):

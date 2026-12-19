@@ -1,20 +1,14 @@
 import json
 import stat
-import webbrowser
 
 import pytest
-from typer.testing import CliRunner
 
-from trenes import cli, planner, store
+from trenes import planner, store
 from trenes.cli import common
 from trenes.errors import UsageError
 from trenes.operators import iryo as iryo_shop
 
-run = CliRunner()
-
-
-def call(*args, **kw):
-    return run.invoke(cli.app, list(args), catch_exceptions=False, **kw)
+from .helpers import call
 
 
 @pytest.fixture
@@ -24,14 +18,6 @@ def plan(market):
                   "2027-02", "--for", "pep,ana", "--name", "feb", "--json")
     assert result.exit_code == 0
     return market
-
-
-@pytest.fixture
-def opened(monkeypatch):
-    urls = []
-    monkeypatch.setattr(webbrowser, "open", lambda url: urls.append(url) or True)
-    monkeypatch.setattr(common, "need_terminal", lambda command: None)
-    return urls
 
 
 def states(name="feb"):
@@ -134,14 +120,6 @@ def test_no_match_says_why(market):
     assert "desde 50,00\u00a0€" in result.output and "4 viajes pendientes" in result.output
 
 
-def test_best_counts_time_and_changes(train):
-    from datetime import date
-    day = date(2027, 2, 5)
-    slow, fast = train("ouigo", day, "10:00", "16:00", 3000), train("renfe", day, "10:00", "13:00", 4000)
-    assert min((slow, fast), key=lambda t: planner._score("best", (t,), 1)) is fast
-    assert min((slow, fast), key=lambda t: planner._score("price", (t,), 1)) is slow
-
-
 def test_cards_of_people_reach_the_plan_and_the_link(market, opened):
     call("personas", "añadir", "ana", "--nombre", "Ana", "--apellidos", "Dos", "--descuento", "Familia Numerosa General")
     call("people", "add", "pep", "--name", "Pep", "--surname", "Uno", "--discount", "ninguno")
@@ -150,14 +128,6 @@ def test_cards_of_people_reach_the_plan_and_the_link(market, opened):
     result = call("comprar", "f", "--viaje", "1", "--si", "--sin-esperar")
     assert "passengers%5B0%5D%5Bcard_type%5D=FAM3" in opened[0] and "%5B1%5D%5Bcard_type" not in opened[0]
     assert "número del carné de ana" in result.output
-
-
-def test_discount_list():
-    from trenes.discounts import parse_list
-    assert parse_list("especial", 2) == (2, ["familia-especial"] * 2)
-    assert parse_list("general,ninguno", None) == (2, ["familia-general", None])
-    with pytest.raises(UsageError, match="3 adultos y 2 descuentos"):
-        parse_list("general,ninguno", 3)
 
 
 def test_renfe_round_trip_in_two_shops_needs_two_bookings(market):
@@ -195,8 +165,8 @@ def test_plan_table_never_cuts_the_total(market, monkeypatch, width):
 
 def test_calendar_in_a_missing_folder_is_a_clear_error(market, tmp_path):
     call("plan", "Madrid", "Barcelona", "--ida", "viernes@tarde", "--mes", "2027-02", "--nombre", "feb")
-    result = run.invoke(cli.app, ["calendario", "feb", "--todo", "--archivo", str(tmp_path / "no" / "x.ics")])
-    assert isinstance(result.exception, UsageError) and "carpeta" in result.exception.message
+    with pytest.raises(UsageError, match="carpeta"):
+        call("calendario", "feb", "--todo", "--archivo", str(tmp_path / "no" / "x.ics"))
 
 
 def test_opening_renfe_says_what_to_set_in_the_form(market, opened):

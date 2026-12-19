@@ -2,16 +2,16 @@ import json
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
-from typer.testing import CliRunner
 
-from trenes import advice, cli, history, store
+from trenes import advice, history, store
 from trenes.cli import common
 from trenes.errors import UsageError
 from trenes.models import Fare
 
+from .helpers import call
+
 SEEN = datetime(2027, 1, 20, 9, 0, tzinfo=timezone.utc)
 FRIDAY = date(2027, 2, 5)
-run = CliRunner()
 
 
 @pytest.fixture(autouse=True)
@@ -95,18 +95,19 @@ def test_command(plan, monkeypatch):
     monkeypatch.setattr(common.out, "_width", 80)
     history.record_plan(plan(many(4400)))
     store.save_plan(plan([(FRIDAY, "18:00", 2900)], n=2))
-    table = run.invoke(cli.app, ["aconsejar", "casa"])
+    table = call("aconsejar", "casa")
     assert table.exit_code == 0, table.output
     assert "Comprar · -34 %" in table.output and "No predice" in table.output
     assert max(map(len, table.output.splitlines())) <= 80
-    detail = " ".join(run.invoke(cli.app, ["aconsejar", "casa", "--viaje", "2"]).output.split())
+    detail = " ".join(call("aconsejar", "casa", "--viaje", "2").output.split())
     assert "Mediana 44,00 €" in detail and "34 % por debajo" in detail and "15-30 días de antelación" in detail
-    data = json.loads(run.invoke(cli.app, ["aconsejar", "casa", "--json"]).stdout)["advice"][0]
+    data = json.loads(call("aconsejar", "casa", "--json").stdout)["advice"][0]
     assert (data["trip"], data["verdict"], data["percent"], data["current_cents"]) == (2, "low", -34, 2900)
-    assert isinstance(run.invoke(cli.app, ["aconsejar", "casa", "--viaje", "9"]).exception, UsageError)
+    with pytest.raises(UsageError):
+        call("aconsejar", "casa", "--viaje", "9")
 
 
 def test_command_with_few_data(plan):
     store.save_plan(plan([(FRIDAY, "18:00", 2900)]))
-    assert "Datos insuficientes" in run.invoke(cli.app, ["aconsejar", "casa"]).output
-    assert "Hay 0 trenes de 0 días" in " ".join(run.invoke(cli.app, ["aconsejar", "casa", "--viaje", "1"]).output.split())
+    assert "Datos insuficientes" in call("aconsejar", "casa").output
+    assert "Hay 0 trenes de 0 días" in " ".join(call("aconsejar", "casa", "--viaje", "1").output.split())

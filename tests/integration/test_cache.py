@@ -7,28 +7,18 @@ import webbrowser
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
-from typer.testing import CliRunner
 
-from trenes import cache, cli, copies, history, planner, quota, store, watch
+from trenes import cache, copies, history, planner, quota, store, watch
 from trenes.cli import common
 from trenes.cli import iryo as iryo_cli
 from trenes.models import SearchResult
 from trenes.schedule import Window
 from trenes.stations import resolve
 
+from .helpers import call
+
 MADRID, BARCELONA = resolve("Madrid"), resolve("Barcelona")
 DAY, BACK = date(2027, 2, 5), date(2027, 2, 7)
-
-
-class Nothing:
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *error):
-        pass
-
-    def close(self):
-        pass
 
 
 class Web:
@@ -59,11 +49,8 @@ class Web:
 
 
 @pytest.fixture
-def web(monkeypatch, train):
+def web(monkeypatch, train, offline_clients):
     fake = Web(train)
-    monkeypatch.setattr(planner.renfe, "Client", Nothing)
-    monkeypatch.setattr(planner.ouigo, "Client", Nothing)
-    monkeypatch.setattr(planner.iryo, "browser", Nothing)
     monkeypatch.setattr(planner.renfe, "search", fake.renfe)
     monkeypatch.setattr(planner.ouigo, "search", fake.ouigo)
     monkeypatch.setattr(planner.iryo, "search", fake.iryo)
@@ -76,10 +63,6 @@ def ask(fresh=False, operators=("renfe", "ouigo"), stats=None, **changes):
     values = {"origin": MADRID, "destination": BARCELONA, "day": DAY, "back": None, "out_window": Window(),
               "back_window": Window(), "cards": [None], **changes}
     return planner.search([planner.Request(**values)], list(operators), fresh=fresh, stats=stats)[0]
-
-
-def call(*args):
-    return CliRunner().invoke(cli.app, list(args), catch_exceptions=False)
 
 
 def test_same_search_uses_the_copy_until_it_expires(web):

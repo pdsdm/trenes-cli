@@ -1,0 +1,36 @@
+from datetime import date
+
+import pytest
+
+from trenes import discounts
+from trenes.errors import UsageError
+from trenes.stations import resolve
+
+MADRID, BARCELONA = resolve("Madrid"), resolve("Barcelona")
+DAY = date(2027, 2, 5)
+
+
+@pytest.mark.parametrize("cards, kind, day, cents", [
+    (["familia-general", None], "AVE", DAY, 9000), (["familia-especial"] * 2, "AVE", DAY, 5000),
+    (["dorada", None], "AVLO", DAY, 10000), (["dorada", None], "AVANT", date(2027, 2, 6), 8000),
+    (["estudiante", None], "AVE", DAY, 10000),
+])
+def test_discounts(train, cards, kind, day, cents):
+    item = train("renfe", day, "10:00", "13:00", 10000)
+    item.kind = kind
+    discounts.estimate(item, cards)
+    assert item.cheapest.total_cents == cents and item.estimated == (cents != 10000)
+
+
+def test_family_card_is_not_valid_abroad(train):
+    item = train("renfe", DAY, "10:00", "13:00", 10000)
+    discounts.estimate(item, ["familia-general"], discounts.is_abroad(BARCELONA, resolve("Marseille")))
+    assert item.cheapest.total_cents == 10000
+
+
+def test_discount_list():
+    from trenes.discounts import parse_list
+    assert parse_list("especial", 2) == (2, ["familia-especial"] * 2)
+    assert parse_list("general,ninguno", None) == (2, ["familia-general", None])
+    with pytest.raises(UsageError, match="3 adultos y 2 descuentos"):
+        parse_list("general,ninguno", 3)
