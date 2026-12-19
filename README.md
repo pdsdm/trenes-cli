@@ -23,7 +23,7 @@ La CLI calcula las fechas, consulta Renfe y Ouigo, y elige un tren para cada tra
 
 ## Instalar
 
-Necesitas Python 3.12, [uv](https://docs.astral.sh/uv/) y Google Chrome, en macOS o Linux. Chrome se usa para buscar en Ouigo e Iryo.
+Necesitas Python 3.12, [uv](https://docs.astral.sh/uv/) y Google Chrome, en macOS o Linux. Chrome se usa para buscar en Iryo, y en Ouigo solo si su web cambia de formato.
 
 ```sh
 uv tool install git+https://github.com/pdsdm/trenes-cli
@@ -221,7 +221,7 @@ trenes cambios feb --aplicar
 | | Precios | Enlace de compra |
 |---|---|---|
 | Renfe | Automáticos | Ruta y fechas. Eliges personas, descuento y tren |
-| Ouigo | Automáticos, con Chrome | Trenes, tarifa, viajeros, nombres y descuento |
+| Ouigo | Automáticos | Trenes, tarifa, viajeros, nombres y descuento |
 | Iryo | Automáticos, con Chrome y un límite. También puedes copiar la página | Ruta y fecha |
 
 Iryo puede bloquear la búsqueda automática en cualquier momento. Si falla o faltan precios, cópialos tú. `trenes iryo` abre a la vez todas las páginas del plan en tu navegador normal, en grupos de 8. En cada una, selecciona todo y copia (Cmd+A, Cmd+C), en cualquier orden. La CLI detecta cada copia y la asigna a su viaje por la fecha y el sentido. Con `--a-la-vez 1` abre las páginas de una en una. También puedes pegar el texto en la terminal o escribir un tren a mano.
