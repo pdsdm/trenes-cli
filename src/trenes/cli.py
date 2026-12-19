@@ -1596,14 +1596,20 @@ def watch_prices(name: Annotated[Optional[str], typer.Argument(metavar="[PLAN]")
                  target: Annotated[Optional[float], typer.Option(
                      "--objetivo", "--target", min=0, help="Avisa cuando un viaje cuesta esto o menos, en euros y para todos "
                      "los viajeros. Con 0 quitas el objetivo.")] = None,
+                 saving: Annotated[Optional[str], typer.Option(
+                     "--ahorro", "--saving", help="Avisa cuando un viaje baja esto desde el precio inicial: 10 (euros) o "
+                     "15%. Con 0 lo quitas.")] = None,
                  stop: Annotated[bool, typer.Option("--parar", help="Deja de vigilar el plan.")] = False,
                  once: Annotated[bool, typer.Option("--una-vez", help="Consulta ahora y avisa si hay cambios.")] = False,
                  ) -> None:
     """Consulta los precios cada pocas horas y avisa en este ordenador."""
+    options = watch_options(target, saving)
+    if options and not name:
+        raise UsageError("Di qué plan: `trenes vigilar PLAN`.")
     if not name:
         items = watch.scheduled()
         for item in items:
-            print(f"{item.plan}: cada {item.every_hours} horas{target_text(item.plan)}")
+            print(f"{item.plan}: cada {item.every_hours} horas{''.join(f', {x}' for x in watch_goals(item.plan))}")
             for line in watch_lines(item.plan):
                 print(f"  {line}")
         if not items:
@@ -1611,8 +1617,8 @@ def watch_prices(name: Annotated[Optional[str], typer.Argument(metavar="[PLAN]")
         return
     if stop:
         print(f"Ya no vigilo {name}." if watch.unschedule(name) else f"No vigilaba {name}.")
-        if target is not None:
-            set_target(name, target)
+        if options:
+            set_watch(name, options)
         return
     doc = store.load_plan(name)
     if not once:
@@ -1620,29 +1626,71 @@ def watch_prices(name: Annotated[Optional[str], typer.Argument(metavar="[PLAN]")
         if not executable:
             raise UsageError("No encuentro el comando trenes. Instálalo con `uv tool install .`.")
         out.print(watch.schedule(doc["name"], every, executable))
-        if target is not None:
-            set_target(doc["name"], target)
-        if goal := target_text(doc["name"]):
-            out.print(f"Aviso si un viaje pendiente baja{goal.replace(', objetivo', ' a')} o menos. "
-                      f"Para quitarlo: `trenes vigilar {doc['name']} --objetivo 0`.")
+        if options:
+            set_watch(doc["name"], options)
+        print_watch_goals(doc["name"])
         if watch.start(doc["name"], executable):
             out.print("La primera consulta empieza ahora, en segundo plano. Para ver el resultado: `trenes vigilar`.")
         else:
             out.print(f"No he podido empezar la primera consulta. Hazla con `trenes vigilar {doc['name']} --una-vez`.")
         out.print(f"El ordenador tiene que estar encendido. Para terminar: `trenes vigilar {doc['name']} --parar`.")
         return
-    if target is not None:
-        set_target(doc["name"], target)
+    if options:
+        set_watch(doc["name"], options)
     finished = check_once(doc["name"])
     if finished:
         watch.unschedule(doc["name"])
 
 
-def target_text(name: str) -> str:
-    if not store.existing_plan(name):
-        return ""
-    cents = store.load_plan(name).get("watch", {}).get("target_cents")
-    return f", objetivo {euros(cents)}" if cents else ""
+def parse_saving(text: str) -> dict | None:
+    clean = text.strip().replace(" ", "").replace(",", ".")
+    percent = clean.endswith("%")
+    try:
+        value = float(clean.removesuffix("%").removesuffix("€"))
+    except ValueError:
+        value = -1
+    if not 0 <= value < (100 if percent else 100_000):
+        raise UsageError(f"No entiendo el ahorro {text!r}. Usa euros, por ejemplo 10, o un porcentaje, por ejemplo 15%.")
+    if percent:
+        return {"percent": value} if value else None
+    return {"cents": round(value * 100)} if round(value * 100) else None
+
+
+def watch_options(target: float | None, saving: str | None) -> dict:
+    options = {}
+    if target is not None:
+        options |= {"target_cents": round(target * 100), "alerted": {}}
+    if saving is not None:
+        options |= {"saving": parse_saving(saving), "base": {}, "alerted": {}}
+    return options
+
+
+def saving_text(saving: dict) -> str:
+    return euros(saving["cents"]) if "cents" in saving else f"{saving['percent']:g} %".replace(".", ",")
+
+
+def watch_settings(name: str) -> dict:
+    return store.load_plan(name).get("watch", {}) if store.existing_plan(name) else {}
+
+
+def watch_goals(name: str) -> list[str]:
+    saved = watch_settings(name)
+    goals = []
+    if cents := saved.get("target_cents"):
+        goals.append(f"objetivo {euros(cents)}")
+    if saving := saved.get("saving"):
+        goals.append(f"ahorro {saving_text(saving)}")
+    return goals
+
+
+def print_watch_goals(name: str) -> None:
+    saved = watch_settings(name)
+    if cents := saved.get("target_cents"):
+        out.print(f"Aviso si un viaje pendiente baja a {euros(cents)} o menos. "
+                  f"Para quitarlo: `trenes vigilar {name} --objetivo 0`.")
+    if saving := saved.get("saving"):
+        out.print(f"Aviso si un viaje pendiente baja {saving_text(saving)} o más desde el precio inicial. "
+                  f"Para quitarlo: `trenes vigilar {name} --ahorro 0`.")
 
 
 def watch_lines(name: str) -> list[str]:
@@ -1658,12 +1706,12 @@ def watch_lines(name: str) -> list[str]:
     return lines
 
 
-def set_target(name: str, target: float) -> None:
+def set_watch(name: str, options: dict) -> None:
     with store.lock():
         doc = store.load_plan(name)
-        doc.pop("watch", None)
-        if cents := round(target * 100):
-            doc["watch"] = {"target_cents": cents, "alerted": {}}
+        settings = {**doc.pop("watch", {}), **options}
+        if any(settings.get(k) for k in watch.GOALS):
+            doc["watch"] = {k: v for k, v in settings.items() if v or k not in watch.GOALS}
         planner.save(doc)
 
 
@@ -1701,7 +1749,7 @@ def run_check(name: str) -> bool:
         more = f" Y {len(events) - 3} más." if len(events) > 3 else ""
         shown = watch.notify(f"trenes: {name}", " ".join(e.text.rstrip(".") + "." for e in events[:3]) + more)
         watch.save_status(name, notified=shown)
-        if all(e.kind != "target" for e in events):
+        if not any("Revisa con" in e.text for e in events):
             print(f"Revisa con `trenes ver {name}`.")
         if not shown:
             err.print("[yellow]No he podido mostrar la notificación. El aviso está en este texto.[/yellow]")

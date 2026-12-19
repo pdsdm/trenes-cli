@@ -24,6 +24,7 @@ Change the request into exact flags, run the CLI, and report the result.
 - "Lo mismo el mes que viene": `trenes perfiles lista`, then `trenes perfiles usar PROFILE --json`. It makes the plan for the month after the last one. Add `--mes` for another month. If there is no profile, save one from a plan: `trenes perfiles guardar PROFILE NAME`. It does not buy and does not start alerts.
 - "Avísame si baja": `trenes vigilar NAME`. It installs a scheduled task on this computer, so ask first. The first check starts immediately, in the background.
 - "Avísame si baja de 30 €": `trenes vigilar NAME --objetivo 30`. The price is for the full trip (both ways) and all travellers.
+- "Avísame si baja 10 €" or "un 15 %": `trenes vigilar NAME --ahorro 10` or `--ahorro 15%`. It compares with the price in the plan when the option starts.
 - Ask only for a missing origin, destination or period.
 
 ## Commands

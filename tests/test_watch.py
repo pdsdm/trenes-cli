@@ -473,3 +473,45 @@ def test_run_reports_a_missing_program(monkeypatch):
     monkeypatch.undo()
     assert watch.run(["/nonexistent/program"]).returncode == 127
     assert watch.run(["/bin/cat"], "a\r\n\udcff").stdout == "a\r\n\udcff"
+
+
+def save_at_least(plan, **saving):
+    plan["watch"] = {"saving": saving, "base": {}, "alerted": {}}
+    return plan
+
+
+@pytest.mark.parametrize("saving", [{"cents": 1000}, {"percent": 11}])
+def test_small_falls_add_up_to_one_saving_alert(plan, market, saving):
+    plan = save_at_least(plan, **saving)
+    for price, expected in ((4500, []), (4000, ["saving"]), (4000, []), (4800, []), (5500, []), (4900, []),
+                            (4000, ["saving"]), (3500, ["saving"])):
+        plan, events = next_check(plan, market, out=price)
+        assert kinds(events) == expected
+    assert "Ahorras 15,00 € respecto a los 90,00 € iniciales." in events[0].text.replace("\xa0", " ")
+    assert "Objetivo" not in events[0].text
+
+
+def test_saving_and_target_work_together(plan, market):
+    plan = save_at_least(plan, cents=5000)
+    plan["watch"]["target_cents"] = 8500
+    plan, (event,) = next_check(plan, market, out=4500)
+    assert event.kind == "target"
+    _, (event,) = next_check(plan, market, out=0)
+    assert "Objetivo" in event.text and "iniciales" in event.text
+
+
+def test_new_discount_or_bought_leg_restarts_the_saving(plan, market):
+    plan, _ = next_check(save_at_least(plan, cents=1000), market)
+    assert plan["watch"]["base"]["1"]["cents"] == 9000
+    market["out"] = 2000
+    after = again(plan)
+    after["cards"] = ["dorada"]
+    assert watch.check(plan, after) == [] and after["watch"]["base"]["1"]["cents"] == 6000
+
+
+def test_failed_operator_is_not_a_starting_price_or_a_saving(plan, market):
+    failed = again(save_at_least(plan, cents=1000))
+    for direction in ("out", "back"):
+        failed["trips"][0]["checks"][direction]["ouigo"]["status"] = "blocked"
+    broken = copy.deepcopy(failed)
+    assert watch.check(broken, failed) == [] and failed["watch"]["base"] == {}

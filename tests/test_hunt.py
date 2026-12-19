@@ -322,6 +322,25 @@ def test_watch_target_is_saved_and_alerts_once(opened, market, monkeypatch):
     assert "watch" not in store.load_plan("feb")
 
 
+def test_watch_saving_is_saved_and_removed(opened, market, monkeypatch):
+    make()
+    monkeypatch.setattr(cli.watch, "notify", lambda *text: True)
+    monkeypatch.setattr(cli.watch, "scheduled", lambda: [cli.watch.Scheduled("feb", 6)])
+    call("vigilar", "feb", "--una-vez", "--ahorro", "12,5%", "--objetivo", "10")
+    assert "objetivo 10,00\u00a0€, ahorro 12,5 %" in call("vigilar").output
+    market["out"] = 3000
+    assert "iniciales" in call("vigilar", "feb", "--una-vez").output
+    call("vigilar", "feb", "--una-vez", "--objetivo", "0")
+    assert set(store.load_plan("feb")["watch"]) == {"saving", "base", "alerted"}
+    call("vigilar", "feb", "--una-vez", "--ahorro", "0")
+    assert "watch" not in store.load_plan("feb")
+    for wrong in ("mucho", "-3", "100%", "nan"):
+        with pytest.raises(UsageError, match="No entiendo el ahorro"):
+            call("vigilar", "feb", f"--ahorro={wrong}")
+    with pytest.raises(UsageError, match="Di qué plan"):
+        call("vigilar", "--ahorro", "10")
+
+
 def test_watch_list_shows_the_last_checks_and_failures(opened, market, monkeypatch):
     make()
     shown = [True]

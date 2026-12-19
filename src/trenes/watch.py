@@ -1,4 +1,5 @@
 import html
+import math
 import os
 import plistlib
 import re
@@ -26,6 +27,7 @@ NOT_ASKED = ("not_checked", "not_served")
 MARKER = re.compile(rf" # {re.escape(LABEL)}\.({store.NAME.pattern}) (\d+)h")
 NOTIFY_SCRIPT = ("on run argv", "display notification (item 2 of argv) with title (item 1 of argv)", "end run")
 LOAD_TRIES = 5
+GOALS = ("target_cents", "saving")
 
 
 @dataclass(frozen=True)
@@ -153,9 +155,40 @@ def _trains(trip: dict, bookings: list[dict]) -> str:
                      for d in planner.DIRECTIONS if legs.get(d))
 
 
-def reached(before: dict, after: dict, target_cents: int, alerted: dict[str, dict],
-            now: datetime | None = None) -> tuple[list[Event], dict[str, dict]]:
+def _sure(trip: dict) -> bool:
+    return planner.is_complete(trip) and all(
+        _status(trip, d, b["operator"]) == "ok" for b in planner.pending_bookings(trip) for d in b["trains"])
+
+
+def needed(saving: dict, cents: int) -> int:
+    return saving["cents"] if "cents" in saving else math.ceil(cents * saving["percent"] / 100)
+
+
+def starting_prices(before: dict, after: dict, base: dict[str, dict]) -> dict[str, dict]:
+    found, old_trips = {}, {t["n"]: t for t in before["trips"]}
+    same_party = planner.cards_of(before) == planner.cards_of(after)
+
+    def about(trip: dict) -> dict:
+        return {"out": trip["out"], "back": trip["back"], "legs": list(planner.free_directions(trip)),
+                "cards": list(planner.cards_of(after))}
+
+    for new in after["trips"]:
+        number, facts = str(new["n"]), about(new)
+        if number in base and {k: base[number][k] for k in facts} == facts:
+            found[number] = base[number]
+            continue
+        old = old_trips.get(new["n"])
+        sources = [old] if old and same_party and about(old) == facts else []
+        source = next((t for t in [*sources, new] if not t["skip"] and facts["legs"] and _sure(t)), None)
+        if source:
+            found[number] = {**facts, "cents": _cents(planner.pending_bookings(source))}
+    return found
+
+
+def reached(before: dict, after: dict, settings: dict, now: datetime | None = None) -> tuple[list[Event], dict[str, dict]]:
     events, kept = [], {}
+    target_cents, saving_goal = settings.get("target_cents") or 0, settings.get("saving")
+    alerted, base = settings.get("alerted", {}), settings.get("base", {})
     old_trips = {t["n"]: t for t in before["trips"]}
     for new in after["trips"]:
         number, free = str(new["n"]), planner.free_directions(new)
@@ -166,9 +199,10 @@ def reached(before: dict, after: dict, target_cents: int, alerted: dict[str, dic
         last = alerted.get(number)
         if last and any(last[k] != v for k, v in about.items()):
             last = None
-        sure = planner.is_complete(new) and all(_status(new, d, b["operator"]) == "ok" for b in pending for d in b["trains"])
-        total = _cents(pending)
-        if sure and total > target_cents:
+        sure, total = _sure(new), _cents(pending)
+        start = base[number]["cents"] if saving_goal and number in base else None
+        saving_limit = start - needed(saving_goal, start) if start is not None else 0
+        if sure and total > max(target_cents, saving_limit):
             if last and any(_status(new, d, o) not in ANSWERED for d, o in last["operators"]):
                 kept[number] = last
             continue
@@ -186,10 +220,13 @@ def reached(before: dict, after: dict, target_cents: int, alerted: dict[str, dic
         leg = f"la {planner.DIRECTION_WORDS[free[0]]} " if locked else ""
         price = _price(new, pending)
         change = f"baja de {_price(old, planner.pending_bookings(old))} a {price}" if fell else f"cuesta {price}"
-        saving = f" Ahorras {euros(was - total)}." if fell else ""
-        events.append(Event("target", new["n"], was, total,
-                            f"Viaje {new['n']} ({day_text(date.fromisoformat(new['out']))}): {leg}{change}. "
-                            f"Objetivo: {euros(target_cents)}.{saving} Trenes: {_trains(new, pending)}."
+        saved = total <= saving_limit
+        saving = (f" Ahorras {euros(start - total)} respecto a los {euros(start)} iniciales." if saved else
+                  f" Ahorras {euros(was - total)}." if fell else "")
+        goal = f" Objetivo: {euros(target_cents)}." if total <= target_cents else ""
+        events.append(Event("target" if goal else "saving", new["n"], was, total,
+                            f"Viaje {new['n']} ({day_text(date.fromisoformat(new['out']))}): {leg}{change}."
+                            f"{goal}{saving} Trenes: {_trains(new, pending)}."
                             f"{_moved(old, new) if same else ''} "
                             f"Revisa con `trenes ver {after['name']}`.", _cents(locked) or 0))
     return events, kept
@@ -197,9 +234,11 @@ def reached(before: dict, after: dict, target_cents: int, alerted: dict[str, dic
 
 def check(before: dict, after: dict, now: datetime | None = None) -> list[Event]:
     events, settings = compare(before, after, now=now), after.get("watch", {})
-    if not (target := settings.get("target_cents")):
+    if not settings.get("target_cents") and not settings.get("saving"):
         return events
-    hits, settings["alerted"] = reached(before, after, target, settings.get("alerted", {}), now)
+    if settings.get("saving"):
+        settings["base"] = starting_prices(before, after, settings.get("base", {}))
+    hits, settings["alerted"] = reached(before, after, settings, now)
     done = {e.trip for e in hits}
     return hits + [e for e in events if e.kind in ("sold_out", "lost") or e.kind == "found" and e.trip not in done]
 
