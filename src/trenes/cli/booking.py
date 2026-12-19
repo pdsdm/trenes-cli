@@ -22,6 +22,7 @@ from .profiles import ask_missing
 
 STATE_INPUT = {"pagado": "paid", "fallido": "failed", "dudoso": "unknown", "paid": "paid", "failed": "failed",
                "unknown": "unknown"}
+CONTACT = {"ouigo": ("email", "phone"), "renfe": ("email", "phone", "document_type", "document")}
 
 
 def buy(name: PlanName, trip: OneTrip = None,
@@ -30,10 +31,16 @@ def buy(name: PlanName, trip: OneTrip = None,
         dry_run: Annotated[bool, typer.Option("--enlaces", "--dry-run", help="Escribe los enlaces. No abre nada.")] = False,
         wanted: Extras = None,
         link_only: Annotated[bool, typer.Option("--solo-enlace", "--link-only",
-                                                help="No rellena la web de Ouigo. Abre el enlace en tu navegador.")] = False,
+                                                help="No rellena la web. Abre el enlace en tu navegador.")] = False,
+        seat: Annotated[Optional[str], typer.Option("--asiento", "--seat", help="ventana o pasillo, en la compra guiada "
+                                                    "de Renfe. Añade el extra asiento.")] = None,
         ) -> None:
     """Abre cada compra lista para que pagues."""
+    if seat is not None and seat not in checkout.SEATS:
+        raise UsageError(f"El asiento es {' o '.join(checkout.SEATS)}.")
     wants = extras.parse(wanted) if wanted is not None or yes or no_wait else None
+    if seat:
+        wants = {**(wants or {}), "asiento": 1}
     if not dry_run and not (yes and no_wait):
         common.need_terminal("comprar")
     with store.lock():
@@ -64,14 +71,14 @@ def buy(name: PlanName, trip: OneTrip = None,
                 f"¿Abrir {len(work)} compra{'s' * (len(work) != 1)} por {euros(amount, guess)}? Pagas en cada web"):
             return
         for item in dict((t["n"], t) for t, _ in work).values():
-            buy_trip(doc, item, [bk for t, bk in work if t is item], no_wait, wants, not link_only)
+            buy_trip(doc, item, [bk for t, bk in work if t is item], no_wait, wants, not link_only, seat)
             if no_wait:
                 return
         show_plan(doc)
 
 
 def buy_trip(doc: Plan, item: Trip, bookings: list[Booking], no_wait: bool,
-             wants: extras.Wants | None = None, guided: bool = True) -> None:
+             wants: extras.Wants | None = None, guided: bool = True, seat: str | None = None) -> None:
     advice = f"Ejecuta `trenes actualizar {doc['name']}`."
     for booking in bookings if len(bookings) > 1 else []:
         if problem := purchase.check(doc, item, booking).problem:
@@ -81,7 +88,7 @@ def buy_trip(doc: Plan, item: Trip, bookings: list[Booking], no_wait: bool,
             err.print(escape(text))
             return
     for index, booking in enumerate(bookings):
-        state = run_booking(doc, item, booking, no_wait, advice, wants, guided)
+        state = run_booking(doc, item, booking, no_wait, advice, wants, guided, seat)
         if no_wait or state == "unknown":
             return
         if state != "paid" and index + 1 < len(bookings) and not confirm(
@@ -90,7 +97,7 @@ def buy_trip(doc: Plan, item: Trip, bookings: list[Booking], no_wait: bool,
 
 
 def run_booking(doc: Plan, item: Trip, booking: Booking, no_wait: bool, advice: str,
-                wants: extras.Wants | None = None, guided: bool = True) -> str:
+                wants: extras.Wants | None = None, guided: bool = True, seat: str | None = None) -> str:
     title = f"Viaje {item['n']}, {booking['operator']}"
     approved = booking["total_cents"]
     checked = purchase.check(doc, item, booking)
@@ -110,7 +117,9 @@ def run_booking(doc: Plan, item: Trip, booking: Booking, no_wait: bool, advice: 
         return booking["state"]
     purchase.accept(item, booking, checked)
     purchase.pick_fares(booking, chosen)
-    guided = guided and not no_wait and booking["operator"] == "ouigo" and bool(doc["people"]) and contact_ready(doc)
+    guided = guided and not no_wait and purchase.can_guide(doc, item, booking) and contact_ready(doc, booking["operator"])
+    if guided and booking["operator"] == "renfe" and not seat:
+        seat = ask_seat(chosen)
     url, steps = purchase.link(doc, item, booking)
     purchase.set_state(doc, booking, "opened")
     out.print(f"\n[bold]{title}: {booking_price(item, booking)}[/bold]")
@@ -119,7 +128,7 @@ def run_booking(doc: Plan, item: Trip, booking: Booking, no_wait: bool, advice: 
         out.print(f"  {planner.DIRECTION_WORDS[direction]}, {day_text(date.fromisoformat(item[direction]))}: "
                   f"{train_text(train)} {train.service} {escape(q.fare.name)} "
                   f"{euros(q.total_cents, train.estimated or q.approx)}" + (f", con {additions(q)}" if q.paid else ""))
-    window = guide(url, purchase.order(doc, item, booking)) if guided else None
+    window = guide(url, booking["operator"], purchase.order(doc, item, booking, seat)) if guided else None
     try:
         return finish(doc, item, booking, url, steps, no_wait, bool(window))
     finally:
@@ -127,26 +136,36 @@ def run_booking(doc: Plan, item: Trip, booking: Booking, no_wait: bool, advice: 
             window.close()
 
 
-def contact_ready(doc: Plan) -> bool:
+def ask_seat(chosen: dict[str, extras.Quote]) -> str | None:
+    if not any("asiento" in p.offer.covers for q in chosen.values() for p in q.picks):
+        return None
+    answer = typer.prompt("Asiento: [v]entana, [p]asillo, o Intro para elegirlo tú en Chrome", default="",
+                          show_default=False).strip().lower()[:1]
+    return {"v": "ventana", "p": "pasillo"}.get(answer)
+
+
+def contact_ready(doc: Plan, operator: str) -> bool:
     data = store.people()
     person = doc["people"][0]
-    if not (data[person].get("email") and data[person].get("phone")):
-        out.print(f"Ouigo pide el email y el teléfono de {escape(data[person]['name'])}.")
-        data[person] = ask_missing(data[person], ("email", "phone"))
+    keys = CONTACT[operator]
+    if not all(data[person].get(key) for key in keys):
+        what = "el email, el teléfono y el documento" if "document" in keys else "el email y el teléfono"
+        out.print(f"{operator.capitalize()} pide {what} de {escape(data[person]['name'])}.")
+        data[person] = ask_missing(data[person], keys)
         store.save_people(data)
     return bool(data[person].get("email") and data[person].get("phone"))
 
 
-def guide(url: str, order: checkout.Order) -> checkout.Window | None:
+def guide(url: str, operator: str, order: checkout.Order) -> checkout.Window | None:
     window = checkout.Window()
     try:
-        out.print("Abro Chrome y relleno la web de Ouigo. No cierres la ventana.")
+        out.print(f"Abro Chrome y relleno la web de {operator.capitalize()}. No cierres la ventana.")
         window.open(url)
     except TrenesError as error:
         err.print(f"{error.message} Uso el enlace normal.")
         return None
     try:
-        if not checkout.Ouigo(window, order, lambda text: out.print(f"  {escape(text)}")).run():
+        if not checkout.GUIDES[operator](window, order, lambda text: out.print(f"  {escape(text)}")).run():
             err.print("Ha pasado mucho tiempo. Termina la compra en Chrome.")
     except checkout.Closed as error:
         err.print(error.message)

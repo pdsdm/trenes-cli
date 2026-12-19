@@ -1,7 +1,7 @@
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 
-from trenes.checkout import Order
+from trenes.checkout import Leg, Order
 from trenes.core import discounts
 from trenes.core.extras import LABELS, Quote
 from trenes.core.models import Fare, Train, euros
@@ -132,13 +132,28 @@ def card_steps(plan: dict, operator: str) -> list[str]:
     return steps
 
 
-def order(plan: dict, trip: dict, booking: dict) -> Order:
+def can_guide(plan: dict, trip: dict, booking: dict) -> bool:
+    if not plan["people"]:
+        return False
+    if booking["operator"] == "ouigo":
+        return True
+    trains = list(trains_of(trip, booking).values())
+    return (booking["operator"] == "renfe" and len(trains) == 1 and plan["adults"] == 1
+            and not any(discounts.cards_of(plan)) and not trains[0].changes
+            and trains[0].leaves.date() >= renfe.FIRST_NEW_SHOP_DAY)
+
+
+def order(plan: dict, trip: dict, booking: dict, seat: str | None = None) -> Order:
     people = store.people()
     cards = discounts.cards_of(plan)
-    moments = [f"{m.astimezone(MADRID):%H:%M}" for t in trains_of(trip, booking).values() if t for m in (t.leaves, t.arrives)]
-    return Order([people[p] for p in plan["people"]], booking["total_cents"], moments,
-                 {d: c["extras"] for d, c in booking.get("choice", {}).items()},
-                 any((card := discounts.CARDS.get(c or "")) and card.ouigo for c in cards))
+    trains = {d: t for d, t in trains_of(trip, booking).items() if t}
+    hours = {d: [f"{m.astimezone(MADRID):%H:%M}" for m in (t.leaves, t.arrives)] for d, t in trains.items()}
+    choice = booking.get("choice", {})
+    legs = {d: Leg(t.service, t.leaves.date(), *hours[d], choice[d]["fare"] if d in choice else t.cheapest.name)
+            for d, t in trains.items()}
+    return Order([people[p] for p in plan["people"]], booking["total_cents"], [h for pair in hours.values() for h in pair],
+                 {d: c["extras"] for d, c in choice.items()},
+                 any((card := discounts.CARDS.get(c or "")) and card.ouigo for c in cards), legs, seat)
 
 
 def link(plan: dict, trip: dict, booking: dict, with_names: bool = True) -> tuple[str, list[str]]:

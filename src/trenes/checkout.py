@@ -5,17 +5,19 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import date
 from typing import Any, Protocol
 
 from trenes.core.errors import ApiChangedError, TrenesError, UpstreamError
 from trenes.core.models import euros
+from trenes.core.schedule import MONTHS
 from trenes.storage import store
 
 POLL_SECONDS = 0.5
 PAGE_SECONDS = 20
 USER_SECONDS = 30 * 60
 ANSWER_SECONDS = 15
-TOTAL = re.compile(r"\bTotal\s+(\d[\d.]*)(?:,(\d{1,2}))?\s*€")
+TOTAL = re.compile(r"\bTotal\s+(?:Precio total\s+)?(\d[\d.]*)(?:,(\d{1,2}))?\s*€")
 WAYS = {"outbound": "out", "inbound": "back"}
 HELPERS = """
 const byId = id => document.querySelector(`[data-testid="${id}"]`);
@@ -94,6 +96,15 @@ class Window:
             self._loop.close()
 
 
+@dataclass(frozen=True)
+class Leg:
+    service: str
+    day: date
+    leaves: str
+    arrives: str
+    fare: str
+
+
 @dataclass
 class Order:
     travellers: list[dict]
@@ -101,6 +112,8 @@ class Order:
     times: list[str]
     extras: dict[str, list[dict]] = field(default_factory=dict)
     cards: bool = False
+    legs: dict[str, Leg] = field(default_factory=dict)
+    seat: str | None = None
 
     def wants_seat(self, way: str) -> bool:
         return any("asiento" in e["covers"] for e in self.extras.get(way, []))
@@ -114,7 +127,9 @@ def total_of(text: str) -> int | None:
     return int(whole.replace(".", "")) * 100 + int(cents.ljust(2, "0") or 0)
 
 
-class Ouigo:
+class Guide:
+    last = "payment"
+
     def __init__(self, page: Page, order: Order, say: Callable[[str], None],
                  sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.monotonic):
         self.page, self.order, self.say, self.sleep, self.clock = page, order, say, sleep, clock
@@ -136,7 +151,7 @@ class Ouigo:
             path = self.path()
             if path != done:
                 done = path
-                if path.rstrip("/").endswith("/payment"):
+                if path.rstrip("/").endswith(f"/{self.last}"):
                     return self.payment()
                 try:
                     self.handle(path)
@@ -145,6 +160,14 @@ class Ouigo:
             self.sleep(POLL_SECONDS)
         return False
 
+    def handle(self, path: str) -> None:
+        raise NotImplementedError
+
+    def payment(self) -> bool:
+        raise NotImplementedError
+
+
+class Ouigo(Guide):
     def handle(self, path: str) -> None:
         parts = [p for p in path.split("/") if p]
         if "contacts" in parts:
@@ -242,3 +265,223 @@ class Ouigo:
     def payment(self) -> bool:
         self.say("Ya estás en la página de pago. Elige cómo pagar y paga tú en Chrome.")
         return True
+
+
+DEEP = """
+const deep = (root = document, out = []) => {
+  for (const e of root.querySelectorAll('*')) { out.push(e); if (e.shadowRoot) deep(e.shadowRoot, out); }
+  return out;
+};
+const shown = () => deep().filter(e => e.getClientRects().length);
+const pick = id => shown().find(e => e.id === id);
+const button = pattern => shown().find(e => e.tagName === 'BUTTON' &&
+  (pattern.test(e.getAttribute('aria-label') || '') || pattern.test((e.innerText || '').trim())));
+const rest = ms => new Promise(done => setTimeout(done, ms));
+const words = node => {
+  let all = '';
+  for (const c of (node.shadowRoot || node).childNodes) {
+    if (c.nodeType === 3) all += c.textContent + ' ';
+    else if (c.nodeType === 1 && !/^(STYLE|SCRIPT|NOSCRIPT)$/.test(c.tagName)) {
+      if (c.tagName === 'SLOT') for (const a of c.assignedNodes()) all += a.nodeType === 3 ? a.textContent + ' ' : words(a);
+      else if (c.getClientRects().length || getComputedStyle(c).display === 'contents') all += words(c);
+    }
+  }
+  return all;
+};
+const put = (id, value) => {
+  const e = pick(id);
+  if (!e) return false;
+  const kind = e.tagName === 'SELECT' ? HTMLSelectElement : HTMLInputElement;
+  e.focus();
+  Object.getOwnPropertyDescriptor(kind.prototype, 'value').set.call(e, value);
+  for (const name of ['input', 'change']) e.dispatchEvent(new Event(name, {bubbles: true, composed: true}));
+  e.blur();
+  return e.value === value;
+};
+const putPhone = (id, value) => {
+  const codes = pick('rfDropdownSearchDSId');
+  const code = codes && [...codes.options].map(o => o.value).filter(v => v && value.startsWith(v))
+    .sort((a, b) => b.length - a.length)[0];
+  return !!code && put('rfDropdownSearchDSId', code) && put(id, value.slice(code.length));
+};
+"""
+RENFE_DOCUMENTS = {"dni": "0021", "pasaporte": "0022", "nie": "0023"}
+SEATS = {"ventana": "AD", "pasillo": "BC"}
+PARTICLES = ("de", "del", "la", "las", "los", "y", "i")
+
+
+def surnames(text: str) -> tuple[str, str]:
+    parts = text.split()
+    if len(parts) < 2:
+        return text, ""
+    cut = len(parts) - 1
+    while cut > 1 and parts[cut - 1].lower() in PARTICLES:
+        cut -= 1
+    return " ".join(parts[:cut]), " ".join(parts[cut:])
+
+
+class Renfe(Guide):
+    last = "review-and-pay"
+
+    @property
+    def way(self) -> str:
+        return next(iter(self.order.legs))
+
+    @property
+    def extras(self) -> list[dict]:
+        return self.order.extras.get(self.way, [])
+
+    def ask(self, script: str) -> Any:
+        return self.page.ask(DEEP + script)
+
+    def until(self, script: str) -> Any:
+        return self.wait(DEEP + script)
+
+    def handle(self, path: str) -> None:
+        step = path.rstrip("/").rsplit("/", 1)[-1]
+        if step == "search":
+            self.search()
+        elif step == "outbound":
+            self.train()
+        elif step == "enhance-flexibility":
+            self.flexibility()
+        elif step == "customize-travel":
+            self.customize()
+
+    def search(self) -> None:
+        self.until("return !!pick('radio-departure') && !!button(/^Buscar billetes/);")
+        self.ask("press(document.getElementById('onetrust-reject-all-handler')); press(pick('radio-departure'));")
+        self.sleep(1)
+        self.until("return press(button(/^Buscar billetes/));")
+
+    def train(self) -> None:
+        leg = self.order.legs[self.way]
+        marks = [f"|{leg.service}|", f"|{leg.day.isoformat()}T{leg.leaves}|"]
+        self.until(f"""return press(shown().find(e => e.tagName === 'BUTTON' && e.id.startsWith('result-') &&
+            {json.dumps(marks)}.every(mark => e.id.includes(mark))));""")
+        self.fare(leg)
+        self.until("return press(pick('buttonSummaryId'));")
+        self.say(f"He elegido el tren de las {leg.leaves} y la tarifa {leg.fare}.")
+
+    def fare(self, leg: Leg) -> None:
+        number = self.until(f"""
+            const tariffs = shown().filter(e => /^tariff-\\d+-button$/.test(e.id));
+            const name = e => (e.getAttribute('aria-label') || '').replace(/^[^:]*(tarifa |: )/, '').replace(/ [\\d.,]+\\s*€$/, '');
+            const hit = tariffs.find(e => name(e) === {json.dumps(leg.fare)});
+            return press(hit) ? hit.id.split('-')[1] : null;""")
+        self.until("return !!pick('buttonSummaryId');")
+        if any("silencio" in e["covers"] for e in self.extras):
+            self.ask(f"press(pick('tariff-{number}-rfCardFareSwitchInputDSId'));")
+
+    def by_hand(self, flexible: bool) -> list[str]:
+        return [e["name"] for e in self.extras if e["name"] != "incluido" and not {"asiento", "silencio"} & set(e["covers"])
+                and bool({"cambios", "reembolso"} & set(e["covers"])) == flexible]
+
+    def flexibility(self) -> None:
+        if names := self.by_hand(True):
+            self.say(f"Añade en Chrome: {', '.join(names)}. Después pulsa Continuar.")
+            return
+        self.sleep(3)
+        if self.path().endswith("enhance-flexibility"):
+            self.until("return location.pathname.endsWith('enhance-flexibility') ? press(pick('continuar-button')) : true;")
+
+    def customize(self) -> None:
+        self.until("return !!pick('continuar-payment');")
+        wants_seat, names = self.order.wants_seat(self.way), self.by_hand(False)
+        if wants_seat and self.order.seat:
+            self.seat(SEATS[self.order.seat])
+        elif wants_seat:
+            names.insert(0, "el asiento")
+        if names:
+            self.say(f"Añade en Chrome: {', '.join(names)}. Después pulsa Continuar.")
+            return
+        self.until("return press(pick('continuar-payment'));")
+
+    def seat(self, letters: str) -> None:
+        self.until("return press(pick('seat-card-button'));")
+        self.until("return press(button(/^(Añadir|Editar) selección de asiento, viaje/));")
+        quiet = any("silencio" in e["covers"] for e in self.extras)
+        coach = self.until(f"""
+            const cars = shown().filter(e => e.id.startsWith('carriageButton-') && !e.disabled);
+            const silent = e => /silencio/i.test(e.getAttribute('aria-label') || '');
+            const car = cars.find(e => silent(e) === {json.dumps(quiet)}) || cars[0];
+            return press(car) ? car.id.split('-')[1] : null;""")
+        self.sleep(1)
+        place = self.until(f"""
+            const free = shown().filter(e => /^seat-{coach}-\\d+[{letters}]$/.test(e.id) &&
+              e.dataset.isDisabled === 'false' && e.dataset.isSelected === 'false');
+            const seat = free[Math.floor(free.length / 2)];
+            if (!press(seat)) return null;
+            await rest(800);
+            const now = pick(seat.id);
+            return now && now.dataset.isSelected === 'true' ? seat.id : null;""")
+        _, car, number = place.split("-")
+        self.until("return press(button(/^Continuar para añadir la selección/));")
+        self.until("return press(pick('button0'));")
+        self.until("return !pick('button0');")
+        self.say(f"He elegido el asiento {number} del coche {int(car)}.")
+
+    def payment(self) -> bool:
+        try:
+            self.until("return !!pick('payment-continue-button');")
+            self.review()
+            self.traveller()
+            self.buyer()
+        except ApiChangedError as error:
+            self.say(f"{error.message} Completa los datos que faltan en Chrome.")
+        self.say("Revisa los datos, acepta las condiciones y paga tú en Chrome.")
+        return True
+
+    def review(self) -> None:
+        leg = self.order.legs[self.way]
+        text = " ".join((self.ask("return words(document.body);") or "").split())
+        total = total_of(text)
+        day = f"{leg.day.day} de {MONTHS[leg.day.month - 1]}"
+        if f"{day} · {leg.leaves} - {leg.arrives}" not in text:
+            self.say("ATENCIÓN: el tren de la página no coincide con tu plan. Revísalo antes de pagar.")
+        elif total != self.order.total_cents:
+            self.say(f"ATENCIÓN: la página suma {euros(total)} y esperaba {euros(self.order.total_cents)}. "
+                     "Revísalo antes de pagar.")
+        else:
+            self.say(f"El tren y el total están bien: {euros(total)}.")
+
+    def traveller(self) -> None:
+        person = self.order.travellers[0]
+        first, second = surnames(person["surname"])
+        values = {"name": person["name"], "first-surname": first, "email": person["email"]}
+        if second:
+            values["second-surname"] = second
+        self.until("return press(shown().find(e => e.tagName === 'BUTTON' && e.id.startsWith('complete-')));")
+        self.until("return !!pick('first-surname') && !!pick('email');")
+        wrong = self.ask(f"""
+            const wrong = Object.entries({json.dumps(values)}).filter(([id, value]) => !put(id, value)).map(([id]) => id);
+            if (!putPhone('phone-number', {json.dumps(person["phone"])})) wrong.push('phone-number');
+            return wrong;""")
+        if person.get("document") and not wrong:
+            wrong = self.ask(f"""
+                const kind = put('document-type', {json.dumps(RENFE_DOCUMENTS[person["document_type"]])});
+                await rest(300);
+                return kind && put('document-number', {json.dumps(person["document"])}) ? [] : ['document-number'];""")
+        if wrong is None or wrong:
+            raise ApiChangedError("No he podido rellenar todos los datos del viajero.")
+        if not person.get("document"):
+            self.say("Falta el documento. Escríbelo en Chrome, pulsa Guardar y completa el comprador.")
+            return
+        self.until("return press(pick('traveller-data-submit-button'));")
+        self.until("return !pick('traveller-data-submit-button');")
+
+    def buyer(self) -> None:
+        person = self.order.travellers[0]
+        if not person.get("document"):
+            return
+        self.until("return press(pick('buyerId'));")
+        self.until("return !!pick('buyer-data-email');")
+        if not self.ask(f"""return putPhone('buyer-data-phone-number', {json.dumps(person["phone"])}) &&
+                put('buyer-data-email', {json.dumps(person["email"])});"""):
+            raise ApiChangedError("No he podido rellenar los datos del comprador.")
+        self.until("return press(pick('add-edit-buyer-submit-button'));")
+        self.until("return !pick('add-edit-buyer-submit-button');")
+        self.say("Los datos del viajero y del comprador ya están en la página.")
+
+
+GUIDES: dict[str, type[Guide]] = {"ouigo": Ouigo, "renfe": Renfe}

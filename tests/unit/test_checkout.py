@@ -1,9 +1,10 @@
 import re
+from datetime import date
 
 import pytest
 
 from trenes import checkout
-from trenes.checkout import Order, Ouigo, total_of
+from trenes.checkout import Leg, Order, Ouigo, Renfe, surnames, total_of
 
 ANA = {"name": "Ana", "surname": "García", "email": "ana@example.com", "phone": "+34600000000"}
 FLEX = {"name": "FLEX!", "covers": ["cambios"], "units": 1, "cents": 700, "code": "FLEX"}
@@ -48,7 +49,8 @@ def run(shop, **order):
     return Ouigo(shop, Order(**data), said.append, lambda seconds: None, lambda: next(clock)).run(), " ".join(said)
 
 
-@pytest.mark.parametrize("text, cents", [("Total 29€", 2900), ("Total 5€ Total 1.029,5 €", 102950), ("29€", None)])
+@pytest.mark.parametrize("text, cents", [("Total 29€", 2900), ("Total 5€ Total 1.029,5 €", 102950), ("29€", None),
+                                         ("Total Precio total 36,12€ 36,12 €", 3612)])
 def test_total(text, cents):
     assert total_of(text) == cents
 
@@ -83,3 +85,76 @@ def test_a_changed_page_is_left_to_the_user(monkeypatch):
     done, said = run(shop, extras={"out": [FLEX]})
     assert not done and "No encuentro el extra «FLEX!»" in said and "Sigue tú" in said
     assert shop.paths[0] == ALL[1]
+
+
+RENFE = [f"/coext/search{p}" for p in ("", "/results/outbound", "/enhance-flexibility", "/customize-travel", "/review-and-pay")]
+LEG = Leg("03063", date(2027, 2, 9), "06:27", "09:50", "Básico")
+DNI = {**ANA, "surname": "García López", "document_type": "dni", "document": "00000000T"}
+PLACE = {"name": "Selección de Asiento", "covers": ["asiento"], "units": 1, "cents": 500, "code": None}
+PET = {"name": "Mascota", "covers": ["mascota"], "units": 1, "cents": 1000, "code": None}
+NEXT = ("press(button(/^Buscar billetes/))", "press(pick('buttonSummaryId'))", "press(pick('continuar-button'))",
+        "press(pick('continuar-payment'))")
+
+
+class RenfeShop:
+    def __init__(self, text="9 de febrero · 06:27 - 09:50 Total Precio total 31,12€ 31,12 €", user=()):
+        self.paths, self.text, self.user, self.scripts = list(RENFE), text, user, []
+
+    def ask(self, script):
+        script = script.removeprefix(checkout.DEEP)
+        if script == "return location.pathname;":
+            path = self.paths[0]
+            if any(word in path for word in self.user):
+                self.paths.pop(0)
+            return path
+        self.scripts.append(script)
+        if "words(document.body)" in script:
+            return self.text
+        if "const wrong" in script or "const kind" in script:
+            return []
+        if "split('-')[1]" in script:
+            return "003" if "carriageButton" in script else "0"
+        if "isSelected" in script:
+            return "seat-003-9A"
+        if any(word in script for word in NEXT):
+            self.paths.pop(0)
+        return True
+
+
+def renfe(shop, person=DNI, total=3112, extras=(), seat=None):
+    said, clock = [], iter(range(10**6))
+    order = Order([person], total, [], {"out": list(extras)}, legs={"out": LEG}, seat=seat)
+    done = Renfe(shop, order, said.append, lambda seconds: None, lambda: next(clock)).run()
+    return done, " ".join(said), "\n".join(shop.scripts)
+
+
+def test_renfe_fills_the_data_and_never_accepts_or_pays():
+    done, said, scripts = renfe(RenfeShop())
+    assert done and "están bien: 31,12" in said and "paga tú" in said
+    assert "|03063|" in scripts and "|2027-02-09T06:27|" in scripts and "00000000T" in scripts and "0021" in scripts
+    assert "error-terms" not in scripts and "press(pick('payment-continue-button'))" not in scripts
+    assert "seat-card-button" not in scripts
+
+
+def test_renfe_picks_the_seat_in_the_chosen_coach():
+    done, said, scripts = renfe(RenfeShop(), total=3612, extras=[PLACE], seat="ventana")
+    assert done and "asiento 9A del coche 3" in said and "esperaba 36,12" in said
+    assert r"/^seat-003-\d+[AD]$/" in scripts
+
+
+def test_renfe_leaves_other_extras_and_the_free_choice_to_the_user():
+    done, said, scripts = renfe(RenfeShop(user=("customize",)), extras=[PLACE, PET])
+    assert done and "Añade en Chrome: el asiento, Mascota" in said and "continuar-payment'))" not in scripts.replace("!!pick", "")
+
+
+def test_renfe_without_document_is_finished_by_the_user():
+    done, said, scripts = renfe(RenfeShop("9 de febrero · 07:27 - 10:50 Total Precio total 31,12€"), person=ANA)
+    assert done and "Falta el documento" in said and "no coincide con tu plan" in said
+    assert "traveller-data-submit-button" not in scripts
+
+
+@pytest.mark.parametrize("text, parts", [("García", ("García", "")), ("García López", ("García", "López")),
+                                         ("de la Fuente Ruiz", ("de la Fuente", "Ruiz")),
+                                         ("García de la Torre", ("García", "de la Torre"))])
+def test_surnames(text, parts):
+    assert surnames(text) == parts

@@ -180,9 +180,15 @@ Renfe usa dos webs: la antigua hasta el 24 de enero de 2027 y la nueva desde el 
 
 En Ouigo, si el plan usa personas guardadas (`--para`), la compra es guiada. La CLI abre una ventana de Chrome, rellena tus datos, rechaza la publicidad, añade los extras que has elegido y comprueba el tren y el total del carrito. Tú aceptas las condiciones, eliges el asiento si lo has pedido y pagas. Si algo no coincide, la CLI no sigue y te dice qué revisar. No cierres la ventana hasta terminar. Con `--solo-enlace` abre el enlace normal.
 
-La compra guiada está probada en la web con un adulto y solo ida. Con ida y vuelta, varios viajeros o descuentos, revisa cada página.
+La compra guiada de Ouigo está probada en la web con un adulto y solo ida. Con ida y vuelta, varios viajeros o descuentos, revisa cada página.
 
-La compra guiada de Ouigo crea una reserva temporal en su web. Úsala solo si quieres comprar.
+En Renfe, la compra guiada funciona desde el 25 de enero de 2027, con un adulto, sin descuento y en un tren directo de solo ida. En los demás casos, la CLI abre el enlace normal. Elige el tren y la tarifa, pasa los extras y rellena los datos del viajero y del comprador. Renfe pide el documento: guárdalo con `trenes personas completar`, o escríbelo en Chrome.
+
+- `--asiento ventana` o `--asiento pasillo` añade el extra `asiento` y elige la plaza en Renfe. Sin esta opción, la CLI te lo pregunta si pides `asiento`.
+- Mascota, bicicleta y comida se añaden en Chrome. La CLI te dice cuáles y espera.
+- Tú aceptas las condiciones y pulsas el botón de pago.
+
+La compra guiada crea una reserva temporal en la web del operador. Úsala solo si quieres comprar.
 
 Si un viaje necesita dos compras, la CLI comprueba las dos antes de abrir la primera. Usa `trenes marcar PLAN --viaje 1 --tramo ida --estado pagado` para apuntar una sola.
 

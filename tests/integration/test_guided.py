@@ -1,6 +1,7 @@
 import pytest
 
 from trenes import checkout
+from trenes.core.errors import UsageError
 from trenes.storage import store
 
 from .helpers import call, flat, make_plan, trip
@@ -17,7 +18,7 @@ def guided(opened, monkeypatch):
     monkeypatch.setattr(checkout.Window, "open", lambda self, url: seen["urls"].append(url))
     real = checkout.Window.close
     monkeypatch.setattr(checkout.Window, "close", lambda self: (seen.update(closed=seen["closed"] + 1), real(self))[0])
-    monkeypatch.setattr(checkout.Ouigo, "run", run)
+    monkeypatch.setattr(checkout.Guide, "run", run)
     call("personas", "añadir", "ana", "--nombre", "Ana", "--apellidos", "Dos", "--descuento", "ninguno")
     make_plan("--operadores", "ouigo", "--para", "ana")
     return seen
@@ -46,3 +47,28 @@ def test_chrome_failure_uses_the_link(opened):
     make_plan("--operadores", "ouigo", "--para", "ana")
     result = call("comprar", "feb", "--viaje", "1", input="s\nn\n")
     assert "Chrome no ha arrancado" in flat(result) and len(opened) == 1
+
+
+def renfe_plan(*args):
+    call("plan", "Madrid", "Barcelona", "--ida", "vie", "--mes", "febrero", "--nombre", "feb", "--operadores", "renfe",
+         "--para", "ana", "--reemplazar", *args)
+
+
+def test_renfe_is_guided_for_one_adult_one_way(guided):
+    renfe_plan()
+    result = call("comprar", "feb", "--viaje", "1", input="s\nana@example.com\n600000000\ndni\n00000000T\nn\n")
+    assert "Renfe pide el email, el teléfono y el documento" in flat(result)
+    (order,) = guided["orders"]
+    leg = order.legs["out"]
+    assert (leg.leaves, leg.arrives, order.total_cents) == ("18:00", "21:00", 6000) and guided["opened"] == []
+
+
+def test_renfe_return_trip_opens_the_link(guided):
+    renfe_plan("--vuelta", "dom")
+    call("comprar", "feb", "--viaje", "1", input="s\nn\n")
+    assert len(guided["opened"]) == 1 and guided["orders"] == []
+
+
+def test_unknown_seat_is_rejected(guided):
+    with pytest.raises(UsageError, match="ventana o pasillo"):
+        call("comprar", "feb", "--asiento", "techo")
