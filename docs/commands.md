@@ -71,7 +71,7 @@ trenes vigilar casa --ahorro 15%
 trenes vigilar casa --minimos
 trenes vigilar casa --flexible 1
 trenes vigilar casa --parar
-trenes calendario casa
+trenes calendario casa --todo
 trenes interfaz casa
 ```
 

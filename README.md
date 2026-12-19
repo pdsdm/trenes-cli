@@ -56,8 +56,8 @@ Algunos comandos también tienen nombres en inglés:
 
 ```sh
 trenes search Madrid Barcelona -d friday --after 16:00
-trenes plan Madrid Barcelona --out friday@afternoon --back sunday@night --month 2027-02 --for ana --name feb
-trenes buy feb
+trenes plan Madrid Barcelona --out friday@afternoon --back sunday@night --month 2027-02 --for ana --name february
+trenes buy february
 ```
 
 Si haces el mismo viaje cada mes, guarda ese plan como perfil. `usar` crea el plan del mes siguiente:
