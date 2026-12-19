@@ -8,12 +8,12 @@ from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
-from trenes import watch
 from trenes.cli import common
 from trenes.cli import iryo as iryo_cli
 from trenes.core.models import SearchResult
 from trenes.core.schedule import Window
 from trenes.core.stations import resolve
+from trenes.monitoring import notifications
 from trenes.planning import planner
 from trenes.storage import cache, copies, history, quota, store
 
@@ -193,7 +193,7 @@ def test_search_command_shows_the_time_and_the_copy(web):
 def test_plan_uses_copies_and_the_rest_asks_again(web, monkeypatch):
     monkeypatch.setattr(common, "need_terminal", lambda command: None)
     monkeypatch.setattr(webbrowser, "open", lambda url: True)
-    monkeypatch.setattr(watch, "notify", lambda *text: True)
+    monkeypatch.setattr(notifications, "notify", lambda *text: True)
     make = ("plan", "Madrid", "Barcelona", "--ida", "vie", "--desde", "2027-02-05", "--hasta", "2027-02-05",
             "--operadores", "renfe,ouigo")
     call(*make, "--nombre", "a")

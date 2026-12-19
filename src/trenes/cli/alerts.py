@@ -7,10 +7,10 @@ from typing import Annotated, Optional
 import typer
 from rich.markup import escape
 
-from trenes import watch
 from trenes.core.errors import TrenesError, UsageError
 from trenes.core.models import euros
 from trenes.core.schedule import MADRID, day_text, parse_day
+from trenes.monitoring import notifications, scheduler, watch
 from trenes.planning import flexible, planner
 from trenes.storage import store
 
@@ -20,7 +20,8 @@ from .display import moment_text
 
 
 def watch_prices(name: Annotated[Optional[str], typer.Argument(metavar="[PLAN]")] = None,
-                 every: Annotated[int, typer.Option("--cada", min=3, max=24, help="Horas entre consultas.")] = 6,
+                 every: Annotated[int, typer.Option(
+                     "--cada", min=scheduler.MIN_HOURS, max=scheduler.MAX_HOURS, help="Horas entre consultas.")] = 6,
                  target: Annotated[Optional[float], typer.Option(
                      "--objetivo", "--target", min=0, help="Avisa cuando un viaje cuesta esto o menos, en euros y para todos "
                      "los viajeros. Con 0 quitas el objetivo.")] = None,
@@ -41,7 +42,7 @@ def watch_prices(name: Annotated[Optional[str], typer.Argument(metavar="[PLAN]")
     if options and not name:
         raise UsageError("Di qué plan: `trenes vigilar PLAN`.")
     if not name:
-        items = watch.scheduled()
+        items = scheduler.scheduled()
         for item in items:
             print(f"{item.plan}: cada {item.every_hours} horas{''.join(f', {x}' for x in watch_goals(item.plan))}")
             for line in watch_lines(item.plan):
@@ -50,7 +51,7 @@ def watch_prices(name: Annotated[Optional[str], typer.Argument(metavar="[PLAN]")
             print("No vigilas ningún plan. Empieza con `trenes vigilar PLAN`.")
         return
     if stop:
-        print(f"Ya no vigilo {name}." if watch.unschedule(name) else f"No vigilaba {name}.")
+        print(f"Ya no vigilo {name}." if scheduler.unschedule(name) else f"No vigilaba {name}.")
         if options:
             set_watch(name, options)
         return
@@ -59,11 +60,11 @@ def watch_prices(name: Annotated[Optional[str], typer.Argument(metavar="[PLAN]")
         executable = shutil.which("trenes")
         if not executable:
             raise UsageError("No encuentro el comando trenes. Instálalo con `uv tool install .`.")
-        out.print(watch.schedule(doc["name"], every, executable))
+        out.print(scheduler.schedule(doc["name"], every, executable))
         if options:
             set_watch(doc["name"], options)
         print_watch_goals(doc["name"])
-        if watch.start(doc["name"], executable):
+        if scheduler.start(doc["name"], executable):
             out.print("La primera consulta empieza ahora, en segundo plano. Para ver el resultado: `trenes vigilar`.")
         else:
             out.print(f"No he podido empezar la primera consulta. Hazla con `trenes vigilar {doc['name']} --una-vez`.")
@@ -73,7 +74,7 @@ def watch_prices(name: Annotated[Optional[str], typer.Argument(metavar="[PLAN]")
         set_watch(doc["name"], options)
     finished = check_once(doc["name"])
     if finished:
-        watch.unschedule(doc["name"])
+        scheduler.unschedule(doc["name"])
 
 
 def parse_saving(text: str) -> dict | None:
@@ -224,7 +225,7 @@ def run_check(name: str) -> bool:
         print(event.text)
     if events:
         more = f" Y {len(events) - 3} más." if len(events) > 3 else ""
-        shown = watch.notify(f"trenes: {name}", " ".join(e.text.rstrip(".") + "." for e in events[:3]) + more)
+        shown = notifications.notify(f"trenes: {name}", " ".join(e.text.rstrip(".") + "." for e in events[:3]) + more)
         watch.save_status(name, notified=shown)
         if not any("Revisa con" in e.text for e in events):
             print(f"Revisa con `trenes ver {name}`.")
