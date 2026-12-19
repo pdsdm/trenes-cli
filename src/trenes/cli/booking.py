@@ -9,6 +9,7 @@ from trenes import purchase
 from trenes.core import discounts
 from trenes.core.errors import UsageError
 from trenes.core.models import euros
+from trenes.core.plans import Booking, Plan, Trip
 from trenes.core.schedule import day_text, parse_day
 from trenes.planning import planner
 from trenes.storage import store
@@ -63,7 +64,7 @@ def buy(name: PlanName, trip: OneTrip = None,
         show_plan(doc)
 
 
-def buy_trip(doc: dict, item: dict, bookings: list[dict], no_wait: bool) -> None:
+def buy_trip(doc: Plan, item: Trip, bookings: list[Booking], no_wait: bool) -> None:
     advice = f"Ejecuta `trenes actualizar {doc['name']}`."
     for booking in bookings if len(bookings) > 1 else []:
         if problem := purchase.check(doc, item, booking).problem:
@@ -81,7 +82,7 @@ def buy_trip(doc: dict, item: dict, bookings: list[dict], no_wait: bool) -> None
             return
 
 
-def run_booking(doc: dict, item: dict, booking: dict, no_wait: bool, advice: str) -> str:
+def run_booking(doc: Plan, item: Trip, booking: Booking, no_wait: bool, advice: str) -> str:
     title = f"Viaje {item['n']}, {booking['operator']}"
     approved = booking["total_cents"]
     checked = purchase.check(doc, item, booking)

@@ -2,17 +2,27 @@ from bisect import bisect_right
 from dataclasses import dataclass, field
 from datetime import date, datetime, time
 from operator import itemgetter
+from typing import Protocol
 
 from trenes.core.errors import UsageError
-from trenes.core.models import Train
+from trenes.core.models import Train, known
+from trenes.core.plans import Direction, Plan, Trip
 from trenes.core.schedule import parse_day
 from trenes.planning import planner
+
+
+class Priced(Protocol):
+    @property
+    def total_cents(self) -> int: ...
+
+    @property
+    def discomfort(self) -> int: ...
 
 
 @dataclass(frozen=True)
 class Choice:
     n: int
-    trains: dict[str, str]
+    trains: dict[Direction, str]
     total_cents: int
     minutes: int
     changes: int
@@ -25,7 +35,7 @@ class Choice:
 class Missing:
     n: int
     reason: str
-    directions: tuple[str, ...] = ()
+    directions: tuple[Direction, ...] = ()
 
 
 @dataclass
@@ -87,11 +97,11 @@ class Outcome:
                 "missing": [{"n": m.n, "reason": m.reason, "directions": list(m.directions)} for m in self.missing]}
 
 
-def _in_time(trip: dict, direction: str, train: Train, limit: time | None) -> bool:
+def _in_time(trip: Trip, direction: Direction, train: Train, limit: time | None) -> bool:
     if limit is None:
         return True
     arrives = train.arrives
-    return arrives <= datetime.combine(parse_day(trip[direction]), limit, arrives.tzinfo)
+    return arrives <= datetime.combine(parse_day(known(trip[direction])), limit, arrives.tzinfo)
 
 
 def discomfort(minutes: int, changes: int, payments: int, adults: int) -> int:
@@ -99,13 +109,13 @@ def discomfort(minutes: int, changes: int, payments: int, adults: int) -> int:
             + payments * planner.CENTS_PER_BOOKING)
 
 
-def front(plan: dict, trip: dict, arrive_by: dict[str, time] | None = None) -> list[Choice] | Missing:
+def front(plan: Plan, trip: Trip, arrive_by: dict[str, time] | None = None) -> list[Choice] | Missing:
     arrive_by = arrive_by or {}
     ways = planner.free_directions(trip)
     sides = []
-    reasons = {}
+    reasons: dict[Direction, str] = {}
 
-    def note(way: str, reason: str) -> None:
+    def note(way: Direction, reason: str) -> None:
         extra = planner.unchecked(plan, trip, way)
         reasons[way] = reason if not extra or extra in reason else f"{reason}, {extra}"
 
@@ -124,11 +134,12 @@ def front(plan: dict, trip: dict, arrive_by: dict[str, time] | None = None) -> l
             note(way, "ninguna ida llega antes de que salga la vuelta" if way == "out"
                  else "ninguna vuelta sale después de que llegue la ida")
             continue
-        sides.append([(t.cheapest.total_cents, t.minutes, t.changes, t.operator, t.leaves, t.arrives, t)
+        sides.append([(t.cents, t.minutes, t.changes, t.operator, t.leaves, t.arrives, t)
                       for t in trains])
     if reasons:
         return Missing(trip["n"], "; ".join(reasons.values()), tuple(reasons))
     joint = {o for o in plan["operators"] if len(ways) == 2 and planner.one_booking(trip, o)}
+    pairs: list[tuple[int, int, int, int, tuple[Train, ...]]]
     if len(ways) == 2:
         pairs = [(a[0] + b[0], a[1] + b[1], a[2] + b[2], 1 if a[3] == b[3] and a[3] in joint else 2, (a[6], b[6]))
                  for a in sides[0] for b in sides[1] if b[4] > a[5]]
@@ -140,14 +151,14 @@ def front(plan: dict, trip: dict, arrive_by: dict[str, time] | None = None) -> l
              for cents, minutes, changes, payments, trains in pairs]
     rated.sort(key=itemgetter(0, 1))
     best: list[Choice] = []
-    for cents, pain, minutes, changes, payments, trains in rated:
+    for cents, pain, minutes, changes, payments, legs in rated:
         if not best or pain < best[-1].discomfort:
-            best.append(Choice(trip["n"], {d: t.key for d, t in zip(ways, trains)}, cents, minutes, changes, payments,
-                                pain, any(t.estimated for t in trains)))
+            best.append(Choice(trip["n"], {d: t.key for d, t in zip(ways, legs)}, cents, minutes, changes, payments,
+                                pain, any(t.estimated for t in legs)))
     return best
 
 
-def _prepare(plan: dict, arrive_by: dict[str, time] | None,
+def _prepare(plan: Plan, arrive_by: dict[str, time] | None,
              since: date | None) -> tuple[int, list[list[Choice]], list[Missing]]:
     locked, fronts, missing = 0, [], []
     for trip in plan["trips"]:
@@ -155,7 +166,7 @@ def _prepare(plan: dict, arrive_by: dict[str, time] | None,
             continue
         locked += sum(b["total_cents"] for b in planner.locked_bookings(trip))
         free = planner.free_directions(trip)
-        if not free or since and any(parse_day(trip[way]) < since for way in free):
+        if not free or since and any(parse_day(known(trip[way])) < since for way in free):
             continue
         found = front(plan, trip, arrive_by)
         if isinstance(found, Missing):
@@ -165,8 +176,8 @@ def _prepare(plan: dict, arrive_by: dict[str, time] | None,
     return locked, fronts, missing
 
 
-def _steps(front: list[Choice]) -> list[tuple[int, int]]:
-    hull: list[Choice] = []
+def _steps[T: Priced](front: list[T]) -> list[tuple[int, int]]:
+    hull: list[T] = []
     for c in front:
         while len(hull) > 1:
             a, b = hull[-2:]
@@ -178,7 +189,7 @@ def _steps(front: list[Choice]) -> list[tuple[int, int]]:
     return [(b.total_cents - a.total_cents, a.discomfort - b.discomfort) for a, b in zip(hull, hull[1:])]
 
 
-def _curves(fronts: list[list[Choice]]) -> list[tuple[list[int], list[int]]]:
+def _curves[T: Priced](fronts: list[list[T]]) -> list[tuple[list[int], list[int]]]:
     curves = [([0], [0])]
     steps: list[tuple[int, int]] = []
     base_cents = base_discomfort = 0
@@ -194,7 +205,7 @@ def _curves(fronts: list[list[Choice]]) -> list[tuple[list[int], list[int]]]:
     return curves[::-1]
 
 
-def solve(fronts: list[list[Choice]], room: int) -> list[Choice]:
+def solve[T: Priced](fronts: list[list[T]], room: int) -> list[T]:
     curves = _curves(fronts)
     if curves[0][0][0] > room:
         return [front[0] for front in fronts]
@@ -227,11 +238,11 @@ def solve(fronts: list[list[Choice]], room: int) -> list[Choice]:
     return chosen[::-1]
 
 
-def _active(plan: dict) -> int:
+def _active(plan: Plan) -> int:
     return sum(not t["skip"] for t in plan["trips"])
 
 
-def optimise(plan: dict, budget_cents: int, arrive_by: dict[str, time] | None = None,
+def optimise(plan: Plan, budget_cents: int, arrive_by: dict[str, time] | None = None,
              since: date | None = None) -> Outcome:
     if budget_cents < 0:
         raise UsageError("El presupuesto no puede ser negativo.")
@@ -239,7 +250,7 @@ def optimise(plan: dict, budget_cents: int, arrive_by: dict[str, time] | None = 
     return Outcome(budget_cents, locked, solve(fronts, budget_cents - locked), missing, _active(plan))
 
 
-def frontier(plan: dict, arrive_by: dict[str, time] | None = None, points: int = 5,
+def frontier(plan: Plan, arrive_by: dict[str, time] | None = None, points: int = 5,
              since: date | None = None) -> list[Outcome]:
     if points < 1:
         raise UsageError("Pide al menos una alternativa.")

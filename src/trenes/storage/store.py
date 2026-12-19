@@ -4,9 +4,11 @@ import re
 import tempfile
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
 
 from trenes.core import discounts
 from trenes.core.errors import UsageError
+from trenes.core.plans import Plan, read_plan
 
 
 class BusyError(UsageError):
@@ -36,7 +38,7 @@ def write_json(path: Path, data: object) -> None:
         raise
 
 
-def read_json(path: Path, default: object) -> object:
+def read_json(path: Path, default: object) -> Any:
     try:
         return json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -63,14 +65,15 @@ def existing_plan(name: str) -> str | None:
     return next((p for p in plan_names() if p.casefold() == name.casefold()), None)
 
 
-def load_plan(name: str) -> dict:
-    plan = read_json(plan_path(existing_plan(name) or name), None)
+def load_plan(name: str) -> Plan:
+    path = plan_path(existing_plan(name) or name)
+    plan = read_json(path, None)
     if plan is None:
         raise UsageError(f"No hay ningún plan {name!r}. Planes: {', '.join(plan_names()) or 'ninguno'}.")
-    return plan
+    return read_plan(plan, path)
 
 
-def save_plan(plan: dict) -> None:
+def save_plan(plan: Plan) -> None:
     write_json(plan_path(plan["name"]), plan)
 
 
@@ -82,7 +85,7 @@ def save_people(data: dict[str, dict]) -> None:
     write_json(home() / "people.json", data)
 
 
-def saved_cards(plan: dict) -> list[str | None]:
+def saved_cards(plan: Plan) -> list[str | None]:
     if not plan["people"]:
         return discounts.cards_of(plan)
     saved = people()

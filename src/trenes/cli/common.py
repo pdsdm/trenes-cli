@@ -10,6 +10,7 @@ from rich.markup import escape
 from trenes.core import discounts
 from trenes.core.errors import TrenesError, UsageError
 from trenes.core.models import OPERATORS
+from trenes.core.plans import Plan
 from trenes.core.stations import normalise, resolve
 from trenes.storage import history, store
 
@@ -92,7 +93,7 @@ def need_terminal(command: str) -> None:
         raise UsageError(f"`trenes {command}` necesita una terminal, porque hace preguntas.")
 
 
-def remember(plan: dict) -> None:
+def remember(plan: Plan) -> None:
     save_history(lambda: history.record_plan(plan))
 
 

@@ -9,6 +9,7 @@ import typer
 from trenes import ics
 from trenes.core.errors import UsageError
 from trenes.core.models import Train, useful
+from trenes.core.plans import Plan
 from trenes.core.schedule import (
     Rule,
     day_text,
@@ -47,7 +48,7 @@ from .display import print_times, print_trains, show_plan
 from .iryo import fill_iryo
 
 
-def complete_plan(name: str) -> dict:
+def complete_plan(name: str) -> Plan:
     def ask() -> None:
         with store.lock():
             doc = store.load_plan(name)
@@ -64,7 +65,7 @@ def create_plan(origin: str, destination: str, outbound: str | None, inbound: st
                 start: str | None, end: str | None, people: str | None, adults: int | None, cards: str | None,
                 max_price: float | None, prefer: str, arrive: str | None, direct: bool, operators: str | None,
                 name: str | None, replace: bool, fresh: bool, times: bool,
-                planned: Callable[[date], str | None] = lambda day: None, **extra: object) -> dict:
+                planned: Callable[[date], str | None] = lambda day: None, **extra: object) -> Plan:
     if not outbound:
         raise UsageError("Falta la ida. Por ejemplo: --ida viernes@tarde")
     if bool(month) == bool(start and end):

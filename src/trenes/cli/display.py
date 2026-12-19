@@ -8,6 +8,7 @@ from rich.table import Table
 from trenes import purchase
 from trenes.core import discounts
 from trenes.core.models import OPERATORS, Train, adults_text, euros
+from trenes.core.plans import Booking, Plan, Trip
 from trenes.core.schedule import MADRID, day_text, parse_day
 from trenes.core.stations import normalise, short_name, title_name
 from trenes.formatting import (
@@ -46,7 +47,7 @@ def price_text(train: Train) -> str:
     return euros(train.cheapest.total_cents, train.estimated)
 
 
-def booking_price(trip: dict, booking: dict) -> str:
+def booking_price(trip: Trip, booking: Booking) -> str:
     return euros(booking["total_cents"], planner.is_estimated(trip, booking))
 
 
@@ -107,7 +108,7 @@ def print_times(stats: cache.Stats, start: float) -> None:
               f"Tiempo local: {max(0, total - stats.waited):.2f} s.")
 
 
-def plan_table(plan: dict, round_trip: bool, with_state: bool, stacked: bool = False) -> Table:
+def plan_table(plan: Plan, round_trip: bool, with_state: bool, stacked: bool = False) -> Table:
     ways = ("out", "back") if round_trip else ("out",)
     heads = ["Ida y vuelta"] if stacked else [planner.DIRECTION_WORDS[d].capitalize() for d in ways]
     table = Table("#", box=box.SIMPLE_HEAD, pad_edge=False, padding=(0, 1, 0, 0))
@@ -141,7 +142,7 @@ def plan_table(plan: dict, round_trip: bool, with_state: bool, stacked: bool = F
     return table
 
 
-def show_plan(plan: dict) -> None:
+def show_plan(plan: Plan) -> None:
     a, b = planner.stations(plan)
     cards = discounts.cards_of(plan)
     who = ", ".join([*plan["people"], *filter(None, [discounts.summary(cards)])]) if plan["people"] else who_text(cards)

@@ -5,6 +5,8 @@ from itertools import product
 
 from trenes.core import schedule
 from trenes.core.errors import UsageError
+from trenes.core.models import SearchResult, known
+from trenes.core.plans import Check, Direction, Plan, Trip
 from trenes.core.schedule import parse_day
 from trenes.planning import optimizer, planner
 from trenes.storage import cache
@@ -15,7 +17,7 @@ CENTS_PER_DAY = 1500
 
 @dataclass(frozen=True)
 class Option:
-    trip: dict
+    trip: Trip
     choice: optimizer.Choice
     moved: int
     adults: int
@@ -43,7 +45,7 @@ class Option:
 
 @dataclass
 class TripOptions:
-    trip: dict
+    trip: Trip
     current: Option | None
     options: list[Option]
 
@@ -51,7 +53,7 @@ class TripOptions:
         return self.current.total_cents - option.total_cents if self.current else None
 
     def is_current(self, option: Option) -> bool:
-        return bool(self.current) and (option.days, option.choice.trains) == (self.current.days, self.current.choice.trains)
+        return self.current is not None and (option.days, option.choice.trains) == (self.current.days, self.current.choice.trains)
 
     def by_days(self) -> list[Option]:
         groups: dict[tuple, list[Option]] = {}
@@ -86,7 +88,7 @@ class Combination:
         return self.budget_cents is None or self.total_cents <= self.budget_cents
 
 
-def _span(trip: dict) -> tuple[str, str]:
+def _span(trip: Trip) -> tuple[str, str]:
     return trip["out"], trip["back"] or trip["out"]
 
 
@@ -94,14 +96,14 @@ def _overlap(a: tuple[str, str], b: tuple[str, str]) -> bool:
     return a[0] <= b[1] and b[0] <= a[1]
 
 
-def _variants(trip: dict, margin: int, others: list[dict]) -> list[dict[str, str]]:
+def _variants(trip: Trip, margin: int, others: list[Trip]) -> list[dict[Direction, str]]:
     free = planner.free_directions(trip)
     today = schedule.today()
-    if not free or any(parse_day(trip[d]) < today for d in free):
+    if not free or any(parse_day(known(trip[d])) < today for d in free):
         return []
     found = []
     for shifts in product(range(-margin, margin + 1), repeat=len(free)):
-        days = {d: parse_day(trip[d]) + timedelta(days=s) for d, s in zip(free, shifts)}
+        days = {d: parse_day(known(trip[d])) + timedelta(days=s) for d, s in zip(free, shifts)}
         out = days.get("out", parse_day(trip["out"]))
         back = days.get("back", parse_day(trip["back"])) if trip["back"] else None
         if min(days.values()) < today or back and (back < out or back == out and trip["back"] != trip["out"]):
@@ -113,8 +115,10 @@ def _variants(trip: dict, margin: int, others: list[dict]) -> list[dict[str, str
     return found
 
 
-def _moved(plan: dict, trip: dict, days: dict[str, str], pool: dict) -> dict:
-    new = {**trip, "pins": dict(trip["pins"]), "trains": dict(trip["trains"]), "checks": dict(trip["checks"])}
+def _moved(plan: Plan, trip: Trip, days: dict[Direction, str],
+           pool: dict[tuple[Direction, str], list[SearchResult]]) -> Trip:
+    new = trip.copy()
+    new["pins"], new["trains"], new["checks"] = dict(trip["pins"]), dict(trip["trains"]), dict(trip["checks"])
     auto = new.pop("auto_pins", [])
     for direction in auto:
         new["pins"].pop(direction, None)
@@ -124,17 +128,19 @@ def _moved(plan: dict, trip: dict, days: dict[str, str], pool: dict) -> dict:
         new[direction] = days[direction]
         new["pins"].pop(direction, None)
         new["trains"][direction] = [t.to_dict() for r in results for t in r.trains]
-        new["checks"][direction] = {o: {"status": "not_checked", "message": None} for o in plan["operators"]} | {
-            r.operator: {"status": r.status, "message": r.message} for r in results}
+        checks: dict[str, Check] = {o: {"status": "not_checked", "message": None} for o in plan["operators"]}
+        for r in results:
+            checks[r.operator] = {"status": r.status, "message": r.message}
+        new["checks"][direction] = checks
     new["no_limit"] = [d for d in trip.get("no_limit", []) if d not in (*changed, *auto)]
     return new
 
 
-def _current(plan: dict, trip: dict) -> Option | None:
+def _current(plan: Plan, trip: Trip) -> Option | None:
     bookings = planner.pending_bookings(trip)
     keys = {d: key for b in bookings for d, key in b["trains"].items()}
-    trains = [planner.train_of(trip, d, key) for d, key in keys.items()]
-    if set(keys) != set(planner.free_directions(trip)) or not all(trains):
+    trains = [t for d, key in keys.items() if (t := planner.train_of(trip, d, key))]
+    if set(keys) != set(planner.free_directions(trip)) or len(trains) != len(keys):
         return None
     minutes, changes = sum(t.minutes for t in trains), sum(t.changes for t in trains)
     return Option(trip, optimizer.Choice(
@@ -143,7 +149,7 @@ def _current(plan: dict, trip: dict) -> Option | None:
         0, plan["adults"])
 
 
-def explore(plan: dict, margin: int, operators: list[str], progress=lambda text: None, fresh: bool = False,
+def explore(plan: Plan, margin: int, operators: list[str], progress=lambda text: None, fresh: bool = False,
             stats: cache.Stats | None = None) -> tuple[list[TripOptions], list[str]]:
     if not 0 <= margin <= MAX_DAYS:
         raise UsageError(f"El margen es de 0 a {MAX_DAYS} días.")
@@ -151,7 +157,7 @@ def explore(plan: dict, margin: int, operators: list[str], progress=lambda text:
     variants = {t["n"]: _variants(t, margin, [o for o in active if o is not t]) for t in active}
     wanted = list(dict.fromkeys((d, day) for t in active for days in variants[t["n"]] for d, day in days.items()
                                 if day != t[d]))
-    jobs = [({d: day}, [d]) for d, day in wanted]
+    jobs: list[tuple[planner.Days, list[Direction]]] = [({d: day}, [d]) for d, day in wanted]
     found = planner.search_trips(plan, jobs, operators, progress, fresh, stats) if jobs else []
     pool = {(d, day): results[d] for (d, day), results in zip(wanted, found)}
     failed = [f"{planner.DIRECTION_WORDS[d]} {schedule.day_text(parse_day(day))} ({r.operator}: {r.message or r.status})"
@@ -163,7 +169,7 @@ def explore(plan: dict, margin: int, operators: list[str], progress=lambda text:
             new = _moved(plan, trip, days, pool)
             front = optimizer.front(plan, new)
             if isinstance(front, list):
-                moved = sum(abs((date.fromisoformat(day) - date.fromisoformat(trip[d])).days) for d, day in days.items())
+                moved = sum(abs((date.fromisoformat(day) - date.fromisoformat(known(trip[d]))).days) for d, day in days.items())
                 options += [Option(new, choice, moved, plan["adults"]) for choice in front]
         explored.append(TripOptions(trip, _current(plan, trip), options))
     return explored, failed
@@ -179,7 +185,7 @@ def _compatible(explored: list[TripOptions]) -> dict[int, list[Option]]:
     return allowed
 
 
-def combine(plan: dict, explored: list[TripOptions], budget_cents: int | None = None) -> Combination:
+def combine(plan: Plan, explored: list[TripOptions], budget_cents: int | None = None) -> Combination:
     allowed = _compatible(explored)
     locked = sum(b["total_cents"] for x in explored for b in planner.locked_bookings(x.trip))
     items = [(x, sorted([*allowed[x.trip["n"]], *([x.current] if x.current else [])],
@@ -210,7 +216,7 @@ def find(item: TripOptions, out: date | None, back: date | None) -> Option:
     raise UsageError("No hay otra opción con esas fechas. Mira las opciones sin --aplicar.")
 
 
-def apply(plan: dict, options: list[Option]) -> None:
+def apply(plan: Plan, options: list[Option]) -> None:
     for option in options:
         new = copy.deepcopy(option.trip)
         for direction, key in option.choice.trains.items():

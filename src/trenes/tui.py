@@ -18,6 +18,7 @@ from trenes import purchase
 from trenes.core import discounts
 from trenes.core.errors import TrenesError, UsageError
 from trenes.core.models import Train, adults_text, euros, useful
+from trenes.core.plans import Direction, Plan, Trip
 from trenes.core.schedule import day_text, parse_day
 from trenes.core.stations import short_name, title_name
 from trenes.formatting import (
@@ -44,14 +45,14 @@ class ReplacedError(TrenesError):
     pass
 
 
-def current(name: str, created: str | None) -> dict:
+def current(name: str, created: str | None) -> Plan:
     plan = store.load_plan(name)
     if plan.get("created") != created:
         raise ReplacedError(f"Otro comando ha reemplazado el plan {name!r}. Vuelve a la lista y ábrelo otra vez.")
     return plan
 
 
-def change(name: str, created: str | None, n: int, action: Callable[[dict, dict], None]) -> dict:
+def change(name: str, created: str | None, n: int, action: Callable[[Plan, Trip], None]) -> Plan:
     with store.lock():
         plan = current(name, created)
         action(plan, planner.trip_number(plan, n))
@@ -59,11 +60,11 @@ def change(name: str, created: str | None, n: int, action: Callable[[dict, dict]
     return plan
 
 
-def choices(trip: dict) -> dict:
+def choices(trip: Trip) -> dict:
     return copy.deepcopy({**{k: trip[k] for k in CHOICES if k in trip}, "free": planner.free_directions(trip)})
 
 
-def restore(plan: dict, trip: dict, before: dict, after: dict) -> None:
+def restore(plan: Plan, trip: Trip, before: dict, after: dict) -> None:
     now = choices(trip)
     if now["free"] != after["free"]:
         raise UsageError(f"No puedo deshacer el cambio del viaje {trip['n']}: ya tiene una compra abierta o pagada.")
@@ -76,7 +77,7 @@ def restore(plan: dict, trip: dict, before: dict, after: dict) -> None:
         planner.choose(plan, trip)
 
 
-def set_budget(name: str, created: str | None, cents: int) -> dict:
+def set_budget(name: str, created: str | None, cents: int) -> Plan:
     with store.lock():
         plan = current(name, created)
         plan["budget_cents"] = cents or None
@@ -84,7 +85,7 @@ def set_budget(name: str, created: str | None, cents: int) -> dict:
     return plan
 
 
-def merge_prices(fresh: dict, trips: list[dict]) -> dict:
+def merge_prices(fresh: Plan, trips: list[Trip]) -> Plan:
     with store.lock():
         plan = current(fresh["name"], fresh.get("created"))
         planner.update_cards(plan)
@@ -106,7 +107,7 @@ def merge_prices(fresh: dict, trips: list[dict]) -> dict:
     return plan
 
 
-def fetch_prices(name: str, created: str | None, progress: Callable[[str], None]) -> dict:
+def fetch_prices(name: str, created: str | None, progress: Callable[[str], None]) -> Plan:
     with store.lock():
         plan = copy.deepcopy(current(name, created))
     today = parse_day("today").isoformat()
@@ -124,23 +125,23 @@ def fetch_prices(name: str, created: str | None, progress: Callable[[str], None]
     raise AssertionError
 
 
-def toggle_skip(plan: dict, trip: dict) -> None:
+def toggle_skip(plan: Plan, trip: Trip) -> None:
     if not trip["skip"] and planner.is_locked(trip):
         raise UsageError(f"El viaje {trip['n']} tiene una compra abierta o pagada. No se puede saltar.")
     trip["skip"] = not trip["skip"]
 
 
-def chosen_trains(trip: dict) -> dict[str, Train | None]:
+def chosen_trains(trip: Trip) -> dict[str, Train | None]:
     return {d: planner.train_of(trip, d, key) for b in trip["bookings"] for d, key in b["trains"].items()}
 
 
-def no_train_reason(plan: dict, trip: dict) -> str:
+def no_train_reason(plan: Plan, trip: Trip) -> str:
     reasons = [f"{planner.DIRECTION_WORDS[d]}: {why}" for d in planner.directions(trip)
                if (why := planner.problem(plan, trip, d))]
     return ". ".join(reasons) or "la vuelta sale antes de que llegue la ida"
 
 
-def trip_price(trip: dict) -> str:
+def trip_price(trip: Trip) -> str:
     return euros(planner.total(trip), any(planner.is_estimated(trip, b) for b in trip["bookings"]))
 
 
@@ -153,7 +154,7 @@ def train_name(train: Train) -> Text:
     return name.append(service_suffix(train))
 
 
-def state_text(trip: dict) -> Text:
+def state_text(trip: Trip) -> Text:
     if trip["skip"]:
         return Text("saltado")
     if not trip["bookings"]:
@@ -163,12 +164,12 @@ def state_text(trip: dict) -> Text:
     return Text(", ").join(words if planner.is_complete(trip) else [*words, Text("incompleto", RED)])
 
 
-def upcoming(trip: dict) -> bool:
+def upcoming(trip: Trip) -> bool:
     today = parse_day("today").isoformat()
     return any(trip[d] >= today for d in planner.free_directions(trip))
 
 
-def attention(plan: dict, trip: dict) -> list[str]:
+def attention(plan: Plan, trip: Trip) -> list[str]:
     if trip["skip"]:
         return []
     states = {b["state"] for b in trip["bookings"]}
@@ -185,7 +186,7 @@ def attention(plan: dict, trip: dict) -> list[str]:
     return found
 
 
-def cheaper(plan: dict, trip: dict) -> tuple[int, dict] | None:
+def cheaper(plan: Plan, trip: Trip) -> tuple[int, dict] | None:
     if trip["skip"] or not upcoming(trip) or not planner.is_complete(trip):
         return None
     other = copy.deepcopy(trip)
@@ -195,7 +196,7 @@ def cheaper(plan: dict, trip: dict) -> tuple[int, dict] | None:
     return (saving, other) if saving > 0 and planner.is_complete(other) else None
 
 
-def budget_text(plan: dict) -> Text | None:
+def budget_text(plan: Plan) -> Text | None:
     if not (budget := plan.get("budget_cents")):
         return None
     active = [t for t in plan["trips"] if not t["skip"]]
@@ -208,7 +209,7 @@ def budget_text(plan: dict) -> Text | None:
     return text.append(f"quedan {euros(left)} para los viajes sin tren", "yellow")
 
 
-def plan_totals(plan: dict) -> str:
+def plan_totals(plan: Plan) -> str:
     active = [t for t in plan["trips"] if not t["skip"]]
     bookings = [(t, b) for t in active for b in t["bookings"]]
     missing = sum(not planner.is_complete(t) for t in active)
@@ -218,12 +219,12 @@ def plan_totals(plan: dict) -> str:
             + (f" {missing} viaje{end} sin tren o incompleto{end}." if missing else ""))
 
 
-def route_text(plan: dict) -> str:
+def route_text(plan: Plan) -> str:
     a, b = planner.stations(plan)
     return f"{title_name(a.name)} → {title_name(b.name)}"
 
 
-def who_text(plan: dict) -> str:
+def who_text(plan: Plan) -> str:
     cards = discounts.summary(discounts.cards_of(plan))
     limit = f"máx. {euros(plan['max_price_cents'])} por persona y trayecto" if plan["max_price_cents"] else ""
     arrive = f"llegada hasta las {plan['arrive_by']}" if plan.get("arrive_by") else ""
@@ -278,7 +279,7 @@ class PlanApp(App[None]):
     def __init__(self, plan_name: str | None = None):
         super().__init__()
         self.plan_name = plan_name
-        self.plan: dict | None = None
+        self.plan: Plan | None = None
         self.refreshing: str | None = None
         self.leaving = False
         self.status, self.failed = "", False
@@ -303,17 +304,17 @@ class PlanApp(App[None]):
             if isinstance(screen, BaseScreen) and screen.is_mounted:
                 screen.show_status()
 
-    def show_plan(self, plan: dict) -> None:
+    def show_plan(self, plan: Plan) -> None:
         if self.plan and self.plan["name"] == plan["name"]:
             self.plan = plan
             for screen in self.screen_stack:
                 if isinstance(screen, BaseScreen) and screen.is_mounted:
                     screen.draw()
 
-    def edit(self, n: int, action: Callable[[dict, dict], None], done: Callable[[dict], str]) -> None:
+    def edit(self, n: int, action: Callable[[Plan, Trip], None], done: Callable[[dict], str]) -> None:
         name, created, before = self.plan["name"], self.plan.get("created"), {}
 
-        def recorded(plan: dict, trip: dict) -> None:
+        def recorded(plan: Plan, trip: Trip) -> None:
             before.update(choices(trip))
             action(plan, trip)
 
@@ -394,7 +395,7 @@ class PlanApp(App[None]):
         self.exit()
 
 
-def failed_checks(trip: dict) -> list[str]:
+def failed_checks(trip: Trip) -> list[str]:
     return [note for note in planner.gaps(trip) if "sin consultar" not in note]
 
 
@@ -492,7 +493,7 @@ class PlanScreen(BaseScreen):
         yield Static(classes="status")
         yield Footer()
 
-    def train_cell(self, trip: dict, direction: str, train: Train | None, wide: bool) -> Text:
+    def train_cell(self, trip: Trip, direction: Direction, train: Train | None, wide: bool) -> Text:
         day = date.fromisoformat(trip[direction])
         cell = Text(f"{f'{day.day} {day_text(day).split()[2]}':<7}")
         train = train or planner.best_single(self.app.plan, trip, direction)
@@ -599,7 +600,7 @@ class PlanScreen(BaseScreen):
         n = int(selected)
         saved = []
 
-        def action(plan: dict, trip: dict) -> None:
+        def action(plan: Plan, trip: Trip) -> None:
             if not (found := cheaper(plan, trip)):
                 raise UsageError(f"No hay otra opción más barata para el viaje {n}.")
             saving, other = found
@@ -648,10 +649,10 @@ class TrainsScreen(BaseScreen):
         yield Footer()
 
     @property
-    def trip(self) -> dict:
+    def trip(self) -> Trip:
         return planner.trip_number(self.app.plan, self.n)
 
-    def trains(self, direction: str, keep: str | None) -> list[Train]:
+    def trains(self, direction: Direction, keep: str | None) -> list[Train]:
         everything = [Train.from_dict(t) for t in self.trip["trains"][direction]]
         wanted = {t.key for t in useful(everything)} | {keep}
         return sorted((t for t in everything if t.key in wanted), key=lambda t: t.leaves)
@@ -674,7 +675,7 @@ class TrainsScreen(BaseScreen):
                     ("fijado", t.key == pin), ("elegido", t.key == current_key != pin),
                     ("barato", t.cheapest and t.cheapest.total_cents == low),
                     ("rápido", t.cheapest and t.minutes == quick),
-                    ("> máximo", t.cheapest and planner.above_limit(self.app.plan, {}, direction, t)),
+                    ("> máximo", t.cheapest and planner.above_limit(self.app.plan, None, direction, t)),
                     ("no cumple", planner.rejection(self.app.plan, trip, direction, t))) if yes]
                 name = train_name(t)
                 if not wide:
@@ -730,17 +731,17 @@ class TrainsScreen(BaseScreen):
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
         return action != "over_limit" or self.app.plan["max_price_cents"] is not None
 
-    def pin(self, direction: str, service: str, no_limit: bool = False) -> None:
-        def action(plan: dict, trip: dict) -> None:
+    def pin(self, direction: Direction, service: str, no_limit: bool = False) -> None:
+        def action(plan: Plan, trip: Trip) -> None:
             train = planner.train_of(trip, direction, service)
             if train and train.cheapest and not no_limit and direction in planner.free_directions(trip) \
                     and not planner.rejection(plan, trip, direction, train) \
-                    and planner.above_limit(plan, {}, direction, train):
+                    and planner.above_limit(plan, None, direction, train):
                 raise UsageError(f"Ese tren cuesta {train_price(train)} y supera el máximo. Pulsa m para aceptarlo.")
             planner.pin(plan, trip, direction, service, no_limit)
             planner.choose(plan, trip)
 
-        def done(trip: dict) -> str:
+        def done(trip: Trip) -> str:
             word = planner.DIRECTION_WORDS[direction].capitalize()
             train = chosen_trains(trip).get(direction)
             if not train:

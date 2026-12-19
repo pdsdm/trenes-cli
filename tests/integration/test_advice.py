@@ -30,9 +30,10 @@ def plan(train):
             item.fares = [Fare("basic", cents, "BASIC")]
             raw.append(item.to_dict())
         booking = {"operator": "ouigo", "state": "planned", "total_cents": trains[0][2], "trains": {"out": raw[0]["key"]}}
-        return {"name": "casa", "origin": "60000", "destination": "71801", "adults": 1, "cards": [None], "people": [],
-                "trips": [{"n": n, "skip": False, "out": FRIDAY.isoformat(), "back": None,
-                           "trains": {"out": raw, "back": []}, "bookings": [booking]}]}
+        return {"version": 1, "name": "casa", "origin": "60000", "destination": "71801", "out": "vie", "back": None,
+                "adults": 1, "cards": [None], "people": [], "max_price_cents": None, "prefer": "best", "operators": ["ouigo"],
+                "trips": [{"n": n, "skip": False, "out": FRIDAY.isoformat(), "back": None, "pins": {},
+                           "checks": {"out": {}, "back": {}}, "trains": {"out": raw, "back": []}, "bookings": [booking]}]}
     return make
 
 

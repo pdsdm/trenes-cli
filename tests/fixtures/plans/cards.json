@@ -1,0 +1,320 @@
+{
+  "version": 1,
+  "name": "viejo",
+  "created": "2026-12-19T12:44:53+00:00",
+  "origin": "MADRI",
+  "destination": "BARCE",
+  "out": "fri@15:00-21:00",
+  "back": "sun@15:00-21:00",
+  "people": [],
+  "adults": 1,
+  "cards": [
+    null
+  ],
+  "max_price_cents": null,
+  "prefer": "price",
+  "operators": [
+    "renfe",
+    "ouigo",
+    "iryo"
+  ],
+  "direct": false,
+  "trips": [
+    {
+      "n": 1,
+      "out": "2027-02-05",
+      "back": "2027-02-07",
+      "skip": false,
+      "pins": {},
+      "trains": {
+        "out": [
+          {
+            "operator": "renfe",
+            "service": "1800",
+            "kind": "RENFE",
+            "departure": "2027-02-05T18:00:00+01:00",
+            "arrival": "2027-02-05T21:00:00+01:00",
+            "origin": "A",
+            "destination": "B",
+            "changes": 0,
+            "available": true,
+            "fares": [
+              {
+                "name": "basic",
+                "total_cents": 6000,
+                "family": "BASIC"
+              }
+            ],
+            "service_id": "id-renfe-2027-02-05",
+            "fetched_at": "2026-12-18T10:00:00+00:00",
+            "estimated": false,
+            "key": "renfe:1800:2027-02-05T18:00",
+            "duration_minutes": 180
+          },
+          {
+            "operator": "ouigo",
+            "service": "1900",
+            "kind": "OUIGO",
+            "departure": "2027-02-05T19:00:00+01:00",
+            "arrival": "2027-02-05T22:00:00+01:00",
+            "origin": "A",
+            "destination": "B",
+            "changes": 0,
+            "available": true,
+            "fares": [
+              {
+                "name": "basic",
+                "total_cents": 5000,
+                "family": "BASIC"
+              }
+            ],
+            "service_id": "id-ouigo-2027-02-05",
+            "fetched_at": "2026-12-18T10:00:00+00:00",
+            "estimated": false,
+            "key": "ouigo:1900:2027-02-05T19:00",
+            "duration_minutes": 180
+          }
+        ],
+        "back": [
+          {
+            "operator": "renfe",
+            "service": "1800",
+            "kind": "RENFE",
+            "departure": "2027-02-07T18:00:00+01:00",
+            "arrival": "2027-02-07T21:00:00+01:00",
+            "origin": "A",
+            "destination": "B",
+            "changes": 0,
+            "available": true,
+            "fares": [
+              {
+                "name": "basic",
+                "total_cents": 6000,
+                "family": "BASIC"
+              }
+            ],
+            "service_id": "id-renfe-2027-02-07",
+            "fetched_at": "2026-12-18T10:00:00+00:00",
+            "estimated": false,
+            "key": "renfe:1800:2027-02-07T18:00",
+            "duration_minutes": 180
+          },
+          {
+            "operator": "ouigo",
+            "service": "1900",
+            "kind": "OUIGO",
+            "departure": "2027-02-07T19:00:00+01:00",
+            "arrival": "2027-02-07T22:00:00+01:00",
+            "origin": "A",
+            "destination": "B",
+            "changes": 0,
+            "available": true,
+            "fares": [
+              {
+                "name": "basic",
+                "total_cents": 4000,
+                "family": "BASIC"
+              }
+            ],
+            "service_id": "id-ouigo-2027-02-07",
+            "fetched_at": "2026-12-18T10:00:00+00:00",
+            "estimated": false,
+            "key": "ouigo:1900:2027-02-07T19:00",
+            "duration_minutes": 180
+          }
+        ]
+      },
+      "checks": {
+        "out": {
+          "renfe": {
+            "status": "ok",
+            "message": null
+          },
+          "ouigo": {
+            "status": "ok",
+            "message": null
+          },
+          "iryo": {
+            "status": "not_checked",
+            "message": null
+          }
+        },
+        "back": {
+          "renfe": {
+            "status": "ok",
+            "message": null
+          },
+          "ouigo": {
+            "status": "ok",
+            "message": null
+          },
+          "iryo": {
+            "status": "not_checked",
+            "message": null
+          }
+        }
+      },
+      "bookings": [
+        {
+          "operator": "ouigo",
+          "trains": {
+            "out": "ouigo:1900:2027-02-05T19:00",
+            "back": "ouigo:1900:2027-02-07T19:00"
+          },
+          "total_cents": 9000,
+          "state": "planned",
+          "locator": null,
+          "updated": null
+        }
+      ]
+    },
+    {
+      "n": 2,
+      "out": "2027-02-12",
+      "back": "2027-02-14",
+      "skip": false,
+      "pins": {},
+      "trains": {
+        "out": [
+          {
+            "operator": "renfe",
+            "service": "1800",
+            "kind": "RENFE",
+            "departure": "2027-02-12T18:00:00+01:00",
+            "arrival": "2027-02-12T21:00:00+01:00",
+            "origin": "A",
+            "destination": "B",
+            "changes": 0,
+            "available": true,
+            "fares": [
+              {
+                "name": "basic",
+                "total_cents": 6000,
+                "family": "BASIC"
+              }
+            ],
+            "service_id": "id-renfe-2027-02-12",
+            "fetched_at": "2026-12-18T10:00:00+00:00",
+            "estimated": false,
+            "key": "renfe:1800:2027-02-12T18:00",
+            "duration_minutes": 180
+          },
+          {
+            "operator": "ouigo",
+            "service": "1900",
+            "kind": "OUIGO",
+            "departure": "2027-02-12T19:00:00+01:00",
+            "arrival": "2027-02-12T22:00:00+01:00",
+            "origin": "A",
+            "destination": "B",
+            "changes": 0,
+            "available": true,
+            "fares": [
+              {
+                "name": "basic",
+                "total_cents": 5000,
+                "family": "BASIC"
+              }
+            ],
+            "service_id": "id-ouigo-2027-02-12",
+            "fetched_at": "2026-12-18T10:00:00+00:00",
+            "estimated": false,
+            "key": "ouigo:1900:2027-02-12T19:00",
+            "duration_minutes": 180
+          }
+        ],
+        "back": [
+          {
+            "operator": "renfe",
+            "service": "1800",
+            "kind": "RENFE",
+            "departure": "2027-02-14T18:00:00+01:00",
+            "arrival": "2027-02-14T21:00:00+01:00",
+            "origin": "A",
+            "destination": "B",
+            "changes": 0,
+            "available": true,
+            "fares": [
+              {
+                "name": "basic",
+                "total_cents": 6000,
+                "family": "BASIC"
+              }
+            ],
+            "service_id": "id-renfe-2027-02-14",
+            "fetched_at": "2026-12-18T10:00:00+00:00",
+            "estimated": false,
+            "key": "renfe:1800:2027-02-14T18:00",
+            "duration_minutes": 180
+          },
+          {
+            "operator": "ouigo",
+            "service": "1900",
+            "kind": "OUIGO",
+            "departure": "2027-02-14T19:00:00+01:00",
+            "arrival": "2027-02-14T22:00:00+01:00",
+            "origin": "A",
+            "destination": "B",
+            "changes": 0,
+            "available": true,
+            "fares": [
+              {
+                "name": "basic",
+                "total_cents": 4000,
+                "family": "BASIC"
+              }
+            ],
+            "service_id": "id-ouigo-2027-02-14",
+            "fetched_at": "2026-12-18T10:00:00+00:00",
+            "estimated": false,
+            "key": "ouigo:1900:2027-02-14T19:00",
+            "duration_minutes": 180
+          }
+        ]
+      },
+      "checks": {
+        "out": {
+          "renfe": {
+            "status": "ok",
+            "message": null
+          },
+          "ouigo": {
+            "status": "ok",
+            "message": null
+          },
+          "iryo": {
+            "status": "not_checked",
+            "message": null
+          }
+        },
+        "back": {
+          "renfe": {
+            "status": "ok",
+            "message": null
+          },
+          "ouigo": {
+            "status": "ok",
+            "message": null
+          },
+          "iryo": {
+            "status": "not_checked",
+            "message": null
+          }
+        }
+      },
+      "bookings": [
+        {
+          "operator": "ouigo",
+          "trains": {
+            "out": "ouigo:1900:2027-02-12T19:00",
+            "back": "ouigo:1900:2027-02-14T19:00"
+          },
+          "total_cents": 9000,
+          "state": "planned",
+          "locator": null,
+          "updated": null
+        }
+      ]
+    }
+  ]
+}

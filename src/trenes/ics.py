@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 
 from trenes.core.errors import UsageError
 from trenes.core.models import Train
+from trenes.core.plans import Booking, Direction, Plan, Trip
 from trenes.core.schedule import MADRID
 from trenes.planning import planner
 
@@ -31,7 +32,7 @@ def utc(moment: datetime) -> str:
     return f"{moment.astimezone(timezone.utc):%Y%m%dT%H%M%SZ}"
 
 
-def event(plan: dict, trip: dict, booking: dict, direction: str, train: Train, stamp: str) -> list[str]:
+def event(plan: Plan, trip: Trip, booking: Booking, direction: Direction, train: Train, stamp: str) -> list[str]:
     operator = booking["operator"].capitalize()
     paid = booking["state"] == "paid"
     title = f"{operator} {train.origin} → {train.destination}"
@@ -48,7 +49,7 @@ def event(plan: dict, trip: dict, booking: dict, direction: str, train: Train, s
             f"STATUS:{'CONFIRMED' if paid else 'TENTATIVE'}", "END:VEVENT"]
 
 
-def calendar(plan: dict, only_paid: bool = True) -> str:
+def calendar(plan: Plan, only_paid: bool = True) -> str:
     stamp = utc(datetime.now(timezone.utc))
     events = []
     for trip in plan["trips"]:

@@ -5,6 +5,7 @@ import typer
 from trenes.core import discounts
 from trenes.core.errors import UsageError
 from trenes.core.models import euros
+from trenes.core.plans import Plan
 from trenes.core.schedule import WEEKDAYS, Rule, month_range
 from trenes.core.stations import title_name
 from trenes.planning import planner
@@ -130,7 +131,7 @@ def profile_use(profile: Annotated[str, typer.Argument(metavar="PERFIL")],
         out.print(f"Para recibir avisos: `trenes vigilar {doc['name']} --objetivo {saved['target_cents'] / 100:g}`.")
 
 
-def print_budget(doc: dict, budget: int) -> None:
+def print_budget(doc: Plan, budget: int) -> None:
     spent = sum(planner.total(t) or 0 for t in doc["trips"])
     out.print(f"Presupuesto: {euros(budget)}. " + (
         f"Faltan {euros(spent - budget)}. Busca otra combinación con `trenes optimizar {doc['name']} "

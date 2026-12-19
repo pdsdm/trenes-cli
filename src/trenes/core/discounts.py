@@ -2,6 +2,7 @@ from dataclasses import dataclass
 
 from trenes.core.errors import UsageError
 from trenes.core.models import Train
+from trenes.core.plans import Plan
 from trenes.core.stations import Station, normalise
 
 
@@ -27,7 +28,7 @@ FAMILY = {"familia-general": 20, "familia-especial": 50}
 NONE = ("ninguno", "ninguna", "no", "none")
 
 
-def cards_of(plan: dict) -> list[str | None]:
+def cards_of(plan: Plan) -> list[str | None]:
     return plan.get("cards") or [None] * plan["adults"]
 
 

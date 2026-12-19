@@ -12,6 +12,7 @@ import typer
 
 from trenes.core.errors import UsageError
 from trenes.core.models import OPERATORS, Train, euros
+from trenes.core.plans import Direction, Plan
 from trenes.core.schedule import Window, day_text, parse_day, parse_time
 from trenes.core.stations import Station, iryo_serves
 from trenes.operators import iryo as iryo_shop
@@ -93,7 +94,7 @@ def iryo_answer(seen: str) -> tuple[str, str]:
 @dataclass(frozen=True)
 class IryoPage:
     trip: int | None
-    direction: str
+    direction: Direction
     origin: Station
     destination: Station
     day: date
@@ -107,7 +108,7 @@ class IryoPage:
         return iryo_shop.page_problem(text, self.origin, self.destination, self.day)
 
 
-def iryo_pages(doc: dict, trip: int | None, only_above: float | None, again: bool) -> list[IryoPage]:
+def iryo_pages(doc: Plan, trip: int | None, only_above: float | None, again: bool) -> list[IryoPage]:
     a, b = planner.stations(doc)
     pages = []
     for item in [planner.trip_number(doc, trip)] if trip else doc["trips"]:

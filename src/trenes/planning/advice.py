@@ -4,6 +4,7 @@ from datetime import date, datetime
 
 from trenes.core import schedule
 from trenes.core.models import Train
+from trenes.core.plans import Direction, Plan
 from trenes.planning import planner
 from trenes.storage import history
 
@@ -28,7 +29,7 @@ class Reference:
 @dataclass(frozen=True)
 class Advice:
     trip: int
-    direction: str
+    direction: Direction
     train: Train
     verdict: str
     percent: int | None
@@ -41,7 +42,7 @@ class Advice:
                                               "last_seen": self.reference.last_seen.isoformat(),
                                               } if self.reference else None
         return {"trip": self.trip, "direction": self.direction, "train": self.train.to_dict(),
-                "current_cents": self.train.cheapest.total_cents, "estimated": self.train.estimated,
+                "current_cents": self.train.cents, "estimated": self.train.estimated,
                 "verdict": self.verdict, "percent": self.percent, "trains": self.trains, "days": self.days,
                 "reference": reference}
 
@@ -71,7 +72,7 @@ def _reference(rows: list[history.Seen], scope: tuple[str, ...]) -> Reference:
                      len({row.leaves.date() for row in rows}), len(rows), min(seen), max(seen))
 
 
-def judge(number: int, direction: str, train: Train, seen: datetime, rows: list[history.Seen]) -> Advice:
+def judge(number: int, direction: Direction, train: Train, seen: datetime, rows: list[history.Seen]) -> Advice:
     rows = [r for r in rows if r.estimated == train.estimated]
     trains, days = len({r.train for r in rows}), len({r.leaves.date() for r in rows})
     mine = _facts(train.leaves, seen)
@@ -80,13 +81,13 @@ def judge(number: int, direction: str, train: Train, seen: datetime, rows: list[
         chosen = [row for row, fact in facts if all(fact[k] == mine[k] for k in scope)]
         if enough(chosen):
             found = _reference(chosen, scope)
-            gap = (train.cheapest.total_cents - found.median_cents) * 100 / found.median_cents if found.median_cents else 0
+            gap = (train.cents - found.median_cents) * 100 / found.median_cents if found.median_cents else 0
             verdict = "low" if gap <= -MARGIN else "high" if gap >= MARGIN else "normal"
             return Advice(number, direction, train, verdict, round(gap), trains, days, found)
     return Advice(number, direction, train, "insufficient", None, trains, days, None)
 
 
-def for_plan(plan: dict, only: int | None = None) -> list[Advice]:
+def for_plan(plan: Plan, only: int | None = None) -> list[Advice]:
     cards, known, found = plan.get("cards"), {}, []
     for trip in plan["trips"]:
         if trip["skip"] or only not in (None, trip["n"]):

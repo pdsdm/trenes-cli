@@ -9,6 +9,7 @@ from rich.markup import escape
 
 from trenes.core.errors import TrenesError, UsageError
 from trenes.core.models import euros
+from trenes.core.plans import Plan, Saving
 from trenes.core.schedule import MADRID, day_text, parse_day
 from trenes.monitoring import notifications, scheduler, watch
 from trenes.planning import flexible, planner
@@ -83,7 +84,7 @@ def watch_prices(name: Annotated[Optional[str], typer.Argument(metavar="[PLAN]")
         scheduler.unschedule(doc["name"])
 
 
-def parse_saving(text: str) -> dict | None:
+def parse_saving(text: str) -> Saving | None:
     clean = text.strip().replace(" ", "").replace(",", ".")
     percent = clean.endswith("%")
     try:
@@ -110,7 +111,7 @@ def watch_options(target: float | None, saving: str | None, lows: bool | None, m
     return options
 
 
-def saving_text(saving: dict) -> str:
+def saving_text(saving: Saving) -> str:
     return euros(saving["cents"]) if "cents" in saving else f"{saving['percent']:g} %".replace(".", ",")
 
 
@@ -178,7 +179,7 @@ def check_once(name: str) -> bool:
         raise
 
 
-def low_events(doc: dict) -> list[watch.Event]:
+def low_events(doc: Plan) -> list[watch.Event]:
     try:
         return watch.lows(doc, datetime.now(MADRID))
     except TrenesError as error:
@@ -186,7 +187,7 @@ def low_events(doc: dict) -> list[watch.Event]:
         return []
 
 
-def date_events(doc: dict) -> list[watch.Event]:
+def date_events(doc: Plan) -> list[watch.Event]:
     settings, names = doc["watch"], flexible_operators(doc, None)
     explored, failed = flexible.explore(doc, settings["flexible"], names, progress)
     print_failed(failed)

@@ -4,6 +4,12 @@ from datetime import date, datetime
 OPERATORS = ("renfe", "ouigo", "iryo")
 
 
+def known[T](value: T | None) -> T:
+    if value is None:
+        raise ValueError("Falta un dato necesario.")
+    return value
+
+
 @dataclass
 class Fare:
     name: str
@@ -46,6 +52,10 @@ class Train:
     @property
     def cheapest(self) -> Fare | None:
         return min(self.fares, key=lambda f: f.total_cents) if self.available and self.fares else None
+
+    @property
+    def cents(self) -> int:
+        return known(self.cheapest).total_cents
 
     def to_dict(self) -> dict:
         return {**asdict(self), "key": self.key, "duration_minutes": self.minutes}

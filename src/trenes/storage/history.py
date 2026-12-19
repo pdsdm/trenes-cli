@@ -9,12 +9,13 @@ from statistics import median
 
 from trenes.core.errors import TrenesError, UsageError
 from trenes.core.models import OPERATORS, Train
+from trenes.core.plans import Direction, Plan
 from trenes.core.schedule import MADRID
 from trenes.storage import store
 
 SCHEMA = 1
 BUSY_SECONDS = 10
-DIRECTIONS = ("out", "back")
+DIRECTIONS: tuple[Direction, ...] = ("out", "back")
 BUCKETS = (("0-3", 3), ("4-7", 7), ("8-14", 14), ("15-30", 30), ("31-60", 60), ("60+", None))
 TABLE = """
 CREATE TABLE observations (
@@ -37,7 +38,7 @@ INDEX = "CREATE INDEX observations_route ON observations (origin, destination, a
 @dataclass(frozen=True)
 class Change:
     trip: int
-    direction: str
+    direction: Direction
     key: str
     first_cents: int
     previous_cents: int | None
@@ -129,12 +130,12 @@ def _moment(text: str) -> datetime:
     return datetime.fromisoformat(text).astimezone(MADRID)
 
 
-def route_of(plan: dict, direction: str) -> tuple[str, str]:
+def route_of(plan: Plan, direction: Direction) -> tuple[str, str]:
     pair = plan["origin"], plan["destination"]
     return pair if direction == "out" else pair[::-1]
 
 
-def record_plan(plan: dict, checked_at: datetime | None = None) -> int:
+def record_plan(plan: Plan, checked_at: datetime | None = None) -> int:
     return record([(*route_of(plan, direction), Train.from_dict(raw)) for trip in plan["trips"]
                    for direction in DIRECTIONS for raw in trip["trains"].get(direction, [])],
                   plan["adults"], plan.get("cards"), checked_at)
@@ -169,7 +170,7 @@ def series(train_key: str, adults: int, cards: list[str | None] | None, origin_c
     return [(_moment(observed), cents) for observed, cents in rows]
 
 
-def changes(plan: dict) -> list[Change]:
+def changes(plan: Plan) -> list[Change]:
     wanted = [(trip["n"], direction, key) for trip in plan["trips"] if not trip.get("skip")
               for booking in trip["bookings"] if booking["state"] == "planned"
               for direction, key in booking["trains"].items()]
@@ -228,7 +229,7 @@ def route_summary(origin_code: str, destination_code: str, adults: int,
         if not mine:
             continue
         trains = defaultdict(list)
-        groups = defaultdict(lambda: defaultdict(list))
+        groups: defaultdict[str, defaultdict[str, list[int]]] = defaultdict(lambda: defaultdict(list))
         for key, departure, observed, cents, _ in mine:
             trains[key].append(cents)
             if name := lead(date.fromisoformat(departure), _moment(observed)):

@@ -8,6 +8,7 @@ from rich.table import Table
 
 from trenes.core.errors import UsageError
 from trenes.core.models import euros
+from trenes.core.plans import Plan
 from trenes.core.schedule import parse_day
 from trenes.planning import optimizer, planner
 from trenes.storage import store
@@ -16,7 +17,7 @@ from .common import Json, PlanName, emit, out
 from .display import hours, show_plan
 
 
-def saved_option(plan: dict, outcome: optimizer.Outcome) -> None:
+def saved_option(plan: Plan, outcome: optimizer.Outcome) -> None:
     for choice in outcome.choices:
         trip = planner.trip_number(plan, choice.n)
         for direction, key in choice.trains.items():
@@ -26,7 +27,7 @@ def saved_option(plan: dict, outcome: optimizer.Outcome) -> None:
         planner.choose(plan, trip)
 
 
-def without_auto_pins(plan: dict) -> dict:
+def without_auto_pins(plan: Plan) -> Plan:
     clean = copy.deepcopy(plan)
     today = parse_day("hoy").isoformat()
     clean["trips"] = [t for t in clean["trips"] if t["out"] >= today or planner.is_locked(t)]

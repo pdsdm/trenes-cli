@@ -23,7 +23,7 @@ class Quote:
 
     @property
     def total_cents(self) -> int | None:
-        return self.train.cheapest.total_cents if self.train else None
+        return self.train.cents if self.train else None
 
     def to_dict(self) -> dict:
         return {"operator": self.operator, "status": self.status, "total_cents": self.total_cents,
@@ -39,7 +39,7 @@ class DayPrice:
 
     @property
     def best(self) -> Quote | None:
-        return min((q for q in self.quotes if q.train), key=lambda q: q.total_cents, default=None)
+        return min((q for q in self.quotes if q.train), key=lambda q: q.total_cents or 0, default=None)
 
     @property
     def status(self) -> str:
@@ -52,7 +52,7 @@ class DayPrice:
     def to_dict(self) -> dict:
         return {"date": self.day.isoformat(), "status": self.status,
                 "total_cents": self.best.total_cents if self.best else None,
-                "estimated": bool(self.best and self.best.train.estimated),
+                "estimated": bool(self.best and self.best.train and self.best.train.estimated),
                 "operators": [q.to_dict() for q in self.quotes]}
 
 
@@ -75,7 +75,7 @@ def quote(result: SearchResult, direct: bool = False) -> Quote:
         status = "price" if priced else "sold_out" if trains else "no_trains"
     else:
         status = result.status if result.status in planner.VALID_STATUS else "failed"
-    best = min(priced, key=lambda t: (t.cheapest.total_cents, t.minutes, t.leaves), default=None)
+    best = min(priced, key=lambda t: (t.cents, t.minutes, t.leaves), default=None)
     return Quote(result.operator, status, best, result.message, result.fetched_at, result.cached)
 
 
@@ -107,5 +107,5 @@ def replace_iryo(rows: list[DayPrice], new: list[DayPrice]) -> list[DayPrice]:
 
 
 def cheapest(rows: list[DayPrice]) -> list[DayPrice]:
-    low = min((r.best.total_cents for r in rows if r.best), default=None)
+    low = min((r.best.total_cents or 0 for r in rows if r.best), default=None)
     return [r for r in rows if r.best and r.best.total_cents == low]

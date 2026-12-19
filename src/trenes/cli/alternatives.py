@@ -10,6 +10,7 @@ from rich.table import Table
 from trenes.core import discounts
 from trenes.core.errors import UsageError
 from trenes.core.models import euros
+from trenes.core.plans import Plan
 from trenes.core.schedule import day_text, parse_day
 from trenes.planning import flexible, planner
 from trenes.storage import store
@@ -36,7 +37,7 @@ from .display import hours, show_plan, train_text
 from .plans import create_plan
 
 
-def flexible_operators(plan: dict, text: str | None) -> list[str]:
+def flexible_operators(plan: Plan, text: str | None) -> list[str]:
     names = operator_list(text) if text else plan.get("flexible", {}).get("operators", plan["operators"])
     if outside := [o for o in names if o not in plan["operators"]]:
         raise UsageError(f"El plan no usa {', '.join(outside)}. Sus operadores son {', '.join(plan['operators'])}.")
@@ -71,13 +72,13 @@ def difference_text(item: flexible.TripOptions, option: flexible.Option) -> str:
     return f" Cambia: {', '.join(parts)}." if parts else ""
 
 
-def flexible_flags(plan: dict, margin: int, operators: list[str]) -> str:
+def flexible_flags(plan: Plan, margin: int, operators: list[str]) -> str:
     saved = plan.get("flexible", {})
     return ((f" --flexible {margin}" if margin != saved.get("days", 1) else "")
             + (f" --operadores {','.join(operators)}" if set(operators) != set(saved.get("operators", plan["operators"])) else ""))
 
 
-def change_command(plan: dict, item: flexible.TripOptions, option: flexible.Option, flags: str = "") -> str:
+def change_command(plan: Plan, item: flexible.TripOptions, option: flexible.Option, flags: str = "") -> str:
     dates = "".join(f" {flag} {option.trip[d]}" for d, flag in (("out", "--ida"), ("back", "--vuelta"))
                     if option.trip[d] != item.trip[d])
     return f"trenes cambios {plan['name']} --viaje {item.trip['n']}{dates}{flags} --aplicar"
@@ -105,7 +106,7 @@ def changes_data(explored: list[flexible.TripOptions], failed: list[str], best: 
             "failed": failed}
 
 
-def print_suggestions(plan: dict, explored: list[flexible.TripOptions], best: flexible.Combination,
+def print_suggestions(plan: Plan, explored: list[flexible.TripOptions], best: flexible.Combination,
                       flags: str = "") -> None:
     found = [(x, o) for x in explored for o in x.suggestions()]
     if not found and not best.options:
@@ -140,7 +141,7 @@ def print_suggestions(plan: dict, explored: list[flexible.TripOptions], best: fl
             out.print("Faltan precios. Todavía no se sabe si el plan completo cabe.")
 
 
-def print_options(plan: dict, item: flexible.TripOptions, flags: str = "") -> None:
+def print_options(plan: Plan, item: flexible.TripOptions, flags: str = "") -> None:
     table = Table("Ida", "", *(["Vuelta", ""] if item.trip["back"] else []), box=box.SIMPLE_HEAD, pad_edge=False,
                   padding=(0, 1, 0, 0))
     table.add_column("Total", justify="right", no_wrap=True)
