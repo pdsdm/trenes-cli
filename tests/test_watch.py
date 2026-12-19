@@ -7,7 +7,7 @@ from datetime import date, datetime
 
 import pytest
 
-from trenes import planner, watch
+from trenes import history, planner, watch
 from trenes.errors import TrenesError, UsageError
 from trenes.schedule import MADRID, Rule
 from trenes.stations import resolve
@@ -515,3 +515,34 @@ def test_failed_operator_is_not_a_starting_price_or_a_saving(plan, market):
         failed["trips"][0]["checks"][direction]["ouigo"]["status"] = "blocked"
     broken = copy.deepcopy(failed)
     assert watch.check(broken, failed) == [] and failed["watch"]["base"] == {}
+
+
+def remember_trains(train, cents, count=10, operator="ouigo"):
+    history.record([("MADRI", "BARCE", train(operator, date(2027, 3, 1 + n), "19:00", "22:00", cents + n))
+                    for n in range(count)], 1, None, datetime(2027, 1, 10, tzinfo=MADRID))
+
+
+def test_new_observed_minimum_alerts_once(plan, market, train):
+    origin, destination = history.route_of(plan, "out")
+    assert (origin, destination) == ("MADRI", "BARCE")
+    remember_trains(train, 5000)
+    assert watch.lows(plan) == []
+    market["out"] = 4500
+    after = again(plan)
+    (event,) = watch.lows(after)
+    assert (event.kind, event.before_cents, event.after_cents) == ("low", 5000, 4500)
+    assert "ida Ouigo 19:00 por 45,00" in event.text and "aconsejar finde --viaje 1`" in event.text
+    history.record_plan(after)
+    assert watch.lows(after) == []
+
+
+def test_observed_minimum_needs_data_and_an_answer(plan, market, train):
+    market["out"] = 1000
+    after = again(plan)
+    remember_trains(train, 5000, count=9)
+    remember_trains(train, 5000, operator="renfe")
+    assert watch.lows(after) == []
+    remember_trains(train, 5000)
+    assert kinds(watch.lows(after)) == ["low"]
+    after["trips"][0]["checks"]["out"]["ouigo"]["status"] = "blocked"
+    assert watch.lows(after) == []

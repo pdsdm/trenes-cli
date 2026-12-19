@@ -56,7 +56,7 @@ def _facts(leaves: datetime, seen: datetime) -> dict:
     return {"lead": history.lead(leaves.date(), seen), "weekday": leaves.weekday(), "part": part_of(leaves)}
 
 
-def _enough(rows: list[history.Seen]) -> bool:
+def enough(rows: list[history.Seen]) -> bool:
     return len({r.train for r in rows}) >= MIN_TRAINS and len({r.leaves.date() for r in rows}) >= MIN_DAYS
 
 
@@ -76,7 +76,7 @@ def judge(number: int, direction: str, train: Train, seen: datetime, rows: list[
     facts = [(row, _facts(row.leaves, row.observed)) for row in rows]
     for scope in SCOPES:
         chosen = [row for row, fact in facts if all(fact[k] == mine[k] for k in scope)]
-        if _enough(chosen):
+        if enough(chosen):
             found = _reference(chosen, scope)
             gap = (train.cheapest.total_cents - found.median_cents) * 100 / found.median_cents if found.median_cents else 0
             verdict = "low" if gap <= -MARGIN else "high" if gap >= MARGIN else "normal"

@@ -341,6 +341,20 @@ def test_watch_saving_is_saved_and_removed(opened, market, monkeypatch):
         call("vigilar", "--ahorro", "10")
 
 
+def test_watch_minimums_are_saved_and_survive_a_broken_history(opened, market, monkeypatch, home):
+    make()
+    monkeypatch.setattr(cli.watch, "notify", lambda *text: True)
+    monkeypatch.setattr(cli.watch, "scheduled", lambda: [cli.watch.Scheduled("feb", 6)])
+    call("vigilar", "feb", "--una-vez", "--minimos")
+    assert "feb: cada 6 horas, mínimos" in call("vigilar").output
+    (home / "history.db").write_text("broken" * 1000)
+    market["out"] = 3000
+    result = call("vigilar", "feb", "--una-vez")
+    assert "No he comparado los mínimos" in result.output and "baja de" in result.output
+    call("vigilar", "feb", "--una-vez", "--sin-minimos")
+    assert "watch" not in store.load_plan("feb")
+
+
 def test_watch_list_shows_the_last_checks_and_failures(opened, market, monkeypatch):
     make()
     shown = [True]

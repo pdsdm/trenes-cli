@@ -14,7 +14,7 @@ from datetime import date, datetime
 from pathlib import Path
 from xml.parsers.expat import ExpatError
 
-from . import planner, store
+from . import advice, history, planner, store
 from .errors import TrenesError, UsageError
 from .models import euros
 from .schedule import day_text, today
@@ -27,7 +27,7 @@ NOT_ASKED = ("not_checked", "not_served")
 MARKER = re.compile(rf" # {re.escape(LABEL)}\.({store.NAME.pattern}) (\d+)h")
 NOTIFY_SCRIPT = ("on run argv", "display notification (item 2 of argv) with title (item 1 of argv)", "end run")
 LOAD_TRIES = 5
-GOALS = ("target_cents", "saving")
+GOALS = ("target_cents", "saving", "lows")
 
 
 @dataclass(frozen=True)
@@ -241,6 +241,32 @@ def check(before: dict, after: dict, now: datetime | None = None) -> list[Event]
     hits, settings["alerted"] = reached(before, after, settings, now)
     done = {e.trip for e in hits}
     return hits + [e for e in events if e.kind in ("sold_out", "lost") or e.kind == "found" and e.trip not in done]
+
+
+def lows(plan: dict, now: datetime | None = None) -> list[Event]:
+    events, known = [], {}
+    for trip in plan["trips"]:
+        if trip["skip"] or not planner.free_directions(trip) or now and _departed(trip, now):
+            continue
+        legs = {d: (b["operator"], key) for b in planner.pending_bookings(trip) for d, key in b["trains"].items()}
+        for direction, (operator, key) in legs.items():
+            train = planner.train_of(trip, direction, key)
+            if not train or not train.cheapest or _status(trip, direction, operator) != "ok":
+                continue
+            place = direction, operator
+            if place not in known:
+                known[place] = history.seen(*history.route_of(plan, direction), operator, plan["adults"], plan.get("cards"))
+            rows = [r for r in known[place] if r.estimated == train.estimated]
+            if not advice.enough(rows) or train.cheapest.total_cents >= (lowest := min(r.cents for r in rows)):
+                continue
+            total = train.cheapest.total_cents
+            events.append(Event("low", trip["n"], lowest, total,
+                                f"Viaje {trip['n']} ({day_text(date.fromisoformat(trip['out']))}): "
+                                f"{planner.DIRECTION_WORDS[direction]} {operator.capitalize()} {train.leaves:%H:%M} por "
+                                f"{euros(total, train.estimated)}, el precio más bajo que has guardado para esta ruta y este "
+                                f"operador. El mínimo anterior era {euros(lowest, train.estimated)}. "
+                                f"Revisa con `trenes aconsejar {plan['name']} --viaje {trip['n']}`."))
+    return events
 
 
 def status_path(plan_name: str) -> Path:

@@ -25,6 +25,7 @@ Change the request into exact flags, run the CLI, and report the result.
 - "Avísame si baja": `trenes vigilar NAME`. It installs a scheduled task on this computer, so ask first. The first check starts immediately, in the background.
 - "Avísame si baja de 30 €": `trenes vigilar NAME --objetivo 30`. The price is for the full trip (both ways) and all travellers.
 - "Avísame si baja 10 €" or "un 15 %": `trenes vigilar NAME --ahorro 10` or `--ahorro 15%`. It compares with the price in the plan when the option starts.
+- "Avísame si está más barato que nunca": `trenes vigilar NAME --minimos`. It compares with the lowest saved price and needs the same data as `aconsejar`.
 - Ask only for a missing origin, destination or period.
 
 ## Commands

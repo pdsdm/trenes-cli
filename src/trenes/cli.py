@@ -1599,11 +1599,14 @@ def watch_prices(name: Annotated[Optional[str], typer.Argument(metavar="[PLAN]")
                  saving: Annotated[Optional[str], typer.Option(
                      "--ahorro", "--saving", help="Avisa cuando un viaje baja esto desde el precio inicial: 10 (euros) o "
                      "15%. Con 0 lo quitas.")] = None,
+                 lows: Annotated[Optional[bool], typer.Option(
+                     "--minimos/--sin-minimos", help="Avisa cuando un tren del plan baja del precio más bajo que has "
+                     "guardado.")] = None,
                  stop: Annotated[bool, typer.Option("--parar", help="Deja de vigilar el plan.")] = False,
                  once: Annotated[bool, typer.Option("--una-vez", help="Consulta ahora y avisa si hay cambios.")] = False,
                  ) -> None:
     """Consulta los precios cada pocas horas y avisa en este ordenador."""
-    options = watch_options(target, saving)
+    options = watch_options(target, saving, lows)
     if options and not name:
         raise UsageError("Di qué plan: `trenes vigilar PLAN`.")
     if not name:
@@ -1656,12 +1659,14 @@ def parse_saving(text: str) -> dict | None:
     return {"cents": round(value * 100)} if round(value * 100) else None
 
 
-def watch_options(target: float | None, saving: str | None) -> dict:
+def watch_options(target: float | None, saving: str | None, lows: bool | None) -> dict:
     options = {}
     if target is not None:
         options |= {"target_cents": round(target * 100), "alerted": {}}
     if saving is not None:
         options |= {"saving": parse_saving(saving), "base": {}, "alerted": {}}
+    if lows is not None:
+        options["lows"] = lows
     return options
 
 
@@ -1680,6 +1685,8 @@ def watch_goals(name: str) -> list[str]:
         goals.append(f"objetivo {euros(cents)}")
     if saving := saved.get("saving"):
         goals.append(f"ahorro {saving_text(saving)}")
+    if saved.get("lows"):
+        goals.append("mínimos")
     return goals
 
 
@@ -1691,6 +1698,9 @@ def print_watch_goals(name: str) -> None:
     if saving := saved.get("saving"):
         out.print(f"Aviso si un viaje pendiente baja {saving_text(saving)} o más desde el precio inicial. "
                   f"Para quitarlo: `trenes vigilar {name} --ahorro 0`.")
+    if saved.get("lows"):
+        out.print("Aviso si un tren pendiente baja del precio más bajo que has guardado. "
+                  f"Para quitarlo: `trenes vigilar {name} --sin-minimos`.")
 
 
 def watch_lines(name: str) -> list[str]:
@@ -1723,6 +1733,14 @@ def check_once(name: str) -> bool:
         raise
 
 
+def low_events(doc: dict) -> list[watch.Event]:
+    try:
+        return watch.lows(doc, datetime.now(MADRID))
+    except TrenesError as error:
+        err.print(f"[yellow]No he comparado los mínimos: {escape(error.message)}[/yellow]")
+        return []
+
+
 def run_check(name: str) -> bool:
     deadline = time.monotonic() + 120
     while True:
@@ -1732,6 +1750,8 @@ def run_check(name: str) -> bool:
                 before = copy.deepcopy(doc)
                 planner.refresh(doc, [t for t in doc["trips"] if not t["skip"]], progress)
                 events = watch.check(before, doc, now=datetime.now(MADRID))
+                if doc.get("watch", {}).get("lows"):
+                    events += low_events(doc)
                 planner.save(doc)
                 remember(doc)
             break
