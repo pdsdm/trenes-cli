@@ -10,7 +10,14 @@ from trenes.core import discounts
 from trenes.core.models import OPERATORS, Train, adults_text, euros
 from trenes.core.schedule import MADRID, day_text, parse_day
 from trenes.core.stations import normalise, short_name, title_name
-from trenes.formatting import STATE_WORDS, changes_text, duration, service_suffix, train_kind, train_times
+from trenes.formatting import (
+    STATE_WORDS,
+    changes_text,
+    duration,
+    service_suffix,
+    train_kind,
+    train_times,
+)
 from trenes.planning import planner
 from trenes.storage import cache
 

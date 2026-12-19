@@ -20,7 +20,14 @@ from trenes.core.errors import TrenesError, UsageError
 from trenes.core.models import Train, adults_text, euros, useful
 from trenes.core.schedule import day_text, parse_day
 from trenes.core.stations import short_name, title_name
-from trenes.formatting import STATE_WORDS, changes_text, duration, service_suffix, train_kind, train_times
+from trenes.formatting import (
+    STATE_WORDS,
+    changes_text,
+    duration,
+    service_suffix,
+    train_kind,
+    train_times,
+)
 from trenes.planning import planner
 from trenes.storage import history, store
 

@@ -10,7 +10,18 @@ from trenes import __version__
 from trenes.core.errors import TrenesError
 from trenes.storage import store
 
-from . import alerts, alternatives, booking, budget, common, iryo, plans, profiles, reports, search
+from . import (
+    alerts,
+    alternatives,
+    booking,
+    budget,
+    common,
+    iryo,
+    plans,
+    profiles,
+    reports,
+    search,
+)
 from .common import err
 
 app = typer.Typer(no_args_is_help=True, add_completion=False, rich_markup_mode=None, pretty_exceptions_enable=False,

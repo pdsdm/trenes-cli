@@ -11,7 +11,15 @@ from rich.table import Table
 from trenes.core import discounts
 from trenes.core.errors import UsageError
 from trenes.core.models import OPERATORS, Train, euros, useful
-from trenes.core.schedule import MONTHS, WEEKDAYS, Window, day_text, parse_day, parse_time, parse_weekdays
+from trenes.core.schedule import (
+    MONTHS,
+    WEEKDAYS,
+    Window,
+    day_text,
+    parse_day,
+    parse_time,
+    parse_weekdays,
+)
 from trenes.core.stations import find, resolve, title_name
 from trenes.operators import iryo as iryo_shop
 from trenes.operators import ouigo as ouigo_shop
@@ -41,7 +49,15 @@ from .common import (
     route,
     save_history,
 )
-from .display import PRICE_WORDS, label, price_text, print_ages, print_times, print_trains, who_text
+from .display import (
+    PRICE_WORDS,
+    label,
+    price_text,
+    print_ages,
+    print_times,
+    print_trains,
+    who_text,
+)
 from .iryo import copy_iryo_days, fill_iryo, need_iryo_copies
 
 

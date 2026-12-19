@@ -14,7 +14,13 @@ from trenes.monitoring import notifications, scheduler, watch
 from trenes.planning import flexible, planner
 from trenes.storage import store
 
-from .alternatives import difference_text, flexible_flags, flexible_operators, option_text, print_failed
+from .alternatives import (
+    difference_text,
+    flexible_flags,
+    flexible_operators,
+    option_text,
+    print_failed,
+)
 from .common import err, out, progress, remember
 from .display import moment_text
 
