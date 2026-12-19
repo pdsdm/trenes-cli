@@ -14,7 +14,7 @@ from datetime import date, datetime
 from pathlib import Path
 from xml.parsers.expat import ExpatError
 
-from . import advice, history, planner, store
+from . import advice, flexible, history, planner, store
 from .errors import TrenesError, UsageError
 from .models import euros
 from .schedule import day_text, today
@@ -27,7 +27,7 @@ NOT_ASKED = ("not_checked", "not_served")
 MARKER = re.compile(rf" # {re.escape(LABEL)}\.({store.NAME.pattern}) (\d+)h")
 NOTIFY_SCRIPT = ("on run argv", "display notification (item 2 of argv) with title (item 1 of argv)", "end run")
 LOAD_TRIES = 5
-GOALS = ("target_cents", "saving", "lows")
+GOALS = ("target_cents", "saving", "lows", "flexible")
 
 
 @dataclass(frozen=True)
@@ -267,6 +267,33 @@ def lows(plan: dict, now: datetime | None = None) -> list[Event]:
                                 f"operador. El mínimo anterior era {euros(lowest, train.estimated)}. "
                                 f"Revisa con `trenes aconsejar {plan['name']} --viaje {trip['n']}`."))
     return events
+
+
+def other_dates(explored: list[flexible.TripOptions], failed: bool, saving: dict | None,
+                offered: dict[str, dict]) -> tuple[list[tuple[flexible.TripOptions, flexible.Option]], dict[str, dict]]:
+    found, kept = [], {}
+    for item in explored:
+        trip, number, free = item.trip, str(item.trip["n"]), list(planner.free_directions(item.trip))
+        if not free:
+            continue
+        about = {"out": trip["out"], "back": trip["back"], "legs": free}
+        last = offered.get(number)
+        if last and any(last[k] != v for k, v in about.items()):
+            last = None
+        answered = all(_status(trip, d, o) in (*ANSWERED, *NOT_ASKED) for d in free for o in trip["checks"][d])
+        if not item.current or not _sure(trip) or not answered:
+            if last:
+                kept[number] = last
+            continue
+        least = needed(saving, item.current.total_cents) if saving else 0
+        good = [o for o in item.by_days() if o.moved and item.is_worth_it(o) and item.saving(o) >= least]
+        best = min(good, key=lambda o: (o.total_cents, o.score), default=None)
+        if best and (not last or best.total_cents < last["cents"]):
+            found.append((item, best))
+            kept[number] = {**about, "cents": best.total_cents}
+        elif last and (best or failed):
+            kept[number] = last
+    return found, kept
 
 
 def status_path(plan_name: str) -> Path:

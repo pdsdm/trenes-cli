@@ -331,7 +331,8 @@ def test_watch_saving_is_saved_and_removed(opened, market, monkeypatch):
     market["out"] = 3000
     assert "iniciales" in call("vigilar", "feb", "--una-vez").output
     call("vigilar", "feb", "--una-vez", "--objetivo", "0")
-    assert set(store.load_plan("feb")["watch"]) == {"saving", "base", "alerted"}
+    settings = store.load_plan("feb")["watch"]
+    assert settings["saving"] == {"percent": 12.5} and "target_cents" not in settings
     call("vigilar", "feb", "--una-vez", "--ahorro", "0")
     assert "watch" not in store.load_plan("feb")
     for wrong in ("mucho", "-3", "100%", "nan"):

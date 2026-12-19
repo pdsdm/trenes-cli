@@ -1602,11 +1602,14 @@ def watch_prices(name: Annotated[Optional[str], typer.Argument(metavar="[PLAN]")
                  lows: Annotated[Optional[bool], typer.Option(
                      "--minimos/--sin-minimos", help="Avisa cuando un tren del plan baja del precio más bajo que has "
                      "guardado.")] = None,
+                 margin: Annotated[Optional[int], typer.Option(
+                     "--flexible", min=0, max=flexible.MAX_DAYS, help="Busca también días antes o después de cada fecha y "
+                     "avisa si merece la pena cambiar. Con 0 lo quitas.")] = None,
                  stop: Annotated[bool, typer.Option("--parar", help="Deja de vigilar el plan.")] = False,
                  once: Annotated[bool, typer.Option("--una-vez", help="Consulta ahora y avisa si hay cambios.")] = False,
                  ) -> None:
     """Consulta los precios cada pocas horas y avisa en este ordenador."""
-    options = watch_options(target, saving, lows)
+    options = watch_options(target, saving, lows, margin)
     if options and not name:
         raise UsageError("Di qué plan: `trenes vigilar PLAN`.")
     if not name:
@@ -1659,14 +1662,16 @@ def parse_saving(text: str) -> dict | None:
     return {"cents": round(value * 100)} if round(value * 100) else None
 
 
-def watch_options(target: float | None, saving: str | None, lows: bool | None) -> dict:
+def watch_options(target: float | None, saving: str | None, lows: bool | None, margin: int | None) -> dict:
     options = {}
     if target is not None:
         options |= {"target_cents": round(target * 100), "alerted": {}}
     if saving is not None:
-        options |= {"saving": parse_saving(saving), "base": {}, "alerted": {}}
+        options |= {"saving": parse_saving(saving), "base": {}, "alerted": {}, "offered": {}}
     if lows is not None:
         options["lows"] = lows
+    if margin is not None:
+        options |= {"flexible": margin, "offered": {}}
     return options
 
 
@@ -1687,6 +1692,8 @@ def watch_goals(name: str) -> list[str]:
         goals.append(f"ahorro {saving_text(saving)}")
     if saved.get("lows"):
         goals.append("mínimos")
+    if days := saved.get("flexible"):
+        goals.append(f"fechas a {days} día{'s' * (days > 1)}")
     return goals
 
 
@@ -1701,6 +1708,9 @@ def print_watch_goals(name: str) -> None:
     if saved.get("lows"):
         out.print("Aviso si un tren pendiente baja del precio más bajo que has guardado. "
                   f"Para quitarlo: `trenes vigilar {name} --sin-minimos`.")
+    if days := saved.get("flexible"):
+        out.print(f"Busco también {days} día{'s' * (days > 1)} antes y después de cada fecha, con más consultas. "
+                  f"Para quitarlo: `trenes vigilar {name} --flexible 0`.")
 
 
 def watch_lines(name: str) -> list[str]:
@@ -1741,6 +1751,23 @@ def low_events(doc: dict) -> list[watch.Event]:
         return []
 
 
+def date_events(doc: dict) -> list[watch.Event]:
+    settings, names = doc["watch"], flexible_operators(doc, None)
+    explored, failed = flexible.explore(doc, settings["flexible"], names, progress)
+    print_failed(failed)
+    found, settings["offered"] = watch.other_dates(explored, bool(failed), settings.get("saving"), settings.get("offered", {}))
+    flags = flexible_flags(doc, settings["flexible"], names)
+    events = []
+    for item, option in found:
+        saving = euros(item.saving(option), option.choice.estimated or item.current.choice.estimated)
+        events.append(watch.Event(
+            "dates", option.n, item.current.total_cents, option.total_cents,
+            f"Viaje {option.n} ({day_text(date.fromisoformat(item.trip['out']))}): otras fechas ahorran {saving}. "
+            f"{option_text(item, option)}{difference_text(item, option)} "
+            f"Revisa con `trenes cambios {doc['name']} --viaje {option.n}{flags}`."))
+    return events
+
+
 def run_check(name: str) -> bool:
     deadline = time.monotonic() + 120
     while True:
@@ -1752,6 +1779,8 @@ def run_check(name: str) -> bool:
                 events = watch.check(before, doc, now=datetime.now(MADRID))
                 if doc.get("watch", {}).get("lows"):
                     events += low_events(doc)
+                if doc.get("watch", {}).get("flexible"):
+                    events += date_events(doc)
                 planner.save(doc)
                 remember(doc)
             break

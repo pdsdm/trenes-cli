@@ -143,6 +143,7 @@ trenes vigilar casa --cada 6
 trenes vigilar casa --objetivo 30
 trenes vigilar casa --ahorro 15%
 trenes vigilar casa --minimos
+trenes vigilar casa --flexible 1
 trenes vigilar casa --parar
 trenes calendario casa
 trenes interfaz casa
@@ -156,6 +157,7 @@ trenes interfaz casa
 - `vigilar --objetivo 30` avisa una sola vez cuando el precio de un viaje llega a 30 € o menos, y otra vez si baja más. El precio es el del viaje en el plan, ida y vuelta, para todos los viajeros. Si ya has comprado un tramo, cuenta solo el otro. No avisa de otras subidas y bajadas, pero sí si un tren se agota. El objetivo queda guardado en el plan. `--objetivo 0` lo quita.
 - `vigilar --ahorro 10` avisa cuando un viaje baja 10 € o más desde el precio inicial. `--ahorro 15%` usa un porcentaje. El precio inicial es el del plan al activar la opción, y no cambia aunque el precio suba después. Si cambias las fechas o los viajeros, o compras un tramo, se toma otro precio inicial. Sigue las mismas reglas que `--objetivo`, y puedes usar las dos opciones a la vez. `--ahorro 0` lo quita.
 - `vigilar --minimos` avisa también cuando un tren del plan cuesta menos que el mínimo que has guardado para la misma ruta, sentido, operador, viajeros y descuentos. Necesita los mismos datos que `aconsejar`: 10 trenes que salen en 5 días distintos. No cambia los demás avisos. `--sin-minimos` lo quita.
+- `vigilar --flexible 1` busca también un día antes y después de cada fecha. Avisa una sola vez si merece la pena cambiar, con las mismas reglas que `cambios`, y otra vez si baja más. Con `--ahorro`, el cambio tiene que ahorrar al menos esa cantidad. No cambia el plan: muestra el comando para revisarlo. Hace más consultas, y en Iryo cuentan para el [límite](#límites). `--flexible 0` lo quita.
 - `perfiles guardar` copia la ruta, los días, las franjas, los viajeros y las demás opciones de un plan, pero no los trenes elegidos. `perfiles usar casa` crea `casa-2027-03` y no repite las semanas que ya están en otro plan del perfil. Con `--mes` eliges el mes. No cambia los planes anteriores, no compra y no activa `vigilar`: muestra el comando. Usa el descuento actual de cada persona guardada.
 - `calendario` crea un archivo `.ics` con los trenes pagados. `--todo` incluye los demás.
 - `interfaz` abre una pantalla para revisar y cambiar planes con el teclado. Marca con `!` los viajes que debes revisar, y `n` va al siguiente. Si un viaje puede costar menos, muestra el ahorro y `c` elige esos trenes. `u` deshace tus cambios, uno a uno, hasta que sales. No deshace compras. `b` pone el presupuesto del plan y muestra cuánto queda. `optimizar --aplicar` y los perfiles también lo guardan. Las compras se hacen con `trenes comprar`.

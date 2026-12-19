@@ -221,3 +221,55 @@ def test_suggested_commands_repeat_the_operators_that_are_not_saved(prices):
     text = " ".join(call("cambios", "feb", "--operadores", "renfe,ouigo").output.split())
     assert "--vuelta 2027-02-15 --operadores renfe,ouigo --aplicar" in text
     assert "--operadores" not in call("cambios", "feb").output
+
+
+@pytest.fixture
+def watched(prices, monkeypatch):
+    sent = []
+    monkeypatch.setattr(cli.watch, "notify", lambda *text: sent.append(text) or True)
+    prices["table"]["back"]["2027-02-15"] = 9000
+    find()
+
+    def check(*args):
+        sent.clear()
+        result = call("vigilar", "feb", "--una-vez", *args)
+        return " ".join(result.output.replace("\xa0", " ").split()), len(sent)
+    return check
+
+
+def test_vigilar_alerts_once_for_cheaper_dates(prices, watched):
+    assert watched("--flexible", "1")[1] == 0
+    plan = store.load_plan("feb")["trips"]
+    prices["table"]["back"]["2027-02-15"] = 100
+    text, count = watched()
+    assert count == 1 and "Viaje 2 (vie 12 feb): otras fechas ahorran 18,00 €." in text
+    assert "Volver el lun 15 feb" in text and "Revisa con `trenes cambios feb --viaje 2`" in text
+    assert [t["back"] for t in store.load_plan("feb")["trips"]] == [t["back"] for t in plan]
+    assert watched()[1] == 0
+    prices["failed"].add("2027-02-15")
+    assert watched()[1] == 0
+    prices["failed"].clear()
+    assert watched()[1] == 0
+    prices["table"]["back"]["2027-02-15"] = 50
+    assert watched()[1] == 1
+    prices["table"]["back"]["2027-02-15"] = 9000
+    assert watched()[1] == 0
+    prices["table"]["back"]["2027-02-15"] = 100
+    assert watched()[1] == 1
+    watched("--flexible", "0")
+    assert "watch" not in store.load_plan("feb")
+
+
+def test_vigilar_dates_respect_the_saving_and_failed_searches(prices, watched):
+    prices["table"]["back"]["2027-02-15"] = 100
+    assert watched("--flexible", "1", "--ahorro", "19")[1] == 0
+    prices["failed"].add("2027-02-14")
+    assert watched("--ahorro", "0")[1] == 0
+    prices["failed"].clear()
+    assert watched("--ahorro", "18")[1] == 1
+
+
+def test_vigilar_without_flexible_asks_only_the_plan_dates(prices, watched):
+    prices["asked"].clear()
+    watched()
+    assert "2027-02-15" not in {day for *_, day in prices["asked"]}
