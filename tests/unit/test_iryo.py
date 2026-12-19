@@ -55,6 +55,20 @@ def test_iryo_page_with_both_directions_is_rejected():
                                                 BARCELONA, DAY)
 
 
+@pytest.mark.parametrize("name, code", [("Ciudad Real", "37200"), ("Puertollano", "37700")])
+def test_iryo_stops_between_madrid_and_sevilla(name, code):
+    station = resolve(name)
+    assert station.code_for("iryo") == code
+    text = f"Madrid-Atocha → {name}"
+    assert iryo.page_problem(text, MADRID, station, DAY) is None
+    assert "contrario" in iryo.page_problem(text, station, MADRID, DAY)
+
+
+def test_iryo_requires_the_full_name_of_ciudad_real():
+    text = "Madrid-Atocha → Sevilla Santa Justa. Cambiar ciudad"
+    assert "otra ruta" in iryo.page_problem(text, MADRID, resolve("Ciudad Real"), DAY)
+
+
 @pytest.mark.parametrize("text, prices", [
     ("18:30 21:30 45,00 € Ahorra 10 €", [4500]), ("18:30 21:30 45,00 €\nAñade tu mascota desde 10,00 €", [4500]),
     ("18:30 21:30 Completo\nAñade tu mascota desde 10,00 €", []),
