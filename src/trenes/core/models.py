@@ -10,11 +10,24 @@ def known[T](value: T | None) -> T:
     return value
 
 
+@dataclass(frozen=True)
+class Offer:
+    name: str
+    covers: tuple[str, ...]
+    cents: int
+    most: int = 1
+    approx: bool = False
+
+
 @dataclass
 class Fare:
     name: str
     total_cents: int
     family: str | None = None
+    extras: list[Offer] | None = None
+
+    def to_dict(self) -> dict:
+        return {"name": self.name, "total_cents": self.total_cents, "family": self.family}
 
 
 @dataclass
@@ -58,7 +71,7 @@ class Train:
         return known(self.cheapest).total_cents
 
     def to_dict(self) -> dict:
-        return {**asdict(self), "key": self.key, "duration_minutes": self.minutes}
+        return {**asdict(self), "fares": [f.to_dict() for f in self.fares], "key": self.key, "duration_minutes": self.minutes}
 
     @classmethod
     def from_dict(cls, raw: dict) -> "Train":

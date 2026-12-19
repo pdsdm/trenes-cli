@@ -7,7 +7,7 @@ from urllib.parse import quote
 
 from trenes.browser import Browser
 from trenes.core.errors import ApiChangedError, TrenesError, UsageError
-from trenes.core.models import Fare, SearchResult, Train
+from trenes.core.models import Fare, Offer, SearchResult, Train
 from trenes.core.schedule import MADRID, MONTHS, day_text
 from trenes.core.stations import IRYO_CODES, Station, iryo_serves, names, normalise
 
@@ -19,6 +19,20 @@ CITY_ALIASES = {"alacant": "alicante"}
 FARE_NAMES = re.compile(r"(?:(?:inicial|singular|infinita|bistro|desde|eur) ?)*")
 NOT_A_FARE = re.compile(r"\b(?:complet[oa]s?|agotad[oa]s?|sin plazas|no disponible|ahorra|anade|mascota|extras?)\b")
 MAX_MINUTES = 8 * 60
+SEAT = Offer("Selección de asiento", ("asiento",), 500, approx=True)
+PET = Offer("Mascota", ("mascota",), 1000, approx=True)
+
+
+def _free(*codes: str) -> list[Offer]:
+    return [Offer("incluido", (code,), 0, approx=True) for code in codes]
+
+
+EXTRAS = {
+    "PT_FLEX2": [SEAT, PET],
+    "PS_FLEX2": [SEAT, PET, Offer("Maleta grande", ("maleta",), 1000, approx=True), *_free("cambios")],
+    "PS_CFFLEX2": [SEAT, PET, *_free("asiento-xl", "maleta", "cambios")],
+    "PI_GRFLEX2": [PET, *_free("asiento", "asiento-xl", "maleta", "cambios", "reembolso", "comida")],
+}
 API = "api.iryo.eu/b2c/availability/search"
 
 
@@ -53,7 +67,8 @@ def parse(doc: dict, origin: Station, destination: Station) -> list[Train]:
                 for bundle in route.get("bundles") or []:
                     name = labels.get(bundle["items"][0]["product_code"])
                     if name and bundle.get("price") is not None:
-                        fare = Fare(name, round(bundle["price"] * 100), bundle["product_family_id"])
+                        fare = Fare(name, round(bundle["price"] * 100), bundle["product_family_id"],
+                                    EXTRAS.get(bundle["items"][0]["product_code"]))
                         if name not in fares or fare.total_cents < fares[name].total_cents:
                             fares[name] = fare
                 available = bool(route["bundle_availability"]["availability"]) and bool(fares)

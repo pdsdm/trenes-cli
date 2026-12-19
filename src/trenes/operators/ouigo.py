@@ -9,7 +9,7 @@ from trenes import __version__
 from trenes.browser import Browser
 from trenes.core.discounts import CARDS
 from trenes.core.errors import ApiChangedError, BlockedError, TrenesError, UpstreamError
-from trenes.core.models import Fare, SearchResult, Train
+from trenes.core.models import Fare, Offer, SearchResult, Train
 from trenes.core.stations import Station, ouigo_serves
 
 BASE = "https://ventas.ouigo.com/es-ES/_deeplink/journey-search"
@@ -21,6 +21,22 @@ SETTING = re.compile(r'VITE__(SALES_API_URL|API_USERNAME|API_PASSWORD):"([^"\\]+
 HOST = re.compile(r"https://[a-z0-9.-]+\.ouigo\.com")
 SESSION_SECONDS = 3600
 SPACING = 1.0
+EXTRAS = {"ADD_SM": ("asiento",), "ADD_SMXL": ("asiento-xl", "asiento"), "ADD_BAG": ("maleta",), "FLEX": ("cambios",),
+          "MONEYBACK": ("reembolso",), "ANIMAL": ("mascota",), "OUIFUN": ("ouifun",)}
+FLEX_AND_REFUND_CENTS = 1200
+
+
+def offers(package: dict) -> list[Offer] | None:
+    options = package.get("options")
+    if options is None:
+        return None
+    adults = len(package.get("passengers") or []) or 1
+    found = [Offer(o["name"].strip(" *"), EXTRAS[o["option_name"]], round(o["price"] * 100),
+                   max(1, int(o["max_quantity"]) // adults))
+             for o in options if o.get("option_name") in EXTRAS and o.get("price") is not None]
+    if sum(o.cents > 0 for o in found if o.covers in (("cambios",), ("reembolso",))) == 2:
+        found.append(Offer("FLEX! + BILLETE REEMBOLSABLE", ("cambios", "reembolso"), FLEX_AND_REFUND_CENTS, approx=True))
+    return found
 
 
 def link(origin: Station, destination: Station, day: date, back: date | None, travellers: list[dict],
@@ -50,7 +66,7 @@ def parse(doc: dict, direction: str) -> list[Train]:
         for journey in doc.get(direction) or []:
             start, end = journey["departure_station"], journey["arrival_station"]
             segments = journey["segments"]
-            fares = sorted((Fare(p["name"], round(p["price"] * 100), p["product_family_id"])
+            fares = sorted((Fare(p["name"], round(p["price"] * 100), p["product_family_id"], offers(p))
                             for p in journey.get("packages") or [] if p.get("price") is not None),
                            key=lambda f: f.total_cents)
             trains.append(Train(

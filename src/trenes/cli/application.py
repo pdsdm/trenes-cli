@@ -16,6 +16,7 @@ from . import (
     booking,
     budget,
     common,
+    fares,
     iryo,
     plans,
     profiles,
@@ -63,6 +64,7 @@ command("editar", plans.edit, "edit")
 command("actualizar", plans.refresh, "refresh")
 command("iryo", iryo.iryo)
 command("comprar", booking.buy, "buy")
+command("tarifas", fares.show_fares, "fares")
 command("marcar", booking.mark, "mark")
 command("añadir", profiles.people_add, "add", "anadir", group=people_app)
 command("completar", profiles.people_complete, "complete", group=people_app)

@@ -1,8 +1,9 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 
 from trenes.core import discounts
-from trenes.core.models import Train, euros
+from trenes.core.extras import LABELS, Quote
+from trenes.core.models import Fare, Train, euros
 from trenes.core.schedule import parse_day
 from trenes.operators import iryo, ouigo, renfe
 from trenes.planning import planner
@@ -80,6 +81,40 @@ def accept(trip: dict, booking: dict, checked: Check) -> None:
     for direction, train in checked.trains.items():
         trip["trains"][direction] = [train.to_dict() if t["key"] == train.key else t for t in trip["trains"][direction]]
     booking["total_cents"] = checked.total_cents
+    booking.pop("choice", None)
+
+
+def pick_fares(booking: dict, chosen: dict[str, Quote]) -> None:
+    booking["total_cents"] = sum(q.total_cents for q in chosen.values())
+    booking["choice"] = {d: {
+        "fare": q.fare.name, "family": q.fare.family, "total_cents": q.fare.total_cents,
+        "extras": [{"name": p.offer.name, "covers": list(p.offer.covers), "units": p.units, "cents": p.cents}
+                   for p in q.picks]} for d, q in chosen.items()}
+
+
+def _with_choice(train: Train | None, choice: dict | None) -> Train | None:
+    if not train or not choice:
+        return train
+    return replace(train, fares=[Fare(choice["fare"], choice["total_cents"], choice["family"])])
+
+
+def choice_steps(booking: dict) -> list[str]:
+    steps = []
+    for direction, choice in booking.get("choice", {}).items():
+        added = [f"{e['name']}{' ×' + str(e['units']) if e['units'] > 1 else ''} ({euros(e['cents'])})"
+                 for e in choice["extras"] if e["cents"]]
+        free = [_labels(e) for e in choice["extras"] if not e["cents"]]
+        text = f"{planner.DIRECTION_WORDS[direction].capitalize()}: tarifa {choice['fare']}."
+        if added:
+            text += f" Añade: {', '.join(added)}."
+        if free:
+            text += f" Sin coste: {', '.join(free)}."
+        steps.append(text)
+    return steps
+
+
+def _labels(extra: dict) -> str:
+    return ", ".join(LABELS[code] for code in extra["covers"])
 
 
 def card_steps(plan: dict, operator: str) -> list[str]:
@@ -97,7 +132,9 @@ def card_steps(plan: dict, operator: str) -> list[str]:
 
 def link(plan: dict, trip: dict, booking: dict, with_names: bool = True) -> tuple[str, list[str]]:
     origin, destination = planner.stations(plan)
-    trains = trains_of(trip, booking)
+    choice = booking.get("choice", {})
+    trains = {d: _with_choice(t, choice.get(d)) for d, t in trains_of(trip, booking).items()}
+    extra = choice_steps(booking)
     reverse = list(trains) == ["back"]
     if reverse:
         origin, destination = destination, origin
@@ -112,10 +149,10 @@ def link(plan: dict, trip: dict, booking: dict, with_names: bool = True) -> tupl
         names += [{}] * (plan["adults"] - len(names))
         travellers = [{**person, "card": card} for person, card in zip(names, discounts.cards_of(plan))]
         url = ouigo.link(origin, destination, day, back, travellers, first, trains.get("back") if back else None)
-        return url, ["El enlace ya elige los trenes y la tarifa más barata.", *cards, "Revisa la página antes de pagar."]
+        return url, ["El enlace ya elige los trenes y la tarifa.", *extra, *cards, "Revisa la página antes de pagar."]
     if operator == "iryo":
-        return iryo.link(origin, destination, day, plan["adults"]), [*cards, "Comprueba el precio y elige el tren en la página."]
+        return iryo.link(origin, destination, day, plan["adults"]), [*cards, "Comprueba el precio y elige el tren en la página.", *extra]
     url, steps = renfe.link(origin, destination, day, back)
     if plan["adults"] > 1:
         steps.append(f"Pon {plan['adults']} personas.")
-    return url, [*steps, *cards, "Pulsa «Buscar billetes» y elige el tren."]
+    return url, [*steps, *cards, "Pulsa «Buscar billetes» y elige el tren.", *extra]

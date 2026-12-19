@@ -24,6 +24,7 @@
 | `trenes vigilar` | Consulta los precios cada pocas horas y avisa |
 | `trenes interfaz` | Abre los planes en una pantalla interactiva |
 | `trenes comprar` | Abre cada compra lista para que pagues |
+| `trenes tarifas` | Compara las tarifas de un viaje con los extras que necesitas |
 | `trenes marcar` | Apunta a mano el resultado de una compra |
 | `trenes calendario` | Crea un archivo `.ics` con los trenes pagados |
 | `trenes perfiles` | Repite los mismos viajes otro mes |
@@ -145,6 +146,21 @@ trenes cambios feb --aplicar
 - En Renfe e Iryo la CLI calcula el precio y lo marca con `≈`. Añades el descuento en la web, y allí ves el precio final.
 - La familia numerosa no tiene descuento de Renfe en los trenes entre España y Francia.
 - La CLI no pide ni guarda el número del carné. Lo escribes en la web.
+
+## Tarifas y extras
+
+```sh
+trenes tarifas feb --viaje 1
+trenes tarifas feb --viaje 1 --extras asiento,maleta:2
+trenes comprar feb --viaje 1 --extras asiento-xl,cambios
+```
+
+- Por defecto, `comprar` elige el billete más barato. Antes de abrir la web pregunta qué necesitas. Con Intro sigues con el más barato. Con `--extras` no lo pregunta, y con `--si` o `--sin-esperar` no añade nada.
+- Extras: `asiento`, `asiento-xl`, `maleta`, `cambios`, `reembolso`, `mascota`, `bici`, `comida`, `silencio` y `ouifun`. `maleta`, `mascota` y `bici` llevan número para toda la compra, como `maleta:2`. Los demás son para todos los viajeros.
+- La CLI compara el billete barato con los extras sueltos y las tarifas superiores, y pone primero lo que cuesta menos. Si una tarifa superior cuesta menos que sus extras sueltos, te lo dice. También te avisa si por 5 € o menos por persona consigues algo que el billete barato no vende.
+- `tarifas` también muestra el tren más barato de cada operador con esos extras. Consulta los precios otra vez y no cambia el plan.
+- Ouigo da el precio de los extras de cada tren, menos el de cambios con reembolso, que es de referencia. La web nueva de Renfe también los da; lo que incluye cada tarifa de Renfe sale de sus condiciones. Los extras de Iryo son precios de referencia y llevan `≈`. Con la web antigua de Renfe no hay datos de extras.
+- El total de la compra incluye los extras. Los eliges tú en la web, con los pasos que escribe la CLI.
 
 ## Operadores
 

@@ -102,12 +102,12 @@ Después pide, por ejemplo: «Busca trenes a Barcelona todos los viernes de febr
 
 ## Límites
 
-- Solo adultos. Sin niños ni elección de asiento.
+- Solo adultos. Sin niños. El asiento exacto lo eliges en la web.
 - Un descuento por persona.
 - Una compra admite 9 viajeros.
 - Las condiciones de un operador pueden prohibir la búsqueda automática. Las [condiciones de Ouigo](https://www.ouigo.com/es/condiciones-generales-de-venta-ouigo) prohíben los robots que extraen contenido. Usa `--operadores renfe,iryo` para no consultar Ouigo.
 - Iryo bloquea tu conexión después de unas 16 consultas seguidas. La CLI hace como máximo 12 cada 30 minutos, entre todos los comandos. `comprar` no espera, pero sus consultas también cuentan. Si Iryo rechaza una consulta, la CLI espera 30 minutos.
-- La CLI no compara las condiciones de las tarifas. Léelas en la web antes de pagar.
+- `trenes tarifas` compara lo que incluye cada tarifa, pero no todas sus condiciones. Léelas en la web antes de pagar.
 
 ## Datos
 

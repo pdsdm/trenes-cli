@@ -6,7 +6,7 @@ import typer
 from rich.markup import escape
 
 from trenes import purchase
-from trenes.core import discounts
+from trenes.core import discounts, extras
 from trenes.core.errors import UsageError
 from trenes.core.models import euros
 from trenes.core.plans import Booking, Plan, Trip
@@ -16,7 +16,8 @@ from trenes.storage import store
 
 from . import common
 from .common import OneTrip, PlanName, TripNumber, confirm, err, out
-from .display import booking_price, label, price_text, show_plan, train_text
+from .display import booking_price, label, show_plan, train_text
+from .fares import Extras, additions, choose_fares, names
 
 STATE_INPUT = {"pagado": "paid", "fallido": "failed", "dudoso": "unknown", "paid": "paid", "failed": "failed",
                "unknown": "unknown"}
@@ -26,8 +27,9 @@ def buy(name: PlanName, trip: OneTrip = None,
         yes: Annotated[bool, typer.Option("--si", "--yes", help="Aprueba el plan sin preguntar.")] = False,
         no_wait: Annotated[bool, typer.Option("--sin-esperar", "--no-wait", help="Abre una compra y termina.")] = False,
         dry_run: Annotated[bool, typer.Option("--enlaces", "--dry-run", help="Escribe los enlaces. No abre nada.")] = False,
-        ) -> None:
+        wanted: Extras = None) -> None:
     """Abre cada compra lista para que pagues."""
+    wants = extras.parse(wanted) if wanted is not None or yes or no_wait else None
     if not dry_run and not (yes and no_wait):
         common.need_terminal("comprar")
     with store.lock():
@@ -58,13 +60,14 @@ def buy(name: PlanName, trip: OneTrip = None,
                 f"¿Abrir {len(work)} compra{'s' * (len(work) != 1)} por {euros(amount, guess)}? Pagas en cada web"):
             return
         for item in dict((t["n"], t) for t, _ in work).values():
-            buy_trip(doc, item, [bk for t, bk in work if t is item], no_wait)
+            buy_trip(doc, item, [bk for t, bk in work if t is item], no_wait, wants)
             if no_wait:
                 return
         show_plan(doc)
 
 
-def buy_trip(doc: Plan, item: Trip, bookings: list[Booking], no_wait: bool) -> None:
+def buy_trip(doc: Plan, item: Trip, bookings: list[Booking], no_wait: bool,
+             wants: extras.Wants | None = None) -> None:
     advice = f"Ejecuta `trenes actualizar {doc['name']}`."
     for booking in bookings if len(bookings) > 1 else []:
         if problem := purchase.check(doc, item, booking).problem:
@@ -74,7 +77,7 @@ def buy_trip(doc: Plan, item: Trip, bookings: list[Booking], no_wait: bool) -> N
             err.print(escape(text))
             return
     for index, booking in enumerate(bookings):
-        state = run_booking(doc, item, booking, no_wait, advice)
+        state = run_booking(doc, item, booking, no_wait, advice, wants)
         if no_wait or state == "unknown":
             return
         if state != "paid" and index + 1 < len(bookings) and not confirm(
@@ -82,7 +85,8 @@ def buy_trip(doc: Plan, item: Trip, bookings: list[Booking], no_wait: bool) -> N
             return
 
 
-def run_booking(doc: Plan, item: Trip, booking: Booking, no_wait: bool, advice: str) -> str:
+def run_booking(doc: Plan, item: Trip, booking: Booking, no_wait: bool, advice: str,
+                wants: extras.Wants | None = None) -> str:
     title = f"Viaje {item['n']}, {booking['operator']}"
     approved = booking["total_cents"]
     checked = purchase.check(doc, item, booking)
@@ -97,13 +101,19 @@ def run_booking(doc: Plan, item: Trip, booking: Booking, no_wait: bool, advice: 
             raise UsageError(f"{title}: {problem}. {advice}")
         err.print(escape(f"{title}: {problem}. La compra sigue pendiente. {advice}"))
         return booking["state"]
+    chosen = fares_for(title, doc["adults"], checked, no_wait, wants)
+    if chosen is None:
+        return booking["state"]
     purchase.accept(item, booking, checked)
+    purchase.pick_fares(booking, chosen)
     url, steps = purchase.link(doc, item, booking)
     purchase.set_state(doc, booking, "opened")
     out.print(f"\n[bold]{title}: {booking_price(item, booking)}[/bold]")
     for direction, train in purchase.trains_of(item, booking).items():
+        q = chosen[direction]
         out.print(f"  {planner.DIRECTION_WORDS[direction]}, {day_text(date.fromisoformat(item[direction]))}: "
-                  f"{train_text(train)} {train.service} {price_text(train)}")
+                  f"{train_text(train)} {train.service} {escape(q.fare.name)} "
+                  f"{euros(q.total_cents, train.estimated or q.approx)}" + (f", con {additions(q)}" if q.paid else ""))
     for number, step in enumerate(steps, 1):
         out.print(f"  {number}. {escape(step)}")
     if not webbrowser.open(url):
@@ -121,6 +131,24 @@ def run_booking(doc: Plan, item: Trip, booking: Booking, no_wait: bool, advice: 
     else:
         purchase.set_state(doc, booking, "failed" if answer == "n" else "unknown")
     return booking["state"]
+
+
+def fares_for(title: str, adults: int, checked: purchase.Check, no_wait: bool,
+              wants: extras.Wants | None) -> dict[str, extras.Quote] | None:
+    trains = checked.trains
+    if no_wait or wants == {} or not any(map(extras.known, trains.values())):
+        chosen = {d: extras.quotes(t, wants or {}, adults)[0] for d, t in trains.items()}
+    else:
+        chosen, wants = choose_fares(trains, adults, wants, lambda text: typer.prompt(
+            text, default="", show_default=False).strip())
+    missing = list(dict.fromkeys(code for q in chosen.values() for code in q.missing))
+    if missing:
+        text = f"{title}: este tren no ofrece, o no da el precio de: {names(missing)}"
+        if no_wait:
+            raise UsageError(f"{text}. Compara trenes con `trenes tarifas`.")
+        if not confirm(f"{text}. ¿Continuar sin eso?"):
+            return None
+    return chosen
 
 
 def mark(name: PlanName, trip: TripNumber,

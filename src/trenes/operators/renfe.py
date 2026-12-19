@@ -14,7 +14,7 @@ import httpx
 
 from trenes import __version__
 from trenes.core.errors import ApiChangedError, BlockedError, TrenesError, UpstreamError
-from trenes.core.models import Fare, SearchResult, Train
+from trenes.core.models import Fare, Offer, SearchResult, Train
 from trenes.core.schedule import MADRID, Window
 from trenes.core.stations import Station, names
 
@@ -32,6 +32,12 @@ USER_AGENT = f"trenes-cli/{__version__}"
 SEARCH_SPACING = 1.0
 FARE_BATCH = 3
 TERMINAL = re.compile(r"[A-Za-z0-9_.:-]{1,64}")
+EXTRA_WORDS = (("asiento", ("asiento",)), ("silencio", ("silencio",)), ("mascota", ("mascota",)),
+               ("bicicleta", ("bici",)), ("equipaje", ("maleta",)))
+FARE_EXTRAS = {
+    "SC_F_ELIGE": (("cambios",),), "SC_F_ECONFORT": (("cambios",), ("asiento-xl",)),
+    "SC_F_PREMIUM": (("cambios",), ("reembolso",), ("asiento-xl",), ("comida",)),
+}
 SHAPE_ERRORS = (KeyError, IndexError, TypeError, AttributeError, ValueError)
 
 _pace = threading.Lock()
@@ -182,6 +188,45 @@ def fares_request(origin: Station, destination: Station, day: date, rows: list[d
     }
 
 
+def _covers(item: dict) -> tuple[str, ...] | None:
+    text = item.get("name", "").lower()
+    if item.get("product_type") == "FB":
+        return ("comida",)
+    if item.get("product_type") == "AU":
+        return tuple(code for word, code in (("cambios", "cambios"), ("reembolso", "reembolso")) if word in text) or None
+    if item.get("product_type") not in ("SF", "MD", "PR", "LU"):
+        return None
+    return next((codes for word, codes in EXTRA_WORDS if word in text), None)
+
+
+def offers(bundle: dict, legs: int) -> list[Offer] | None:
+    items = bundle.get("items")
+    if not items:
+        return None
+    family = bundle.get("product_family_id") or ""
+    found = [Offer("incluido", codes, 0) for codes in FARE_EXTRAS.get(family, ())]
+    if not any("AVLO" in (i.get("product_code") or "") for i in items):
+        found.append(Offer("incluido", ("maleta",), 0, 2))
+    groups: dict[tuple[str, ...], dict[str, tuple[int, str]]] = {}
+    for item in items:
+        codes = _covers(item)
+        if item.get("required") or not codes or not item.get("passenger_fares"):
+            continue
+        cents = round(item["passenger_fares"][0]["price"] * 100)
+        name = item["name"].split(" - ")[0].strip()
+        for leg in item.get("leg_ids") or []:
+            old = groups.setdefault(codes, {}).get(leg)
+            if old is None or cents < old[0]:
+                groups[codes][leg] = cents, name
+    for codes, by_leg in groups.items():
+        prices = list(by_leg.values())
+        if codes == ("comida",):
+            found.append(Offer(min(prices)[1], codes, min(prices)[0]))
+        elif len(by_leg) == legs:
+            found.append(Offer(prices[0][1], codes, sum(cents for cents, _ in prices)))
+    return found
+
+
 def parse_fares(doc: dict) -> dict[str, dict]:
     out = {}
     try:
@@ -190,7 +235,7 @@ def parse_fares(doc: dict) -> dict[str, dict]:
         for route in offer["travels"][0]["routes"]:
             legs = route["legs"]
             fares = [Fare(families.get(b.get("product_family_id")) or str(b.get("product_family_id")),
-                          round(b["price"] * 100), b.get("product_family_id"))
+                          round(b["price"] * 100), b.get("product_family_id"), offers(b, len(legs)))
                      for b in route.get("bundles") or [] if isinstance(b.get("price"), (int, float))]
             kinds = [(leg.get("service_type") or {}).get("name") or "Renfe" for leg in legs]
             key = _route_key([(leg["service_name"], _utc(leg["departure_station"]["departure_timestamp"]))

@@ -52,7 +52,8 @@ Prices in JSON are in cents, for all travellers. `estimated: true` means that th
 ## Purchase
 
 - Open a purchase only when the user approves that trip and its price in the conversation.
-- Open one booking: `trenes comprar feb --viaje 1 --si --sin-esperar`.
+- Compare fares and extras: `trenes tarifas feb --viaje 1 --extras asiento,maleta:2`. It changes nothing. Ask the user what they need before you buy.
+- Open one booking: `trenes comprar feb --viaje 1 --si --sin-esperar`. Add `--extras` with what the user asked for. Without it, the ticket is the cheapest one.
 - The user pays on the page. Never complete a payment.
 - Ask for the result, then run `trenes marcar feb --viaje 1 --estado pagado --localizador CODE`.
 - If the result is not clear, use `--estado dudoso` and do not open the booking again.

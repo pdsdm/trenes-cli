@@ -1,0 +1,460 @@
+[
+ {
+  "price": 70.36,
+  "product_family_id": "SC_F_ECONFORT",
+  "items": [
+   {
+    "product_code": "SC_PR_ADD_AVEFLEX_EC",
+    "product_type": "AU",
+    "name": "AVE Flex - Incluye Puente AVE y Reembolso total. Cambios sin coste y devolución hasta el 100%",
+    "required": false,
+    "leg_ids": [
+     "0:RDA|03061|AV1|2027-02-09|2027-02-09T06:16|2027-02-09T09:30;60000;71801"
+    ],
+    "passenger_fares": [
+     {
+      "price": 10.0
+     }
+    ]
+   },
+   {
+    "product_code": "SCSP_PR_ADD_SA",
+    "product_type": "SF",
+    "name": "Selección de Asiento - Escoge el asiento en el que quieres viajar.",
+    "required": false,
+    "leg_ids": [
+     "0:RDA|03061|AV1|2027-02-09|2027-02-09T06:16|2027-02-09T09:30;60000;71801"
+    ],
+    "passenger_fares": [
+     {
+      "price": 5.0
+     }
+    ]
+   },
+   {
+    "product_code": "SC_PR_COMB_CER_MADR",
+    "product_type": "ET",
+    "name": "Combinado Cercanías Madrid",
+    "required": false,
+    "leg_ids": [
+     "0:RDA|03061|AV1|2027-02-09|2027-02-09T06:16|2027-02-09T09:30;60000;71801"
+    ],
+    "passenger_fares": [
+     {
+      "price": 0.0
+     }
+    ]
+   },
+   {
+    "product_code": "SC_PR_EC",
+    "product_type": "ST",
+    "name": "Elige Confort",
+    "required": true,
+    "leg_ids": [
+     "0:RDA|03061|AV1|2027-02-09|2027-02-09T06:16|2027-02-09T09:30;60000;71801"
+    ],
+    "passenger_fares": [
+     {
+      "price": 70.36
+     }
+    ]
+   },
+   {
+    "product_code": "SC_PR_ADD_MASCOTA",
+    "product_type": "MD",
+    "name": "Mascota - Viaja con tu mascota de hasta 10 kg en transportín de 60x35x35 cm.",
+    "required": false,
+    "leg_ids": [
+     "0:RDA|03061|AV1|2027-02-09|2027-02-09T06:16|2027-02-09T09:30;60000;71801"
+    ],
+    "passenger_fares": [
+     {
+      "price": 10.0
+     }
+    ]
+   },
+   {
+    "product_code": "SC_PR_ADD_BICI",
+    "product_type": "PR",
+    "name": "Bicicleta Desmontada - Viaja con tu bicicleta desmontada en funda de 140x90x40 cm.",
+    "required": false,
+    "leg_ids": [
+     "0:RDA|03061|AV1|2027-02-09|2027-02-09T06:16|2027-02-09T09:30;60000;71801"
+    ],
+    "passenger_fares": [
+     {
+      "price": 0.0
+     }
+    ]
+   },
+   {
+    "product_code": "SC_PR_COMB_CER_BARC",
+    "product_type": "ET",
+    "name": "Combinado Rodalies Barcelona",
+    "required": false,
+    "leg_ids": [
+     "0:RDA|03061|AV1|2027-02-09|2027-02-09T06:16|2027-02-09T09:30;60000;71801"
+    ],
+    "passenger_fares": [
+     {
+      "price": 0.0
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "price": 89.36,
+  "product_family_id": "SC_F_PREMIUM",
+  "items": [
+   {
+    "product_code": "SCSP_PR_ADD_SA",
+    "product_type": "SF",
+    "name": "Selección de Asiento - Escoge el asiento en el que quieres viajar.",
+    "required": false,
+    "leg_ids": [
+     "0:RDA|03061|AV1|2027-02-09|2027-02-09T06:16|2027-02-09T09:30;60000;71801"
+    ],
+    "passenger_fares": [
+     {
+      "price": 0.0
+     }
+    ]
+   },
+   {
+    "product_code": "SC_PR_COMB_CER_MADR",
+    "product_type": "ET",
+    "name": "Combinado Cercanías Madrid",
+    "required": false,
+    "leg_ids": [
+     "0:RDA|03061|AV1|2027-02-09|2027-02-09T06:16|2027-02-09T09:30;60000;71801"
+    ],
+    "passenger_fares": [
+     {
+      "price": 0.0
+     }
+    ]
+   },
+   {
+    "product_code": "SC_PR_ADD_MASCOTA",
+    "product_type": "MD",
+    "name": "Mascota - Viaja con tu mascota de hasta 10 kg en transportín de 60x35x35 cm.",
+    "required": false,
+    "leg_ids": [
+     "0:RDA|03061|AV1|2027-02-09|2027-02-09T06:16|2027-02-09T09:30;60000;71801"
+    ],
+    "passenger_fares": [
+     {
+      "price": 0.0
+     }
+    ]
+   },
+   {
+    "product_code": "SC_PR_ADD_BICI",
+    "product_type": "PR",
+    "name": "Bicicleta Desmontada - Viaja con tu bicicleta desmontada en funda de 140x90x40 cm.",
+    "required": false,
+    "leg_ids": [
+     "0:RDA|03061|AV1|2027-02-09|2027-02-09T06:16|2027-02-09T09:30;60000;71801"
+    ],
+    "passenger_fares": [
+     {
+      "price": 0.0
+     }
+    ]
+   },
+   {
+    "product_code": "SC_PR_PR",
+    "product_type": "ST",
+    "name": "Premium",
+    "required": true,
+    "leg_ids": [
+     "0:RDA|03061|AV1|2027-02-09|2027-02-09T06:16|2027-02-09T09:30;60000;71801"
+    ],
+    "passenger_fares": [
+     {
+      "price": 89.36
+     }
+    ]
+   },
+   {
+    "product_code": "SC_PR_ADD_SALA_CLUB",
+    "product_type": "EN",
+    "name": "Sala Club",
+    "required": false,
+    "leg_ids": [
+     "0:RDA|03061|AV1|2027-02-09|2027-02-09T06:16|2027-02-09T09:30;60000;71801"
+    ],
+    "passenger_fares": [
+     {
+      "price": 0.0
+     }
+    ]
+   },
+   {
+    "product_code": "SC_PR_COMB_CER_BARC",
+    "product_type": "ET",
+    "name": "Combinado Rodalies Barcelona",
+    "required": false,
+    "leg_ids": [
+     "0:RDA|03061|AV1|2027-02-09|2027-02-09T06:16|2027-02-09T09:30;60000;71801"
+    ],
+    "passenger_fares": [
+     {
+      "price": 0.0
+     }
+    ]
+   },
+   {
+    "product_code": "SC_PR_ADD_DES_PR_SE",
+    "product_type": "ME",
+    "name": "Desayuno Premium Sin Elección",
+    "required": false,
+    "leg_ids": [
+     "0:RDA|03061|AV1|2027-02-09|2027-02-09T06:16|2027-02-09T09:30;60000;71801"
+    ],
+    "passenger_fares": [
+     {
+      "price": 0.0
+     }
+    ]
+   },
+   {
+    "product_code": "SC_PR_ADD_DES_PR_STD",
+    "product_type": "ME",
+    "name": "Desayuno Premium Estándar",
+    "required": false,
+    "leg_ids": [
+     "0:RDA|03061|AV1|2027-02-09|2027-02-09T06:16|2027-02-09T09:30;60000;71801"
+    ],
+    "passenger_fares": [
+     {
+      "price": 0.0
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "price": 48.48,
+  "product_family_id": "SC_F_ELIGE",
+  "items": [
+   {
+    "product_code": "SCSP_PR_ADD_SA",
+    "product_type": "SF",
+    "name": "Selección de Asiento - Escoge el asiento en el que quieres viajar.",
+    "required": false,
+    "leg_ids": [
+     "0:RDA|03061|AV1|2027-02-09|2027-02-09T06:16|2027-02-09T09:30;60000;71801"
+    ],
+    "passenger_fares": [
+     {
+      "price": 5.0
+     }
+    ]
+   },
+   {
+    "product_code": "SC_PR_COMB_CER_MADR",
+    "product_type": "ET",
+    "name": "Combinado Cercanías Madrid",
+    "required": false,
+    "leg_ids": [
+     "0:RDA|03061|AV1|2027-02-09|2027-02-09T06:16|2027-02-09T09:30;60000;71801"
+    ],
+    "passenger_fares": [
+     {
+      "price": 0.0
+     }
+    ]
+   },
+   {
+    "product_code": "SC_PR_ADD_MASCOTA",
+    "product_type": "MD",
+    "name": "Mascota - Viaja con tu mascota de hasta 10 kg en transportín de 60x35x35 cm.",
+    "required": false,
+    "leg_ids": [
+     "0:RDA|03061|AV1|2027-02-09|2027-02-09T06:16|2027-02-09T09:30;60000;71801"
+    ],
+    "passenger_fares": [
+     {
+      "price": 10.0
+     }
+    ]
+   },
+   {
+    "product_code": "SC_PR_ADD_BICI",
+    "product_type": "PR",
+    "name": "Bicicleta Desmontada - Viaja con tu bicicleta desmontada en funda de 140x90x40 cm.",
+    "required": false,
+    "leg_ids": [
+     "0:RDA|03061|AV1|2027-02-09|2027-02-09T06:16|2027-02-09T09:30;60000;71801"
+    ],
+    "passenger_fares": [
+     {
+      "price": 0.0
+     }
+    ]
+   },
+   {
+    "product_code": "SC_PR_ADD_AVEFLEX_E",
+    "product_type": "AU",
+    "name": "AVE Flex - Incluye Puente AVE y Reembolso total. Cambios sin coste y devolución hasta el 100%",
+    "required": false,
+    "leg_ids": [
+     "0:RDA|03061|AV1|2027-02-09|2027-02-09T06:16|2027-02-09T09:30;60000;71801"
+    ],
+    "passenger_fares": [
+     {
+      "price": 10.0
+     }
+    ]
+   },
+   {
+    "product_code": "SC_PR_COCHE_SILENCIO",
+    "product_type": "SF",
+    "name": "Coche Silencio",
+    "required": false,
+    "leg_ids": [
+     "0:RDA|03061|AV1|2027-02-09|2027-02-09T06:16|2027-02-09T09:30;60000;71801"
+    ],
+    "passenger_fares": [
+     {
+      "price": 0.0
+     }
+    ]
+   },
+   {
+    "product_code": "SC_PR_COMB_CER_BARC",
+    "product_type": "ET",
+    "name": "Combinado Rodalies Barcelona",
+    "required": false,
+    "leg_ids": [
+     "0:RDA|03061|AV1|2027-02-09|2027-02-09T06:16|2027-02-09T09:30;60000;71801"
+    ],
+    "passenger_fares": [
+     {
+      "price": 0.0
+     }
+    ]
+   },
+   {
+    "product_code": "SC_PR_E",
+    "product_type": "ST",
+    "name": "Elige",
+    "required": true,
+    "leg_ids": [
+     "0:RDA|03061|AV1|2027-02-09|2027-02-09T06:16|2027-02-09T09:30;60000;71801"
+    ],
+    "passenger_fares": [
+     {
+      "price": 48.48
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "price": 44.07,
+  "product_family_id": "SC_F_BASICO",
+  "items": [
+   {
+    "product_code": "SCSP_PR_ADD_SA",
+    "product_type": "SF",
+    "name": "Selección de Asiento - Escoge el asiento en el que quieres viajar.",
+    "required": false,
+    "leg_ids": [
+     "0:RDA|03061|AV1|2027-02-09|2027-02-09T06:16|2027-02-09T09:30;60000;71801"
+    ],
+    "passenger_fares": [
+     {
+      "price": 5.0
+     }
+    ]
+   },
+   {
+    "product_code": "SC_PR_COMB_CER_MADR",
+    "product_type": "ET",
+    "name": "Combinado Cercanías Madrid",
+    "required": false,
+    "leg_ids": [
+     "0:RDA|03061|AV1|2027-02-09|2027-02-09T06:16|2027-02-09T09:30;60000;71801"
+    ],
+    "passenger_fares": [
+     {
+      "price": 0.0
+     }
+    ]
+   },
+   {
+    "product_code": "SC_PR_ADD_MASCOTA",
+    "product_type": "MD",
+    "name": "Mascota - Viaja con tu mascota de hasta 10 kg en transportín de 60x35x35 cm.",
+    "required": false,
+    "leg_ids": [
+     "0:RDA|03061|AV1|2027-02-09|2027-02-09T06:16|2027-02-09T09:30;60000;71801"
+    ],
+    "passenger_fares": [
+     {
+      "price": 10.0
+     }
+    ]
+   },
+   {
+    "product_code": "SC_PR_ADD_BICI",
+    "product_type": "PR",
+    "name": "Bicicleta Desmontada - Viaja con tu bicicleta desmontada en funda de 140x90x40 cm.",
+    "required": false,
+    "leg_ids": [
+     "0:RDA|03061|AV1|2027-02-09|2027-02-09T06:16|2027-02-09T09:30;60000;71801"
+    ],
+    "passenger_fares": [
+     {
+      "price": 0.0
+     }
+    ]
+   },
+   {
+    "product_code": "SC_PR_COCHE_SILENCIO",
+    "product_type": "SF",
+    "name": "Coche Silencio",
+    "required": false,
+    "leg_ids": [
+     "0:RDA|03061|AV1|2027-02-09|2027-02-09T06:16|2027-02-09T09:30;60000;71801"
+    ],
+    "passenger_fares": [
+     {
+      "price": 0.0
+     }
+    ]
+   },
+   {
+    "product_code": "SC_PR_COMB_CER_BARC",
+    "product_type": "ET",
+    "name": "Combinado Rodalies Barcelona",
+    "required": false,
+    "leg_ids": [
+     "0:RDA|03061|AV1|2027-02-09|2027-02-09T06:16|2027-02-09T09:30;60000;71801"
+    ],
+    "passenger_fares": [
+     {
+      "price": 0.0
+     }
+    ]
+   },
+   {
+    "product_code": "SC_PR_BO",
+    "product_type": "ST",
+    "name": "Básico",
+    "required": true,
+    "leg_ids": [
+     "0:RDA|03061|AV1|2027-02-09|2027-02-09T06:16|2027-02-09T09:30;60000;71801"
+    ],
+    "passenger_fares": [
+     {
+      "price": 44.07
+     }
+    ]
+   }
+  ]
+ }
+]

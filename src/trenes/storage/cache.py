@@ -4,6 +4,7 @@ import threading
 import time
 from collections.abc import Callable
 from contextlib import contextmanager, suppress
+from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -103,7 +104,7 @@ def _write(key: list, results: list[SearchResult], moment: str) -> None:
 class Session:
     def __init__(self, fresh: bool = True, stats: Stats | None = None):
         self.fresh, self.stats = fresh, stats or Stats()
-        self._answers: dict[Path, list[dict]] = {}
+        self._answers: dict[Path, list[SearchResult]] = {}
         self._locks: dict[Path, threading.Lock] = {}
         self._guard = threading.Lock()
 
@@ -115,8 +116,8 @@ class Session:
             if path in self._answers:
                 self.stats.count(copies=1)
             else:
-                self._answers[path] = [r.to_dict() for r in self._load(key, ask)]
-            return [SearchResult.from_dict(r) for r in self._answers[path]]
+                self._answers[path] = self._load(key, ask)
+            return deepcopy(self._answers[path])
 
     def _load(self, key: list, ask: Callable[[], list[SearchResult]]) -> list[SearchResult]:
         if not self.fresh and (saved := read(key)) is not None:

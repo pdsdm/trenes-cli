@@ -1,0 +1,259 @@
+{
+ "outbound": [
+  {
+   "id": "0:RDA|06461|OUIGO_ESP|2027-02-09|2027-02-09T06:40|2027-02-09T09:45;7160000;7171801",
+   "full": false,
+   "segments": [
+    {
+     "service_name": "06461"
+    }
+   ],
+   "departure_station": {
+    "departure_timestamp": "2027-02-09T06:40:00+01:00",
+    "_u_i_c_station_code": "7160000",
+    "name": "Madrid - Puerta de Atocha - Almudena Grandes"
+   },
+   "arrival_station": {
+    "arrival_timestamp": "2027-02-09T09:45:00+01:00",
+    "_u_i_c_station_code": "7171801",
+    "name": "Barcelona - Sants"
+   },
+   "packages": [
+    {
+     "name": "OUIGO Plus",
+     "price": 74.0,
+     "product_family_id": "OUIGO_PLUS",
+     "passengers": [
+      {
+       "id": "passenger_1"
+      },
+      {
+       "id": "passenger_2"
+      }
+     ],
+     "options": [
+      {
+       "option_name": "BAGM",
+       "product_code": "BAGM",
+       "name": "1 bolso/mochila",
+       "price": 0.0,
+       "max_quantity": 2
+      },
+      {
+       "option_name": "BAGC",
+       "product_code": "BAGC",
+       "name": "1 equipaje de cabina",
+       "price": 0.0,
+       "max_quantity": 2
+      },
+      {
+       "option_name": "ADD_BAG",
+       "product_code": "ADD_BAGPL_GLOB",
+       "name": "Equipaje adicional o XL",
+       "price": 0.0,
+       "max_quantity": 2
+      },
+      {
+       "option_name": "ADD_SM",
+       "product_code": "ADD_SMSTP_GLOB",
+       "name": "Elección de asiento Estándar ",
+       "price": 0.0,
+       "max_quantity": 2
+      },
+      {
+       "option_name": "ADD_SMXL",
+       "product_code": "ADD_SMXLP_GLOB",
+       "name": "Elección de asiento XL ",
+       "price": 3.0,
+       "max_quantity": 2
+      },
+      {
+       "option_name": "OUIFUN",
+       "product_code": "ADD_FUNPL_GLOB",
+       "name": "OUIFUN",
+       "price": 0.0,
+       "max_quantity": 2
+      },
+      {
+       "option_name": "FLEX",
+       "product_code": "ADD_FLEXP_GLOB",
+       "name": "FLEX!",
+       "price": 7.0,
+       "max_quantity": 2
+      },
+      {
+       "option_name": "MONEYBACK",
+       "product_code": "ADD_MBPLU_GLOB",
+       "name": "BILLETE REEMBOLSABLE**",
+       "price": 8.0,
+       "max_quantity": 2
+      },
+      {
+       "option_name": "ANIMAL",
+       "product_code": "ADD_ANISM_GLOB",
+       "name": "Mascota pequeña",
+       "price": 10.0,
+       "max_quantity": 2
+      }
+     ]
+    },
+    {
+     "name": "Ouigo FULL",
+     "price": 92.0,
+     "product_family_id": "OUIGO_FULL",
+     "passengers": [
+      {
+       "id": "passenger_1"
+      },
+      {
+       "id": "passenger_2"
+      }
+     ],
+     "options": [
+      {
+       "option_name": "BAGM",
+       "product_code": "BAGM",
+       "name": "1 bolso/mochila",
+       "price": 0.0,
+       "max_quantity": 2
+      },
+      {
+       "option_name": "BAGC",
+       "product_code": "BAGC",
+       "name": "1 equipaje de cabina",
+       "price": 0.0,
+       "max_quantity": 2
+      },
+      {
+       "option_name": "ADD_BAG",
+       "product_code": "ADD_BAGFU_GLOB",
+       "name": "Equipaje adicional o XL",
+       "price": 0.0,
+       "max_quantity": 4
+      },
+      {
+       "option_name": "ADD_SM",
+       "product_code": "ADD_SMSTF_GLOB",
+       "name": "Elección de asiento Estándar ",
+       "price": 0.0,
+       "max_quantity": 2
+      },
+      {
+       "option_name": "ADD_SMXL",
+       "product_code": "ADD_SMXLF_GLOB",
+       "name": "Elección de asiento XL ",
+       "price": 0.0,
+       "max_quantity": 2
+      },
+      {
+       "option_name": "OUIFUN",
+       "product_code": "ADD_FUNFU_GLOB",
+       "name": "OUIFUN",
+       "price": 0.0,
+       "max_quantity": 2
+      },
+      {
+       "option_name": "FLEX",
+       "product_code": "ADD_FLEXF_GLOB",
+       "name": "FLEX!",
+       "price": 0.0,
+       "max_quantity": 2
+      },
+      {
+       "option_name": "MONEYBACK",
+       "product_code": "ADD_MBFUL_GLOB",
+       "name": "BILLETE REEMBOLSABLE**",
+       "price": 0.0,
+       "max_quantity": 2
+      },
+      {
+       "option_name": "ANIMAL",
+       "product_code": "ADD_ANISM_GLOB",
+       "name": "Mascota pequeña",
+       "price": 10.0,
+       "max_quantity": 2
+      }
+     ]
+    },
+    {
+     "name": "OUIGO Esencial",
+     "price": 58.0,
+     "product_family_id": "OUIGO_ESSENTIAL",
+     "passengers": [
+      {
+       "id": "passenger_1"
+      },
+      {
+       "id": "passenger_2"
+      }
+     ],
+     "options": [
+      {
+       "option_name": "BAGM",
+       "product_code": "BAGM",
+       "name": "1 bolso/mochila",
+       "price": 0.0,
+       "max_quantity": 2
+      },
+      {
+       "option_name": "BAGC",
+       "product_code": "BAGC",
+       "name": "1 equipaje de cabina",
+       "price": 0.0,
+       "max_quantity": 2
+      },
+      {
+       "option_name": "ADD_BAG",
+       "product_code": "ADD_BAGES_GLOB",
+       "name": "Equipaje adicional o XL",
+       "price": 6.0,
+       "max_quantity": 4
+      },
+      {
+       "option_name": "ADD_SM",
+       "product_code": "ADD_SMSTE_GLOB",
+       "name": "Elección de asiento Estándar ",
+       "price": 4.0,
+       "max_quantity": 2
+      },
+      {
+       "option_name": "ADD_SMXL",
+       "product_code": "ADD_SMXLE_GLOB",
+       "name": "Elección de asiento XL ",
+       "price": 6.0,
+       "max_quantity": 2
+      },
+      {
+       "option_name": "OUIFUN",
+       "product_code": "ADD_FUNES_GLOB",
+       "name": "OUIFUN",
+       "price": 3.0,
+       "max_quantity": 2
+      },
+      {
+       "option_name": "FLEX",
+       "product_code": "ADD_FLEXP_GLOB",
+       "name": "FLEX!",
+       "price": 7.0,
+       "max_quantity": 2
+      },
+      {
+       "option_name": "MONEYBACK",
+       "product_code": "ADD_MBPLU_GLOB",
+       "name": "BILLETE REEMBOLSABLE**",
+       "price": 8.0,
+       "max_quantity": 2
+      },
+      {
+       "option_name": "ANIMAL",
+       "product_code": "ADD_ANISM_GLOB",
+       "name": "Mascota pequeña",
+       "price": 10.0,
+       "max_quantity": 2
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}
