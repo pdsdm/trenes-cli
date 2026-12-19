@@ -5,9 +5,9 @@ from typing import Annotated, Optional
 import typer
 from rich.markup import escape
 
-from trenes import purchase
+from trenes import checkout, purchase
 from trenes.core import discounts, extras
-from trenes.core.errors import UsageError
+from trenes.core.errors import TrenesError, UsageError
 from trenes.core.models import euros
 from trenes.core.plans import Booking, Plan, Trip
 from trenes.core.schedule import day_text, parse_day
@@ -18,6 +18,7 @@ from . import common
 from .common import OneTrip, PlanName, TripNumber, confirm, err, out
 from .display import booking_price, label, show_plan, train_text
 from .fares import Extras, additions, choose_fares, names
+from .profiles import ask_missing
 
 STATE_INPUT = {"pagado": "paid", "fallido": "failed", "dudoso": "unknown", "paid": "paid", "failed": "failed",
                "unknown": "unknown"}
@@ -27,7 +28,10 @@ def buy(name: PlanName, trip: OneTrip = None,
         yes: Annotated[bool, typer.Option("--si", "--yes", help="Aprueba el plan sin preguntar.")] = False,
         no_wait: Annotated[bool, typer.Option("--sin-esperar", "--no-wait", help="Abre una compra y termina.")] = False,
         dry_run: Annotated[bool, typer.Option("--enlaces", "--dry-run", help="Escribe los enlaces. No abre nada.")] = False,
-        wanted: Extras = None) -> None:
+        wanted: Extras = None,
+        link_only: Annotated[bool, typer.Option("--solo-enlace", "--link-only",
+                                                help="No rellena la web de Ouigo. Abre el enlace en tu navegador.")] = False,
+        ) -> None:
     """Abre cada compra lista para que pagues."""
     wants = extras.parse(wanted) if wanted is not None or yes or no_wait else None
     if not dry_run and not (yes and no_wait):
@@ -60,14 +64,14 @@ def buy(name: PlanName, trip: OneTrip = None,
                 f"¿Abrir {len(work)} compra{'s' * (len(work) != 1)} por {euros(amount, guess)}? Pagas en cada web"):
             return
         for item in dict((t["n"], t) for t, _ in work).values():
-            buy_trip(doc, item, [bk for t, bk in work if t is item], no_wait, wants)
+            buy_trip(doc, item, [bk for t, bk in work if t is item], no_wait, wants, not link_only)
             if no_wait:
                 return
         show_plan(doc)
 
 
 def buy_trip(doc: Plan, item: Trip, bookings: list[Booking], no_wait: bool,
-             wants: extras.Wants | None = None) -> None:
+             wants: extras.Wants | None = None, guided: bool = True) -> None:
     advice = f"Ejecuta `trenes actualizar {doc['name']}`."
     for booking in bookings if len(bookings) > 1 else []:
         if problem := purchase.check(doc, item, booking).problem:
@@ -77,7 +81,7 @@ def buy_trip(doc: Plan, item: Trip, bookings: list[Booking], no_wait: bool,
             err.print(escape(text))
             return
     for index, booking in enumerate(bookings):
-        state = run_booking(doc, item, booking, no_wait, advice, wants)
+        state = run_booking(doc, item, booking, no_wait, advice, wants, guided)
         if no_wait or state == "unknown":
             return
         if state != "paid" and index + 1 < len(bookings) and not confirm(
@@ -86,7 +90,7 @@ def buy_trip(doc: Plan, item: Trip, bookings: list[Booking], no_wait: bool,
 
 
 def run_booking(doc: Plan, item: Trip, booking: Booking, no_wait: bool, advice: str,
-                wants: extras.Wants | None = None) -> str:
+                wants: extras.Wants | None = None, guided: bool = True) -> str:
     title = f"Viaje {item['n']}, {booking['operator']}"
     approved = booking["total_cents"]
     checked = purchase.check(doc, item, booking)
@@ -106,6 +110,7 @@ def run_booking(doc: Plan, item: Trip, booking: Booking, no_wait: bool, advice: 
         return booking["state"]
     purchase.accept(item, booking, checked)
     purchase.pick_fares(booking, chosen)
+    guided = guided and not no_wait and booking["operator"] == "ouigo" and bool(doc["people"]) and contact_ready(doc)
     url, steps = purchase.link(doc, item, booking)
     purchase.set_state(doc, booking, "opened")
     out.print(f"\n[bold]{title}: {booking_price(item, booking)}[/bold]")
@@ -114,9 +119,47 @@ def run_booking(doc: Plan, item: Trip, booking: Booking, no_wait: bool, advice: 
         out.print(f"  {planner.DIRECTION_WORDS[direction]}, {day_text(date.fromisoformat(item[direction]))}: "
                   f"{train_text(train)} {train.service} {escape(q.fare.name)} "
                   f"{euros(q.total_cents, train.estimated or q.approx)}" + (f", con {additions(q)}" if q.paid else ""))
-    for number, step in enumerate(steps, 1):
+    window = guide(url, purchase.order(doc, item, booking)) if guided else None
+    try:
+        return finish(doc, item, booking, url, steps, no_wait, bool(window))
+    finally:
+        if window:
+            window.close()
+
+
+def contact_ready(doc: Plan) -> bool:
+    data = store.people()
+    person = doc["people"][0]
+    if not (data[person].get("email") and data[person].get("phone")):
+        out.print(f"Ouigo pide el email y el teléfono de {escape(data[person]['name'])}.")
+        data[person] = ask_missing(data[person], ("email", "phone"))
+        store.save_people(data)
+    return bool(data[person].get("email") and data[person].get("phone"))
+
+
+def guide(url: str, order: checkout.Order) -> checkout.Window | None:
+    window = checkout.Window()
+    try:
+        out.print("Abro Chrome y relleno la web de Ouigo. No cierres la ventana.")
+        window.open(url)
+    except TrenesError as error:
+        err.print(f"{error.message} Uso el enlace normal.")
+        return None
+    try:
+        if not checkout.Ouigo(window, order, lambda text: out.print(f"  {escape(text)}")).run():
+            err.print("Ha pasado mucho tiempo. Termina la compra en Chrome.")
+    except checkout.Closed as error:
+        err.print(error.message)
+    except BaseException:
+        window.close()
+        raise
+    return window
+
+
+def finish(doc: Plan, item: Trip, booking: Booking, url: str, steps: list[str], no_wait: bool, in_window: bool) -> str:
+    for number, step in enumerate([] if in_window else steps, 1):
         out.print(f"  {number}. {escape(step)}")
-    if not webbrowser.open(url):
+    if not in_window and not webbrowser.open(url):
         purchase.set_state(doc, booking, "planned")
         raise UsageError("No se ha abierto el navegador.")
     if no_wait:

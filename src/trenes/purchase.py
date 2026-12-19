@@ -1,10 +1,11 @@
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 
+from trenes.checkout import Order
 from trenes.core import discounts
 from trenes.core.extras import LABELS, Quote
 from trenes.core.models import Fare, Train, euros
-from trenes.core.schedule import parse_day
+from trenes.core.schedule import MADRID, parse_day
 from trenes.operators import iryo, ouigo, renfe
 from trenes.planning import planner
 from trenes.storage import store
@@ -88,7 +89,8 @@ def pick_fares(booking: dict, chosen: dict[str, Quote]) -> None:
     booking["total_cents"] = sum(q.total_cents for q in chosen.values())
     booking["choice"] = {d: {
         "fare": q.fare.name, "family": q.fare.family, "total_cents": q.fare.total_cents,
-        "extras": [{"name": p.offer.name, "covers": list(p.offer.covers), "units": p.units, "cents": p.cents}
+        "extras": [{"name": p.offer.name, "covers": list(p.offer.covers), "units": p.units, "cents": p.cents,
+                    "code": p.offer.code}
                    for p in q.picks]} for d, q in chosen.items()}
 
 
@@ -128,6 +130,15 @@ def card_steps(plan: dict, operator: str) -> list[str]:
         steps.append(f"Escribe el número del carné de {who} ({card.label})." if operator == "ouigo"
                      else f"Añade el descuento de {who}: {card.label}.")
     return steps
+
+
+def order(plan: dict, trip: dict, booking: dict) -> Order:
+    people = store.people()
+    cards = discounts.cards_of(plan)
+    moments = [f"{m.astimezone(MADRID):%H:%M}" for t in trains_of(trip, booking).values() if t for m in (t.leaves, t.arrives)]
+    return Order([people[p] for p in plan["people"]], booking["total_cents"], moments,
+                 {d: c["extras"] for d, c in booking.get("choice", {}).items()},
+                 any((card := discounts.CARDS.get(c or "")) and card.ouigo for c in cards))
 
 
 def link(plan: dict, trip: dict, booking: dict, with_names: bool = True) -> tuple[str, list[str]]:

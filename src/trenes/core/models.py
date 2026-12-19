@@ -17,6 +17,7 @@ class Offer:
     cents: int
     most: int = 1
     approx: bool = False
+    code: str | None = None
 
 
 @dataclass

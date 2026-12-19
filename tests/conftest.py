@@ -16,13 +16,14 @@ def home(tmp_path, monkeypatch):
 
 @pytest.fixture(autouse=True)
 def no_chrome(monkeypatch):
-    from trenes import browser
+    from trenes import browser, checkout
     from trenes.core.errors import UpstreamError
 
     async def refuse(self):
         raise UpstreamError("Los tests no abren Chrome.")
 
     monkeypatch.setattr(browser.Browser, "_start", refuse)
+    monkeypatch.setattr(checkout.Window, "_open", lambda self, url: refuse(self))
 
 
 @pytest.fixture

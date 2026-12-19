@@ -32,10 +32,11 @@ def offers(package: dict) -> list[Offer] | None:
         return None
     adults = len(package.get("passengers") or []) or 1
     found = [Offer(o["name"].strip(" *"), EXTRAS[o["option_name"]], round(o["price"] * 100),
-                   max(1, int(o["max_quantity"]) // adults))
+                   max(1, int(o["max_quantity"]) // adults), code=o.get("product_code"))
              for o in options if o.get("option_name") in EXTRAS and o.get("price") is not None]
     if sum(o.cents > 0 for o in found if o.covers in (("cambios",), ("reembolso",))) == 2:
-        found.append(Offer("FLEX! + BILLETE REEMBOLSABLE", ("cambios", "reembolso"), FLEX_AND_REFUND_CENTS, approx=True))
+        found.append(Offer("FLEX! + BILLETE REEMBOLSABLE", ("cambios", "reembolso"), FLEX_AND_REFUND_CENTS, approx=True,
+                           code="ADD_FXMBP_GLOB"))
     return found
 
 

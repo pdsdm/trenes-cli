@@ -77,8 +77,8 @@ def people_complete(person: Annotated[str, typer.Argument(metavar="ALIAS")],
     print(f"{person} guardado.")
 
 
-def ask_missing(person: dict) -> dict:
-    fields = people.missing(person)
+def ask_missing(person: dict, keys: tuple[str, ...] | None = None) -> dict:
+    fields = [f for f in people.missing(person) if keys is None or f.key in keys]
     if fields:
         print("Pulsa Intro para dejar un dato vacío.")
     for field in fields:

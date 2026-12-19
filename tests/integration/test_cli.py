@@ -59,7 +59,7 @@ def test_edit_pin_and_skip(plan):
 
 
 def test_buy_records_each_state(plan, opened):
-    result = call("buy", "feb", input="s\np\nABC123\nn\nd\np\n\n")
+    result = call("buy", "feb", "--link-only", input="s\np\nABC123\nn\nd\np\n\n")
     assert result.exit_code == 0
     assert states() == ["paid", "failed", "unknown", "paid"]
     assert store.load_plan("feb")["trips"][0]["bookings"][0]["locator"] == "ABC123"
@@ -67,7 +67,7 @@ def test_buy_records_each_state(plan, opened):
 
 
 def test_paid_booking_never_opens_again(plan, opened):
-    call("buy", "feb", "--trip", "1", input="s\np\n\n")
+    call("buy", "feb", "--trip", "1", "--link-only", input="s\np\n\n")
     with pytest.raises(UsageError, match="No hay compras"):
         call("buy", "feb", "--trip", "1")
     plan["out"] = 100
