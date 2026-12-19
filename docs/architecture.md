@@ -10,7 +10,7 @@ Todas las rutas de la tabla parten de `src/trenes/`.
 |---|---|---|
 | Terminal | `cli/` | Interpretar argumentos, pedir confirmación y presentar tablas o JSON |
 | Interfaz interactiva | `tui.py`, `formatting.py` | Gestionar las pantallas y compartir con la CLI el formato de trenes y estados |
-| Datos básicos | `core/` | Representar trenes y tarifas, resolver estaciones, interpretar fechas y calcular descuentos |
+| Datos básicos | `core/` | Representar trenes y tarifas, definir y comprobar el formato de los planes, resolver estaciones, interpretar fechas y calcular descuentos |
 | Consultas | `operators/`, `browser.py` | Consultar cada operador y convertir sus respuestas en resultados de búsqueda |
 | Planificación | `planning/` | Buscar trenes, seleccionar trayectos y comparar precios, presupuestos y fechas |
 | Datos locales | `storage/` | Leer y escribir planes, perfiles, personas, historial, caché y copias de Iryo |
@@ -33,6 +33,8 @@ Todas las rutas de la tabla parten de `src/trenes/`.
 ## Pruebas y distribución
 
 ```sh
+uv run ruff check
+uv run mypy
 uv run pytest -q tests/unit
 uv run pytest -q tests/integration
 uv run pytest -q
