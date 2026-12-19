@@ -104,6 +104,10 @@ def test_ouigo_search_without_chrome(fixture, monkeypatch):
 
 @pytest.mark.parametrize("path, response, status, chrome", [
     (ouigo.API, httpx.Response(403), "blocked", False),
+    (ouigo.API, httpx.Response(401), "blocked", False),
+    (ouigo.API, httpx.Response(302, headers={"location": "/wait"}), "blocked", False),
+    (ouigo.API, httpx.Response(200, html="<p>wait</p>"), "blocked", False),
+    ("/es-ES/", httpx.Response(302, headers={"location": "/wait"}), "blocked", False),
     (ouigo.API, httpx.Response(500), "upstream_unavailable", False),
     (ouigo.LOGIN, httpx.Response(401), "ok", True),
     (ouigo.API, httpx.Response(200, json={}), "ok", True),

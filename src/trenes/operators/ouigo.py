@@ -105,7 +105,9 @@ class Client:
             raise UpstreamError("Ouigo no ha respondido a tiempo.") from None
         except httpx.RequestError as err:
             raise UpstreamError(f"Ha fallado la conexión con Ouigo ({type(err).__name__}).") from None
-        if response.status_code in (403, 429, 503):
+        html = method == "POST" and "html" in response.headers.get("content-type", "").lower()
+        refused = response.status_code in (403, 429, 503) or 300 <= response.status_code < 400
+        if refused or response.status_code == 401 and url.endswith(API) or html and response.status_code == 200:
             raise BlockedError(f"Ouigo ha rechazado la consulta ({response.status_code}). "
                                "Espera antes de volver a intentarlo.")
         if response.status_code >= 500:
