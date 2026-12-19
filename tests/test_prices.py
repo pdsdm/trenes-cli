@@ -40,7 +40,7 @@ def web(monkeypatch, train):
         return SearchResult(operator, day, "ok", [train(operator, day, "18:00", "21:00", found)])
 
     monkeypatch.setattr(planner.renfe, "Client", Nothing)
-    monkeypatch.setattr(planner.ouigo, "browser", Nothing)
+    monkeypatch.setattr(planner.ouigo, "Client", Nothing)
     monkeypatch.setattr(planner.iryo, "browser", Nothing)
     monkeypatch.setattr(planner.renfe, "search", lambda client, a, b, day, adults, window: answer("renfe", day, a))
     monkeypatch.setattr(planner.ouigo, "search", lambda browser, a, b, day, back, cards: [answer("ouigo", day, a)])

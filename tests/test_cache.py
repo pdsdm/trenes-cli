@@ -59,7 +59,7 @@ class Web:
 def web(monkeypatch, train):
     fake = Web(train)
     monkeypatch.setattr(planner.renfe, "Client", Nothing)
-    monkeypatch.setattr(planner.ouigo, "browser", Nothing)
+    monkeypatch.setattr(planner.ouigo, "Client", Nothing)
     monkeypatch.setattr(planner.iryo, "browser", Nothing)
     monkeypatch.setattr(planner.renfe, "search", fake.renfe)
     monkeypatch.setattr(planner.ouigo, "search", fake.ouigo)

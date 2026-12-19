@@ -1,14 +1,26 @@
+import re
+import time
 from datetime import date, datetime, timezone
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urljoin
 
+import httpx
+
+from .. import __version__
 from ..browser import Browser
 from ..discounts import CARDS
-from ..errors import ApiChangedError, TrenesError
+from ..errors import ApiChangedError, BlockedError, TrenesError, UpstreamError
 from ..models import Fare, SearchResult, Train
 from ..stations import Station, ouigo_serves
 
 BASE = "https://ventas.ouigo.com/es-ES/_deeplink/journey-search"
 API = "/api/Sale/journeysearch"
+LOGIN = "/api/Token/login"
+SHOP = "https://ventas.ouigo.com/es-ES/"
+SCRIPT = re.compile(r'src="(/?assets/index-[\w.-]+\.js)"')
+SETTING = re.compile(r'VITE__(SALES_API_URL|API_USERNAME|API_PASSWORD):"([^"\\]+)"')
+HOST = re.compile(r"https://[a-z0-9.-]+\.ouigo\.com")
+SESSION_SECONDS = 3600
+SPACING = 1.0
 
 
 def link(origin: Station, destination: Station, day: date, back: date | None, travellers: list[dict],
@@ -54,13 +66,110 @@ def browser() -> Browser:
     return Browser("Ouigo", API)
 
 
-def search(browser: Browser, origin: Station, destination: Station, day: date, back: date | None,
+def search_request(origin: Station, destination: Station, day: date, back: date | None,
+                   cards: list[str | None]) -> dict:
+    codes = [CARDS[c].ouigo if c else None for c in cards]
+    body = {
+        "origin": origin.code_for("ouigo"), "destination": destination.code_for("ouigo"),
+        "passengers": [{"type": "A", "disability_type": "NH",
+                        "discount_cards": [{"code": code, "serial_number": ""}] if code else []} for code in codes],
+        "outbound_date": day.isoformat(), "with_ttt": False,
+    }
+    if back:
+        body["inbound_date"] = back.isoformat()
+    return body
+
+
+class Client:
+    def __init__(self, transport: httpx.BaseTransport | None = None):
+        self._http = httpx.Client(timeout=25, transport=transport, http2=transport is None, follow_redirects=False,
+                                  headers={"user-agent": f"trenes-cli/{__version__}", "accept-language": "es-ES"})
+        self._browser: Browser | None = None
+        self._host = ""
+        self._headers: dict[str, str] | None = None
+        self._expires = 0.0
+        self._last = 0.0
+
+    def __enter__(self) -> "Client":
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self._http.close()
+        if self._browser:
+            self._browser.__exit__(*exc)
+
+    def _send(self, method: str, url: str, **kw) -> httpx.Response:
+        try:
+            response = self._http.request(method, url, **kw)
+        except httpx.TimeoutException:
+            raise UpstreamError("Ouigo no ha respondido a tiempo.") from None
+        except httpx.RequestError as err:
+            raise UpstreamError(f"Ha fallado la conexión con Ouigo ({type(err).__name__}).") from None
+        if response.status_code in (403, 429, 503):
+            raise BlockedError(f"Ouigo ha rechazado la consulta ({response.status_code}). "
+                               "Espera antes de volver a intentarlo.")
+        if response.status_code >= 500:
+            raise UpstreamError(f"Ouigo tiene un error en su servidor ({response.status_code}).")
+        if response.status_code != 200:
+            raise ApiChangedError(f"Ouigo no acepta la consulta ({response.status_code}).")
+        return response
+
+    def _json(self, response: httpx.Response) -> dict:
+        try:
+            doc = response.json()
+        except ValueError:
+            doc = None
+        if not isinstance(doc, dict):
+            raise ApiChangedError("La respuesta de Ouigo tiene un formato inesperado.")
+        return doc
+
+    def _session(self) -> dict[str, str]:
+        if self._headers and time.monotonic() < self._expires:
+            return self._headers
+        script = SCRIPT.search(self._send("GET", SHOP).text)
+        settings = dict(SETTING.findall(self._send("GET", urljoin(SHOP, "/" + script[1].lstrip("/"))).text)
+                        ) if script else {}
+        if len(settings) != 3 or not HOST.fullmatch(settings["SALES_API_URL"]):
+            raise ApiChangedError("La web de Ouigo tiene un formato inesperado.")
+        self._host = settings["SALES_API_URL"]
+        token = self._json(self._send("POST", self._host + LOGIN, json={
+            "username": settings["API_USERNAME"], "password": settings["API_PASSWORD"]})).get("token")
+        if not isinstance(token, str) or not token:
+            raise ApiChangedError("La sesión de Ouigo tiene un formato inesperado.")
+        self._headers = {"authorization": f"Bearer {token}", "content-language": "es-ES"}
+        self._expires = time.monotonic() + SESSION_SECONDS
+        return self._headers
+
+    def _ask(self, body: dict) -> dict:
+        headers = self._session()
+        wait = SPACING - (time.monotonic() - self._last)
+        if wait > 0:
+            time.sleep(wait)
+        try:
+            doc = self._json(self._send("POST", self._host + API, json=body, headers=headers))
+        finally:
+            self._last = time.monotonic()
+        if "outbound" not in doc:
+            raise ApiChangedError("La respuesta de Ouigo tiene un formato inesperado.")
+        return doc
+
+    def search(self, origin: Station, destination: Station, day: date, back: date | None,
+               cards: list[str | None]) -> dict:
+        if self._browser is None:
+            try:
+                return self._ask(search_request(origin, destination, day, back, cards))
+            except ApiChangedError:
+                self._browser = browser()
+        return self._browser.fetch(link(origin, destination, day, back, [{"card": c} for c in cards]))
+
+
+def search(client: Client, origin: Station, destination: Station, day: date, back: date | None,
            cards: list[str | None]) -> list[SearchResult]:
     days = [day] + ([back] if back else [])
     if not ouigo_serves(origin, destination):
         return [SearchResult("ouigo", d, "not_served", message="Ouigo no hace esta ruta.") for d in days]
     try:
-        doc = browser.fetch(link(origin, destination, day, back, [{"card": c} for c in cards]))
+        doc = client.search(origin, destination, day, back, cards)
         lists = [parse(doc, "outbound")] + ([parse(doc, "inbound")] if back else [])
     except TrenesError as err:
         return [SearchResult("ouigo", d, err.kind, message=err.message) for d in days]

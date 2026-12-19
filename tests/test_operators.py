@@ -1,3 +1,4 @@
+import json
 from datetime import date
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -69,6 +70,52 @@ def test_ouigo_parse(fixture):
     assert trains[0].cheapest.family == "OUIGO_ESSENTIAL"
     with pytest.raises(ApiChangedError):
         ouigo.parse({"outbound": [{}]}, "outbound")
+
+
+def ouigo_web(fixture, asked, **changes):
+    page = '<script src="/assets/index-1a.js"></script>'
+    script = ('VITE__SALES_API_URL:"https://api.ouigo.com",VITE__API_USERNAME:"web",'
+              'VITE__API_PASSWORD:"public"')
+    answers = {"/es-ES/": httpx.Response(200, html=page), "/assets/index-1a.js": httpx.Response(200, text=script),
+               ouigo.LOGIN: httpx.Response(200, json={"token": "abc"}),
+               ouigo.API: httpx.Response(200, json=fixture("ouigo")), **changes}
+
+    def answer(request):
+        asked.append(request)
+        return answers[request.url.path]
+
+    return ouigo.Client(httpx.MockTransport(answer))
+
+
+def test_ouigo_search_without_chrome(fixture, monkeypatch):
+    monkeypatch.setattr(ouigo, "SPACING", 0)
+    asked = []
+    with ouigo_web(fixture, asked) as client:
+        for _ in range(2):
+            doc = client.search(MADRID, BARCELONA, DAY, None, ["familia-general", "dorada", None])
+    assert doc == fixture("ouigo")
+    assert [r.url.path for r in asked] == ["/es-ES/", "/assets/index-1a.js", ouigo.LOGIN, ouigo.API, ouigo.API]
+    assert json.loads(asked[2].content) == {"username": "web", "password": "public"}
+    assert asked[3].headers["authorization"] == "Bearer abc"
+    body = json.loads(asked[3].content)
+    assert [[c["code"] for c in p["discount_cards"]] for p in body["passengers"]] == [["FAM3"], [], []]
+    assert body["outbound_date"] == DAY.isoformat() and "inbound_date" not in body
+
+
+@pytest.mark.parametrize("path, response, status, chrome", [
+    (ouigo.API, httpx.Response(403), "blocked", False),
+    (ouigo.API, httpx.Response(500), "upstream_unavailable", False),
+    (ouigo.LOGIN, httpx.Response(401), "ok", True),
+    (ouigo.API, httpx.Response(200, json={}), "ok", True),
+    ("/assets/index-1a.js", httpx.Response(200, text="VITE__API_USERNAME"), "ok", True),
+])
+def test_ouigo_uses_chrome_only_when_the_format_changes(fixture, monkeypatch, train, path, response, status, chrome):
+    opened = []
+    monkeypatch.setattr(ouigo.Browser, "fetch", lambda self, url: opened.append(url) or {})
+    monkeypatch.setattr(ouigo, "parse", lambda doc, direction: [train("ouigo", DAY, "19:00", "22:00", 100)])
+    with ouigo_web(fixture, [], **{path: response}) as client:
+        result = ouigo.search(client, MADRID, BARCELONA, DAY, None, [None])[0]
+    assert (result.status, bool(opened)) == (status, chrome)
 
 
 def test_iryo_parse(fixture):

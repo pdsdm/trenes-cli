@@ -83,13 +83,13 @@ def search(requests: list[Request], operators: list[str], progress=lambda text: 
             client.close()
 
     def ouigo_all() -> None:
-        with ouigo.browser() as browser:
+        with ouigo.Client() as client:
             for index, r in enumerate(requests):
                 if is_stopped("ouigo", index, DIRECTIONS):
                     continue
                 key = ["ouigo", r.origin.code, r.destination.code, r.day.isoformat(),
                        r.back.isoformat() if r.back else None, r.cards]
-                results = session.get(key, lambda: ouigo.search(browser, r.origin, r.destination, r.day, r.back, r.cards))
+                results = session.get(key, lambda: ouigo.search(client, r.origin, r.destination, r.day, r.back, r.cards))
                 for direction, window, result in zip(DIRECTIONS, (r.out_window, r.back_window), results):
                     note_refusal(result)
                     result.trains = [t for t in result.trains if window.contains(t.leaves)]
