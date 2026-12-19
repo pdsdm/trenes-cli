@@ -5,14 +5,13 @@ La [guía de comandos](commands.md) recoge las funciones disponibles. Estas prop
 ## Fiabilidad
 
 - Comprobar la ejecución de avisos con la terminal cerrada en Linux, incluidos los fallos de notificación.
-- Verificar los enlaces de compra, las tarifas y los descuentos de cada operador antes de retirar la integración antigua de Renfe.
-- Definir tipos para las compras.
+- Verificar los precios y los descuentos de cada operador antes de retirar la integración antigua de Renfe.
 
 ## Distribución y mantenimiento
 
 - Probar la instalación desde cero y un primer plan en ambos sistemas antes de publicar en PyPI.
 - Ampliar las pruebas con respuestas anonimizadas de los operadores y separar las mediciones de rendimiento de las pruebas funcionales.
-- Ampliar las comprobaciones de tipos a la terminal, la interfaz interactiva, los operadores y las compras.
+- Ampliar las comprobaciones de tipos a la terminal, la interfaz interactiva y los operadores.
 
 ## Funciones por explorar
 
