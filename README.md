@@ -42,7 +42,10 @@ Guarda los datos de quien viaja. La CLI usa su descuento en los planes:
 
 ```sh
 trenes personas añadir ana --nombre Ana --apellidos "García López" --descuento familia-general
+trenes personas completar ana
 ```
+
+`completar` pregunta el email, el teléfono, la fecha de nacimiento, el documento y el carné de descuento. Son opcionales. La compra todavía no los usa.
 
 Crea un plan para el mes y ábrelo para cambiar trenes con el teclado:
 
@@ -108,7 +111,7 @@ Después pide, por ejemplo: «Busca trenes a Barcelona todos los viernes de febr
 
 ## Datos
 
-Los planes, los perfiles, los viajeros, el historial, los precios recientes y los que copias de Iryo están en `~/.config/trenes`. Solo tu usuario puede leerlos. No hay servidor ni telemetría. Un enlace de compra de Ouigo contiene los nombres de los viajeros y su tipo de descuento.
+Los planes, los perfiles, los viajeros, el historial, los precios recientes y los que copias de Iryo están en `~/.config/trenes`. Solo tu usuario puede leerlos. No hay servidor ni telemetría. `trenes personas lista` oculta el número de documento, salvo los tres últimos caracteres. Un enlace de compra de Ouigo contiene los nombres de los viajeros y su tipo de descuento.
 
 ## Desarrollo
 

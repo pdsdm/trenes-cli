@@ -2,7 +2,7 @@ from typing import Annotated, Optional
 
 import typer
 
-from trenes.core import discounts
+from trenes.core import discounts, people
 from trenes.core.errors import UsageError
 from trenes.core.models import euros
 from trenes.core.plans import Plan
@@ -11,6 +11,7 @@ from trenes.core.stations import title_name
 from trenes.planning import planner
 from trenes.storage import profiles, store
 
+from . import common
 from .common import Complete, Fresh, Json, PlanName, emit, out
 from .display import show_plan, who_text
 from .plans import complete_plan, create_plan
@@ -27,7 +28,8 @@ def people_add(person: Annotated[str, typer.Argument(metavar="ALIAS", help="Nomb
     if not name.strip() or not surname.strip():
         raise UsageError("Hacen falta el nombre y los apellidos.")
     data = store.people()
-    data[store.check_name(person)] = {"name": name.strip(), "surname": surname.strip(), "card": discounts.parse(card)}
+    data[store.check_name(person)] = people.renamed(data.get(person, {}), name.strip(), surname.strip(),
+                                                    discounts.parse(card))
     store.save_people(data)
     print(f"{person} guardado.")
 
@@ -39,6 +41,56 @@ def people_list() -> None:
     for person, data in store.people().items():
         card = discounts.CARDS.get(data.get("card") or "")
         print(f"{person}: {data['name']} {data['surname']}" + (f", {card.label}" if card else ""))
+        if data.get("document"):
+            print(f"  {people.DOCUMENTS[data['document_type']]} {people.masked(data['document'])}")
+        if absent := people.missing(data):
+            print(f"  Falta: {', '.join(f.label.split(' (')[0].lower() for f in absent)}.")
+
+
+def people_complete(person: Annotated[str, typer.Argument(metavar="ALIAS")],
+                    email: Annotated[Optional[str], typer.Option("--email")] = None,
+                    phone: Annotated[Optional[str], typer.Option("--telefono", "--phone", help="Con prefijo.")] = None,
+                    birth: Annotated[Optional[str], typer.Option("--nacimiento", "--birth", help="31/12/1990")] = None,
+                    document_type: Annotated[Optional[str], typer.Option("--tipo-documento", "--document-type",
+                                                                         help="dni, nie o pasaporte")] = None,
+                    document: Annotated[Optional[str], typer.Option(
+                        "--documento", "--document", help="Sin esta opción, te lo pregunta y no queda en el historial "
+                        "de la terminal.")] = None,
+                    region: Annotated[Optional[str], typer.Option("--comunidad", "--region",
+                                                                  help="Comunidad del carné de familia numerosa.")] = None,
+                    card_number: Annotated[Optional[str], typer.Option("--carne", "--card-number",
+                                                                       help="Número del carné de descuento.")] = None) -> None:
+    """Guarda los datos que piden las webs. Sin opciones, pregunta los que faltan."""
+    options = {"email": email, "phone": phone, "birth": birth, "document_type": document_type, "document": document,
+               "region": region, "card_number": card_number}
+    given = {key: value for key, value in options.items() if value is not None}
+    data = store.people()
+    if person not in data:
+        raise UsageError(f"No hay nadie con el alias {person!r}.")
+    changed = people.fill(data[person], given)
+    if not given:
+        common.need_terminal("personas completar")
+        changed = ask_missing(changed)
+    data = store.people()
+    data[person] = changed
+    store.save_people(data)
+    print(f"{person} guardado.")
+
+
+def ask_missing(person: dict) -> dict:
+    fields = people.missing(person)
+    if fields:
+        print("Pulsa Intro para dejar un dato vacío.")
+    for field in fields:
+        if field.key == "document" and not person.get("document_type"):
+            continue
+        while answer := typer.prompt(field.label, default="", show_default=False).strip():
+            try:
+                person = people.fill(person, {field.key: answer})
+                break
+            except UsageError as error:
+                print(error.message)
+    return person
 
 
 def people_remove(person: Annotated[str, typer.Argument(metavar="ALIAS")]) -> None:

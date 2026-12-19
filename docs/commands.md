@@ -27,7 +27,7 @@
 | `trenes marcar` | Apunta a mano el resultado de una compra |
 | `trenes calendario` | Crea un archivo `.ics` con los trenes pagados |
 | `trenes perfiles` | Repite los mismos viajes otro mes |
-| `trenes personas` | Gestiona los viajeros guardados |
+| `trenes personas` | Gestiona los viajeros guardados y sus datos |
 | `trenes version` | Muestra la versión instalada |
 
 `trenes COMANDO --help` muestra todas las opciones. Algunos comandos y opciones tienen alias en inglés, como `search`, `buy` y `--back`.
