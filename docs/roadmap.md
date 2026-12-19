@@ -9,7 +9,7 @@ La [guía de comandos](commands.md) recoge las funciones disponibles. Estas prop
 
 ## Distribución y mantenimiento
 
-- Probar la instalación desde cero y un primer plan en ambos sistemas antes de publicar en PyPI.
+- Probar la instalación desde cero y un primer plan en Linux antes de publicar en PyPI.
 - Ampliar las pruebas con respuestas anonimizadas de los operadores y separar las mediciones de rendimiento de las pruebas funcionales.
 - Ampliar las comprobaciones de tipos a la terminal, la interfaz interactiva y los operadores.
 
