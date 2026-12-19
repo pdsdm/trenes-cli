@@ -15,6 +15,5 @@ La [guía de comandos](commands.md) recoge las funciones disponibles. Estas prop
 
 ## Funciones por explorar
 
-- Comparar billetes sueltos con bonos y abonos según el número de viajes y la vigencia.
 - Permitir la revisión de planes e historial desde una interfaz web local.
 - Ofrecer consultas de planes a través de MCP, separadas de las acciones que requieren confirmación del viajero.
