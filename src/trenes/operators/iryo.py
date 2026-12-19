@@ -5,11 +5,11 @@ import sys
 from datetime import date, datetime, time, timedelta, timezone
 from urllib.parse import quote
 
-from ..browser import Browser
-from ..errors import ApiChangedError, TrenesError, UsageError
-from ..models import Fare, SearchResult, Train
-from ..schedule import MADRID, MONTHS, day_text
-from ..stations import IRYO_CODES, Station, iryo_serves, names, normalise
+from trenes.browser import Browser
+from trenes.core.errors import ApiChangedError, TrenesError, UsageError
+from trenes.core.models import Fare, SearchResult, Train
+from trenes.core.schedule import MADRID, MONTHS, day_text
+from trenes.core.stations import IRYO_CODES, Station, iryo_serves, names, normalise
 
 BASE = "https://iryo.eu/es/booking/travels"
 CLIENT = "eyJjbGllbnRJZCI6ImIyYyIsImNoYW5uZWwiOiIiLCJpc1JlcXVlc3RQYXJhbSI6dHJ1ZX0%3D"

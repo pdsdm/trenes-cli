@@ -8,12 +8,14 @@ from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
-from trenes import cache, copies, history, planner, quota, store, watch
+from trenes import watch
 from trenes.cli import common
 from trenes.cli import iryo as iryo_cli
-from trenes.models import SearchResult
-from trenes.schedule import Window
-from trenes.stations import resolve
+from trenes.core.models import SearchResult
+from trenes.core.schedule import Window
+from trenes.core.stations import resolve
+from trenes.planning import planner
+from trenes.storage import cache, copies, history, quota, store
 
 from .helpers import call
 
@@ -55,7 +57,7 @@ def web(monkeypatch, train, offline_clients):
     monkeypatch.setattr(planner.ouigo, "search", fake.ouigo)
     monkeypatch.setattr(planner.iryo, "search", fake.iryo)
     monkeypatch.setattr(cache, "now", lambda: fake.clock)
-    monkeypatch.setattr("trenes.schedule.today", lambda: date(2027, 1, 20))
+    monkeypatch.setattr("trenes.core.schedule.today", lambda: date(2027, 1, 20))
     return fake
 
 

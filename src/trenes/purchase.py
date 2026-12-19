@@ -1,10 +1,12 @@
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-from . import discounts, planner, store
-from .models import Train, euros
-from .operators import iryo, ouigo, renfe
-from .schedule import parse_day
+from trenes.core import discounts
+from trenes.core.models import Train, euros
+from trenes.core.schedule import parse_day
+from trenes.operators import iryo, ouigo, renfe
+from trenes.planning import planner
+from trenes.storage import store
 
 STATES = ("planned", "opened", "paid", "failed", "unknown")
 
@@ -83,7 +85,7 @@ def accept(trip: dict, booking: dict, checked: Check) -> None:
 def card_steps(plan: dict, operator: str) -> list[str]:
     steps = []
     abroad = operator == "renfe" and discounts.is_abroad(*planner.stations(plan))
-    for n, code in enumerate(planner.cards_of(plan)):
+    for n, code in enumerate(discounts.cards_of(plan)):
         card = discounts.CARDS.get(code or "")
         if not card or (abroad and code in discounts.FAMILY) or (code == "dorada" and operator != "renfe") or (code == "estudiante" and operator != "ouigo"):
             continue
@@ -108,7 +110,7 @@ def link(plan: dict, trip: dict, booking: dict, with_names: bool = True) -> tupl
         people = store.people()
         names = [people.get(p, {}) for p in plan["people"]] if with_names else []
         names += [{}] * (plan["adults"] - len(names))
-        travellers = [{**person, "card": card} for person, card in zip(names, planner.cards_of(plan))]
+        travellers = [{**person, "card": card} for person, card in zip(names, discounts.cards_of(plan))]
         url = ouigo.link(origin, destination, day, back, travellers, first, trains.get("back") if back else None)
         return url, ["El enlace ya elige los trenes y la tarifa más barata.", *cards, "Revisa la página antes de pagar."]
     if operator == "iryo":

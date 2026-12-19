@@ -8,14 +8,17 @@ from rich import box
 from rich.markup import escape
 from rich.table import Table
 
-from .. import cache, discounts, history, planner, prices
-from ..errors import UsageError
-from ..models import OPERATORS, Train, euros, useful
-from ..operators import iryo as iryo_shop
-from ..operators import ouigo as ouigo_shop
-from ..operators import renfe as renfe_shop
-from ..schedule import MONTHS, WEEKDAYS, Window, day_text, parse_day, parse_time, parse_weekdays
-from ..stations import find, resolve, title_name
+from trenes.core import discounts
+from trenes.core.errors import UsageError
+from trenes.core.models import OPERATORS, Train, euros, useful
+from trenes.core.schedule import MONTHS, WEEKDAYS, Window, day_text, parse_day, parse_time, parse_weekdays
+from trenes.core.stations import find, resolve, title_name
+from trenes.operators import iryo as iryo_shop
+from trenes.operators import ouigo as ouigo_shop
+from trenes.operators import renfe as renfe_shop
+from trenes.planning import planner, prices
+from trenes.storage import cache, history
+
 from .common import (
     Adults,
     Complete,

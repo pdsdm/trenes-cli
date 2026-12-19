@@ -3,10 +3,10 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, time
 from operator import itemgetter
 
-from . import planner
-from .errors import UsageError
-from .models import Train
-from .schedule import parse_day
+from trenes.core.errors import UsageError
+from trenes.core.models import Train
+from trenes.core.schedule import parse_day
+from trenes.planning import planner
 
 
 @dataclass(frozen=True)

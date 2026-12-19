@@ -5,9 +5,11 @@ from datetime import date, timedelta
 
 import pytest
 
-from trenes import flexible, planner, store, watch
-from trenes.errors import UsageError
-from trenes.models import SearchResult
+from trenes import watch
+from trenes.core.errors import UsageError
+from trenes.core.models import SearchResult
+from trenes.planning import flexible, planner
+from trenes.storage import store
 
 from .helpers import call
 
@@ -35,7 +37,7 @@ def prices(monkeypatch, train):
         return found
 
     monkeypatch.setattr(planner, "search", fake)
-    monkeypatch.setattr("trenes.schedule.today", lambda: date(2027, 1, 20))
+    monkeypatch.setattr("trenes.core.schedule.today", lambda: date(2027, 1, 20))
     return state
 
 
@@ -177,9 +179,9 @@ def test_days_do_not_overlap_and_nobody_travels_in_the_past(prices, monkeypatch)
             last = first + timedelta(days=rng.randint(0, 2))
             days.append((first, last))
             first = last + timedelta(days=rng.randint(1, 3))
-        monkeypatch.setattr("trenes.schedule.today", lambda: date(2027, 2, 1))
-        from trenes.schedule import Rule
-        from trenes.stations import resolve
+        monkeypatch.setattr("trenes.core.schedule.today", lambda: date(2027, 2, 1))
+        from trenes.core.schedule import Rule
+        from trenes.core.stations import resolve
         plan = planner.new_plan("x", resolve("Madrid"), resolve("Barcelona"), Rule.parse("lun"), Rule.parse("lun"),
                                 days, [], [None], None, "best", ["renfe"])
         planner.refresh(plan, plan["trips"])

@@ -1,7 +1,7 @@
 from datetime import date
 
-from trenes import planner
-from trenes.models import useful
+from trenes.core.models import useful
+from trenes.planning import planner
 
 DAY = date(2027, 2, 5)
 

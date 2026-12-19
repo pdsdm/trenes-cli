@@ -1,6 +1,6 @@
 """Plain text shared by the command line and interactive views."""
 
-from .models import Train
+from trenes.core.models import Train
 
 STATE_WORDS = {"planned": "pendiente", "opened": "abierto", "paid": "pagado", "failed": "no pagado", "unknown": "dudoso"}
 

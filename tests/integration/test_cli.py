@@ -3,10 +3,11 @@ import stat
 
 import pytest
 
-from trenes import planner, store
 from trenes.cli import common
-from trenes.errors import UsageError
+from trenes.core.errors import UsageError
 from trenes.operators import iryo as iryo_shop
+from trenes.planning import planner
+from trenes.storage import store
 
 from .helpers import call
 

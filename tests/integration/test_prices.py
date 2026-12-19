@@ -4,12 +4,13 @@ from datetime import date, timedelta
 
 import pytest
 
-from trenes import copies as copied
-from trenes import history, planner, prices, store
 from trenes.cli import common
-from trenes.errors import UsageError
-from trenes.models import SearchResult
-from trenes.stations import resolve
+from trenes.core.errors import UsageError
+from trenes.core.models import SearchResult
+from trenes.core.stations import resolve
+from trenes.planning import planner, prices
+from trenes.storage import copies as copied
+from trenes.storage import history, store
 
 from .helpers import call, flat, page
 
@@ -30,7 +31,7 @@ def web(monkeypatch, train, offline_clients):
     monkeypatch.setattr(planner.renfe, "search", lambda client, a, b, day, adults, window: answer("renfe", day, a))
     monkeypatch.setattr(planner.ouigo, "search", lambda browser, a, b, day, back, cards: [answer("ouigo", day, a)])
     monkeypatch.setattr(planner.iryo, "search", lambda browser, a, b, day, adults: answer("iryo", day, a))
-    monkeypatch.setattr("trenes.schedule.today", lambda: date(2027, 1, 20))
+    monkeypatch.setattr("trenes.core.schedule.today", lambda: date(2027, 1, 20))
     return calls, special
 
 
@@ -144,7 +145,7 @@ def test_only_the_chosen_weekdays_are_searched(web):
 
 
 def test_chosen_weekdays_that_are_all_past_are_refused(monkeypatch):
-    monkeypatch.setattr("trenes.schedule.today", lambda: date(2027, 1, 30))
+    monkeypatch.setattr("trenes.core.schedule.today", lambda: date(2027, 1, 30))
     with pytest.raises(UsageError):
         prices.days_of("2027-01", [4])
 

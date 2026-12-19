@@ -3,10 +3,12 @@ from datetime import date
 
 import pytest
 
-from trenes import history, planner, store, tui
-from trenes.errors import UsageError
-from trenes.schedule import Rule
-from trenes.stations import resolve
+from trenes import tui
+from trenes.core.errors import UsageError
+from trenes.core.schedule import Rule
+from trenes.core.stations import resolve
+from trenes.planning import planner
+from trenes.storage import history, store
 from trenes.tui import PlanApp, PlanScreen, PlansScreen, Table, TrainsScreen
 
 

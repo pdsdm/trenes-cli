@@ -3,10 +3,11 @@ from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
-from trenes import advice, history, store
 from trenes.cli import common
-from trenes.errors import UsageError
-from trenes.models import Fare
+from trenes.core.errors import UsageError
+from trenes.core.models import Fare
+from trenes.planning import advice
+from trenes.storage import history, store
 
 from .helpers import call
 
@@ -16,7 +17,7 @@ FRIDAY = date(2027, 2, 5)
 
 @pytest.fixture(autouse=True)
 def today(monkeypatch):
-    monkeypatch.setattr("trenes.schedule.today", lambda: date(2027, 1, 20))
+    monkeypatch.setattr("trenes.core.schedule.today", lambda: date(2027, 1, 20))
 
 
 @pytest.fixture
@@ -87,7 +88,7 @@ def test_paid_skipped_and_past_trains_have_no_advice(plan, monkeypatch):
     paid["trips"][0]["bookings"][0]["state"] = "paid"
     skipped["trips"][0]["skip"] = True
     assert advice.for_plan(paid) == advice.for_plan(skipped) == []
-    monkeypatch.setattr("trenes.schedule.today", lambda: date(2027, 2, 6))
+    monkeypatch.setattr("trenes.core.schedule.today", lambda: date(2027, 2, 6))
     assert advice.for_plan(past) == []
 
 

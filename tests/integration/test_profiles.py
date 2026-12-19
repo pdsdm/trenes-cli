@@ -3,8 +3,8 @@ from datetime import date
 
 import pytest
 
-from trenes import store
-from trenes.errors import UsageError
+from trenes.core.errors import UsageError
+from trenes.storage import store
 
 from .helpers import call, flat
 
@@ -51,7 +51,7 @@ def test_planned_weeks_are_not_repeated(feb):
 
 def test_old_profiles_continue_this_month(feb, monkeypatch):
     call("perfiles", "guardar", "casa", "feb")
-    monkeypatch.setattr("trenes.schedule.today", lambda: date(2027, 5, 10))
+    monkeypatch.setattr("trenes.core.schedule.today", lambda: date(2027, 5, 10))
     call("perfiles", "usar", "casa")
     assert outs("casa-2027-05") == ["2027-05-14", "2027-05-21", "2027-05-28"]
 

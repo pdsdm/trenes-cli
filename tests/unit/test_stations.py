@@ -1,7 +1,7 @@
 import pytest
 
-from trenes.errors import UsageError
-from trenes.stations import ouigo_serves, resolve
+from trenes.core.errors import UsageError
+from trenes.core.stations import ouigo_serves, resolve
 
 MADRID, BARCELONA = resolve("Madrid"), resolve("Barcelona")
 

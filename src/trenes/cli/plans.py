@@ -6,10 +6,13 @@ from typing import Annotated, Optional
 
 import typer
 
-from .. import cache, ics, planner, store
-from ..errors import UsageError
-from ..models import Train, useful
-from ..schedule import Rule, day_text, expand, month_range, parse_day, parse_time
+from trenes import ics
+from trenes.core.errors import UsageError
+from trenes.core.models import Train, useful
+from trenes.core.schedule import Rule, day_text, expand, month_range, parse_day, parse_time
+from trenes.planning import planner
+from trenes.storage import cache, store
+
 from .common import (
     Adults,
     Complete,

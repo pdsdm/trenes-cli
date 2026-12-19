@@ -10,12 +10,14 @@ from typing import Annotated, Optional
 
 import typer
 
-from .. import cache, copies, planner, quota, store
-from ..errors import UsageError
-from ..models import OPERATORS, Train, euros
-from ..operators import iryo as iryo_shop
-from ..schedule import Window, day_text, parse_day, parse_time
-from ..stations import Station, iryo_serves
+from trenes.core.errors import UsageError
+from trenes.core.models import OPERATORS, Train, euros
+from trenes.core.schedule import Window, day_text, parse_day, parse_time
+from trenes.core.stations import Station, iryo_serves
+from trenes.operators import iryo as iryo_shop
+from trenes.planning import planner
+from trenes.storage import cache, copies, quota, store
+
 from . import common
 from .common import OneTrip, PlanName, confirm, err, out, remember
 from .display import moment_text, show_plan

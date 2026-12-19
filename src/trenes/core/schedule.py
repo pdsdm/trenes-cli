@@ -4,8 +4,8 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-from .errors import UsageError
-from .stations import normalise
+from trenes.core.errors import UsageError
+from trenes.core.stations import normalise
 
 MADRID = ZoneInfo("Europe/Madrid")
 DAYS = {

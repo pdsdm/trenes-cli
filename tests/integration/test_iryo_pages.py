@@ -1,6 +1,7 @@
 import pytest
 
-from trenes import planner, store
+from trenes.planning import planner
+from trenes.storage import store
 
 from .helpers import call, page
 

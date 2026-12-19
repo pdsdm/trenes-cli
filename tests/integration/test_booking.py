@@ -2,10 +2,12 @@ from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
-from trenes import planner, purchase, store
-from trenes.errors import UsageError
+from trenes import purchase
+from trenes.core.errors import UsageError
+from trenes.core.stations import resolve
 from trenes.operators import iryo
-from trenes.stations import resolve
+from trenes.planning import planner
+from trenes.storage import store
 
 from .helpers import call, make_plan, trip
 
@@ -56,7 +58,7 @@ def test_return_can_be_bought_after_the_outbound_day(opened, monkeypatch):
     make_plan()
     call("editar", "feb", "--viaje", "1", "--ida", "renfe:18:00")
     call("marcar", "feb", "--viaje", "1", "--tramo", "ida", "--estado", "pagado")
-    monkeypatch.setattr("trenes.schedule.today", lambda: date(2027, 2, 6))
+    monkeypatch.setattr("trenes.core.schedule.today", lambda: date(2027, 2, 6))
     call("comprar", "feb", "--viaje", "1", "--si", "--sin-esperar")
     assert len(opened) == 1 and "outboundDate=2027-02-07" in opened[0]
 

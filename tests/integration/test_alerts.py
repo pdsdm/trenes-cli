@@ -2,8 +2,10 @@ import shutil
 
 import pytest
 
-from trenes import planner, store, watch
-from trenes.errors import UpstreamError, UsageError
+from trenes import watch
+from trenes.core.errors import UpstreamError, UsageError
+from trenes.planning import planner
+from trenes.storage import store
 
 from .helpers import call, make_plan
 

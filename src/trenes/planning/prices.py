@@ -1,11 +1,13 @@
 from dataclasses import dataclass
 from datetime import date, timedelta
 
-from . import cache, planner, schedule
-from .errors import UsageError
-from .models import OPERATORS, SearchResult, Train
-from .schedule import Window
-from .stations import Station, iryo_serves, ouigo_serves
+from trenes.core import schedule
+from trenes.core.errors import UsageError
+from trenes.core.models import OPERATORS, SearchResult, Train
+from trenes.core.schedule import Window
+from trenes.core.stations import Station, iryo_serves, ouigo_serves
+from trenes.planning import planner
+from trenes.storage import cache
 
 PRIORITY = ("price", "failed", "not_checked", "sold_out", "no_trains", "not_served")
 

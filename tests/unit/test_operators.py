@@ -4,10 +4,10 @@ from urllib.parse import parse_qs, urlsplit
 import httpx
 import pytest
 
-from trenes.errors import ApiChangedError, BlockedError
+from trenes.core.errors import ApiChangedError, BlockedError
+from trenes.core.schedule import Window
+from trenes.core.stations import resolve
 from trenes.operators import ouigo, renfe, renfe_legacy
-from trenes.schedule import Window
-from trenes.stations import resolve
 
 MADRID, BARCELONA = resolve("Madrid"), resolve("Barcelona")
 DAY = date(2027, 2, 5)

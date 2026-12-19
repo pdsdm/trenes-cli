@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from trenes.models import Fare, SearchResult, Train
-from trenes.schedule import MADRID
+from trenes.core.models import Fare, SearchResult, Train
+from trenes.core.schedule import MADRID
 
 
 @pytest.fixture(autouse=True)
@@ -17,7 +17,7 @@ def home(tmp_path, monkeypatch):
 @pytest.fixture(autouse=True)
 def no_chrome(monkeypatch):
     from trenes import browser
-    from trenes.errors import UpstreamError
+    from trenes.core.errors import UpstreamError
 
     async def refuse(self):
         raise UpstreamError("Los tests no abren Chrome.")
@@ -43,7 +43,7 @@ def train():
 
 @pytest.fixture
 def market(monkeypatch, train):
-    from trenes import planner
+    from trenes.planning import planner
 
     state = {"out": 5000, "back": 4000, "renfe": "ok"}
 
@@ -61,5 +61,5 @@ def market(monkeypatch, train):
         return found
 
     monkeypatch.setattr(planner, "search", fake)
-    monkeypatch.setattr("trenes.schedule.today", lambda: date(2027, 1, 20))
+    monkeypatch.setattr("trenes.core.schedule.today", lambda: date(2027, 1, 20))
     return state

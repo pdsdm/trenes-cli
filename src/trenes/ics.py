@@ -1,9 +1,9 @@
 from datetime import datetime, timezone
 
-from . import planner
-from .errors import UsageError
-from .models import Train
-from .schedule import MADRID
+from trenes.core.errors import UsageError
+from trenes.core.models import Train
+from trenes.core.schedule import MADRID
+from trenes.planning import planner
 
 STATE_WORDS = {"planned": "pendiente", "opened": "abierto", "paid": "pagado", "failed": "no pagado",
                "unknown": "dudoso"}

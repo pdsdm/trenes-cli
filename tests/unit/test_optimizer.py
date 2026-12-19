@@ -6,11 +6,11 @@ from time import perf_counter
 
 import pytest
 
-from trenes import planner
-from trenes.errors import UsageError
-from trenes.models import Fare, Train
-from trenes.optimizer import frontier, optimise
-from trenes.schedule import MADRID
+from trenes.core.errors import UsageError
+from trenes.core.models import Fare, Train
+from trenes.core.schedule import MADRID
+from trenes.planning import planner
+from trenes.planning.optimizer import frontier, optimise
 
 FRIDAY = date(2027, 2, 5)
 

@@ -6,16 +6,12 @@ from rich import box
 from rich.markup import escape
 from rich.table import Table
 
-from .. import (
-    optimizer,
-    planner,
-    store,
-)
-from ..errors import UsageError
-from ..models import euros
-from ..schedule import (
-    parse_day,
-)
+from trenes.core.errors import UsageError
+from trenes.core.models import euros
+from trenes.core.schedule import parse_day
+from trenes.planning import optimizer, planner
+from trenes.storage import store
+
 from .common import Json, PlanName, emit, out
 from .display import hours, show_plan
 

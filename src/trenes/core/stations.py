@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from difflib import get_close_matches
 from importlib import resources
 
-from .errors import UsageError
+from trenes.core.errors import UsageError
 
 GROUP_STATIONS = {
     "ANTEQ": "02003", "BARCE": "71801", "ELCHE": "03410", "SEGOV": "08004", "TARRA": "04104",

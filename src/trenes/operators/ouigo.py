@@ -5,12 +5,12 @@ from urllib.parse import urlencode, urljoin
 
 import httpx
 
-from .. import __version__
-from ..browser import Browser
-from ..discounts import CARDS
-from ..errors import ApiChangedError, BlockedError, TrenesError, UpstreamError
-from ..models import Fare, SearchResult, Train
-from ..stations import Station, ouigo_serves
+from trenes import __version__
+from trenes.browser import Browser
+from trenes.core.discounts import CARDS
+from trenes.core.errors import ApiChangedError, BlockedError, TrenesError, UpstreamError
+from trenes.core.models import Fare, SearchResult, Train
+from trenes.core.stations import Station, ouigo_serves
 
 BASE = "https://ventas.ouigo.com/es-ES/_deeplink/journey-search"
 API = "/api/Sale/journeysearch"

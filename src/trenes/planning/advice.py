@@ -2,8 +2,10 @@ from collections import defaultdict
 from dataclasses import asdict, dataclass
 from datetime import date, datetime
 
-from . import history, planner, schedule
-from .models import Train
+from trenes.core import schedule
+from trenes.core.models import Train
+from trenes.planning import planner
+from trenes.storage import history
 
 MIN_TRAINS = 10
 MIN_DAYS = 5

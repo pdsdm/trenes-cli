@@ -7,19 +7,13 @@ from typing import Annotated, Optional
 import typer
 from rich.markup import escape
 
-from .. import (
-    flexible,
-    planner,
-    store,
-    watch,
-)
-from ..errors import TrenesError, UsageError
-from ..models import euros
-from ..schedule import (
-    MADRID,
-    day_text,
-    parse_day,
-)
+from trenes import watch
+from trenes.core.errors import TrenesError, UsageError
+from trenes.core.models import euros
+from trenes.core.schedule import MADRID, day_text, parse_day
+from trenes.planning import flexible, planner
+from trenes.storage import store
+
 from .alternatives import difference_text, flexible_flags, flexible_operators, option_text, print_failed
 from .common import err, out, progress, remember
 from .display import moment_text

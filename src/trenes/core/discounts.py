@@ -1,8 +1,8 @@
 from dataclasses import dataclass
 
-from .errors import UsageError
-from .models import Train
-from .stations import Station, normalise
+from trenes.core.errors import UsageError
+from trenes.core.models import Train
+from trenes.core.stations import Station, normalise
 
 
 @dataclass(frozen=True)
@@ -25,6 +25,10 @@ ALIASES = {
 }
 FAMILY = {"familia-general": 20, "familia-especial": 50}
 NONE = ("ninguno", "ninguna", "no", "none")
+
+
+def cards_of(plan: dict) -> list[str | None]:
+    return plan.get("cards") or [None] * plan["adults"]
 
 
 def parse(text: str) -> str | None:

@@ -14,10 +14,12 @@ from datetime import date, datetime
 from pathlib import Path
 from xml.parsers.expat import ExpatError
 
-from . import advice, flexible, history, planner, store
-from .errors import TrenesError, UsageError
-from .models import euros
-from .schedule import day_text, today
+from trenes.core import discounts
+from trenes.core.errors import TrenesError, UsageError
+from trenes.core.models import euros
+from trenes.core.schedule import day_text, today
+from trenes.planning import advice, flexible, planner
+from trenes.storage import history, store
 
 LABEL = "es.trenes.vigilar"
 MIN_HOURS, MAX_HOURS = 3, 24
@@ -109,7 +111,7 @@ def _moved(old: dict, new: dict) -> str:
 
 def compare(before: dict, after: dict, threshold_cents: int = 100, now: datetime | None = None) -> list[Event]:
     events = []
-    same_party = planner.cards_of(before) == planner.cards_of(after)
+    same_party = discounts.cards_of(before) == discounts.cards_of(after)
     old_trips = {t["n"]: t for t in before["trips"]}
     for new in after["trips"]:
         old = old_trips.get(new["n"])
@@ -166,11 +168,11 @@ def needed(saving: dict, cents: int) -> int:
 
 def starting_prices(before: dict, after: dict, base: dict[str, dict]) -> dict[str, dict]:
     found, old_trips = {}, {t["n"]: t for t in before["trips"]}
-    same_party = planner.cards_of(before) == planner.cards_of(after)
+    same_party = discounts.cards_of(before) == discounts.cards_of(after)
 
     def about(trip: dict) -> dict:
         return {"out": trip["out"], "back": trip["back"], "legs": list(planner.free_directions(trip)),
-                "cards": list(planner.cards_of(after))}
+                "cards": list(discounts.cards_of(after))}
 
     for new in after["trips"]:
         number, facts = str(new["n"]), about(new)
@@ -213,7 +215,7 @@ def reached(before: dict, after: dict, settings: dict, now: datetime | None = No
         kept[number] = {**about, "cents": total, "operators": [[d, b["operator"]] for b in pending for d in b["trains"]]}
         old = old_trips.get(new["n"])
         same = old and (old["out"], old["back"]) == (new["out"], new["back"]) and planner.free_directions(old) == free
-        same = same and planner.cards_of(before) == planner.cards_of(after)
+        same = same and discounts.cards_of(before) == discounts.cards_of(after)
         was = _cents(planner.pending_bookings(old)) if same and planner.is_complete(old) else None
         fell = was is not None and was > total
         locked = planner.locked_bookings(new)

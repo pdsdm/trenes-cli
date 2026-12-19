@@ -8,9 +8,10 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import __version__, store
-from .errors import TrenesError
-from .models import SearchResult
+from trenes import __version__
+from trenes.core.errors import TrenesError
+from trenes.core.models import SearchResult
+from trenes.storage import store
 
 VALID_FOR = timedelta(minutes=15)
 IRYO_VALID_FOR = timedelta(hours=12)

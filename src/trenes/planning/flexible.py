@@ -3,9 +3,11 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from itertools import product
 
-from . import cache, optimizer, planner, schedule
-from .errors import UsageError
-from .schedule import parse_day
+from trenes.core import schedule
+from trenes.core.errors import UsageError
+from trenes.core.schedule import parse_day
+from trenes.planning import optimizer, planner
+from trenes.storage import cache
 
 MAX_DAYS = 3
 CENTS_PER_DAY = 1500

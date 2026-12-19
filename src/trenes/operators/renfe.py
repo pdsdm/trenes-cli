@@ -12,11 +12,12 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
-from .. import __version__
-from ..errors import ApiChangedError, BlockedError, TrenesError, UpstreamError
-from ..models import Fare, SearchResult, Train
-from ..schedule import MADRID, Window
-from ..stations import Station, names
+from trenes import __version__
+from trenes.core.errors import ApiChangedError, BlockedError, TrenesError, UpstreamError
+from trenes.core.models import Fare, SearchResult, Train
+from trenes.core.schedule import MADRID, Window
+from trenes.core.stations import Station, names
+
 from . import renfe_legacy
 
 WEB = "https://venta.rsv.renfe.com"

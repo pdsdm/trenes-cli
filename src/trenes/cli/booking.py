@@ -5,10 +5,14 @@ from typing import Annotated, Optional
 import typer
 from rich.markup import escape
 
-from .. import planner, purchase, store
-from ..errors import UsageError
-from ..models import euros
-from ..schedule import day_text, parse_day
+from trenes import purchase
+from trenes.core import discounts
+from trenes.core.errors import UsageError
+from trenes.core.models import euros
+from trenes.core.schedule import day_text, parse_day
+from trenes.planning import planner
+from trenes.storage import store
+
 from . import common
 from .common import OneTrip, PlanName, TripNumber, confirm, err, out
 from .display import booking_price, label, price_text, show_plan, train_text
@@ -44,7 +48,7 @@ def buy(name: PlanName, trip: OneTrip = None,
                       f"Usa `trenes marcar {name} --viaje N --estado pagado|fallido`.")
         if not work:
             raise UsageError("No hay compras para abrir.")
-        if planner.saved_cards(doc) != planner.cards_of(doc):
+        if store.saved_cards(doc) != discounts.cards_of(doc):
             raise UsageError(f"Ha cambiado el descuento de una persona. Ejecuta `trenes actualizar {name}`.")
         show_plan(doc)
         amount = sum(bk["total_cents"] for _, bk in work)

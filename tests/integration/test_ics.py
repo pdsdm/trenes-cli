@@ -2,10 +2,12 @@ from datetime import date
 
 import pytest
 
-from trenes import ics, planner, store
-from trenes.errors import UsageError
-from trenes.schedule import Rule
-from trenes.stations import resolve
+from trenes import ics
+from trenes.core.errors import UsageError
+from trenes.core.schedule import Rule
+from trenes.core.stations import resolve
+from trenes.planning import planner
+from trenes.storage import store
 
 
 @pytest.fixture

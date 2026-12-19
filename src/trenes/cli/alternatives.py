@@ -7,17 +7,13 @@ from rich import box
 from rich.markup import escape
 from rich.table import Table
 
-from .. import (
-    flexible,
-    planner,
-    store,
-)
-from ..errors import UsageError
-from ..models import euros
-from ..schedule import (
-    day_text,
-    parse_day,
-)
+from trenes.core import discounts
+from trenes.core.errors import UsageError
+from trenes.core.models import euros
+from trenes.core.schedule import day_text, parse_day
+from trenes.planning import flexible, planner
+from trenes.storage import store
+
 from .common import (
     Adults,
     Destination,
@@ -240,7 +236,7 @@ def find_changes(name: PlanName, trip: OneTrip = None,
         names = flexible_operators(doc, operators)
         live = copy.deepcopy(doc)
         planner.refresh(live, [t for t in live["trips"] if not t["skip"]], progress, fresh)
-        if planner.cards_of(live) != planner.cards_of(doc):
+        if discounts.cards_of(live) != discounts.cards_of(doc):
             raise UsageError(f"Ha cambiado el descuento de un viajero. Ejecuta `trenes actualizar {doc['name']}`.")
         margin = doc.get("flexible", {}).get("days", 1) if margin is None else margin
         explored, failed = flexible.explore(live, margin, names, progress, fresh)

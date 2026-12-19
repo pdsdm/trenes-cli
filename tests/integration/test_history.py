@@ -4,8 +4,8 @@ from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
-from trenes import history
-from trenes.errors import TrenesError, UsageError
+from trenes.core.errors import TrenesError, UsageError
+from trenes.storage import history
 
 DAY = date(2027, 2, 5)
 SEEN = datetime(2027, 1, 20, 9, 0, tzinfo=timezone.utc)

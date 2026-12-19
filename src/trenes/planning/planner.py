@@ -2,12 +2,13 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 
-from . import cache, copies, discounts, quota, schedule, store
-from .errors import UsageError
-from .models import OPERATORS, SearchResult, Train, euros
-from .operators import iryo, ouigo, renfe
-from .schedule import MADRID, Rule, Window, parse_day, parse_time
-from .stations import Station, iryo_serves, normalise, resolve
+from trenes.core import discounts, schedule
+from trenes.core.errors import UsageError
+from trenes.core.models import OPERATORS, SearchResult, Train, euros
+from trenes.core.schedule import MADRID, Rule, Window, parse_day, parse_time
+from trenes.core.stations import Station, iryo_serves, normalise, resolve
+from trenes.operators import iryo, ouigo, renfe
+from trenes.storage import cache, copies, quota, store
 
 PREFERENCES = ("best", "price", "fastest", "earliest", "latest")
 PREFERENCE_WORDS = {"mejor": "best", "precio": "price", "rapido": "fastest", "primero": "earliest", "ultimo": "latest"}
@@ -168,23 +169,9 @@ def stations(plan: dict) -> tuple[Station, Station]:
     return resolve(plan["origin"]), resolve(plan["destination"])
 
 
-def cards_of(plan: dict) -> list[str | None]:
-    return plan.get("cards") or [None] * plan["adults"]
-
-
-def saved_cards(plan: dict) -> list[str | None]:
-    if not plan["people"]:
-        return cards_of(plan)
-    people = store.people()
-    missing = [p for p in plan["people"] if p not in people]
-    if missing:
-        raise UsageError(f"El plan usa a {', '.join(missing)}, que ya no está en `trenes personas lista`.")
-    return [people[p].get("card") for p in plan["people"]]
-
-
 def update_cards(plan: dict) -> None:
-    cards = saved_cards(plan)
-    if cards == cards_of(plan):
+    cards = store.saved_cards(plan)
+    if cards == discounts.cards_of(plan):
         return
     plan["cards"] = cards
     for trip in plan["trips"]:
@@ -198,13 +185,13 @@ def request_for(plan: dict, trip: dict, wanted: list[str] | None = None) -> Requ
     origin, destination = stations(plan)
     if wanted == ["back"]:
         return Request(destination, origin, parse_day(trip["back"]), None, Rule.parse(plan["back"]).window, Window(),
-                       cards_of(plan))
+                       discounts.cards_of(plan))
     if wanted == ["out"]:
         return Request(origin, destination, parse_day(trip["out"]), None, Rule.parse(plan["out"]).window, Window(),
-                       cards_of(plan))
+                       discounts.cards_of(plan))
     return Request(origin, destination, parse_day(trip["out"]), parse_day(trip["back"]) if trip["back"] else None,
                    Rule.parse(plan["out"]).window, Rule.parse(plan["back"]).window if plan["back"] else Window(),
-                   cards_of(plan))
+                   discounts.cards_of(plan))
 
 
 def new_plan(name: str, origin: Station, destination: Station, out: Rule, back: Rule | None,
@@ -492,7 +479,7 @@ def set_iryo(plan: dict, trip: dict, direction: str, trains: list[Train]) -> Non
     rule = Rule.parse(plan[direction])
     inside = [t for t in trains if rule.window.contains(t.leaves)]
     for train in inside:
-        discounts.estimate(train, cards_of(plan))
+        discounts.estimate(train, discounts.cards_of(plan))
     trip["trains"][direction] += [t.to_dict() for t in inside]
     trip["checks"][direction]["iryo"] = {"status": "ok" if inside else "no_trains", "message": None}
     choose(plan, trip)

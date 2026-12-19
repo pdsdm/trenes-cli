@@ -6,8 +6,10 @@ from typing import Annotated, Optional
 import typer
 from rich.markup import escape
 
-from .. import __version__, store
-from ..errors import TrenesError
+from trenes import __version__
+from trenes.core.errors import TrenesError
+from trenes.storage import store
+
 from . import alerts, alternatives, booking, budget, common, iryo, plans, profiles, reports, search
 from .common import err
 
@@ -29,7 +31,7 @@ def command(name: str, function: Callable, *aliases: str, group: typer.Typer = a
 
 def interface(name: Annotated[Optional[str], typer.Argument(metavar="[PLAN]")] = None) -> None:
     """Abre los planes en una pantalla interactiva."""
-    from .. import tui
+    from trenes import tui
 
     common.need_terminal("interfaz")
     tui.run(store.load_plan(name)["name"] if name else None)

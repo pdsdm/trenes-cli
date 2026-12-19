@@ -2,9 +2,9 @@ from datetime import date
 
 import pytest
 
-from trenes import discounts
-from trenes.errors import UsageError
-from trenes.stations import resolve
+from trenes.core import discounts
+from trenes.core.errors import UsageError
+from trenes.core.stations import resolve
 
 MADRID, BARCELONA = resolve("Madrid"), resolve("Barcelona")
 DAY = date(2027, 2, 5)
@@ -29,7 +29,7 @@ def test_family_card_is_not_valid_abroad(train):
 
 
 def test_discount_list():
-    from trenes.discounts import parse_list
+    from trenes.core.discounts import parse_list
     assert parse_list("especial", 2) == (2, ["familia-especial"] * 2)
     assert parse_list("general,ninguno", None) == (2, ["familia-general", None])
     with pytest.raises(UsageError, match="3 adultos y 2 descuentos"):

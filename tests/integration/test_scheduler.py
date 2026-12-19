@@ -6,7 +6,7 @@ import subprocess
 import pytest
 
 from trenes import watch
-from trenes.errors import TrenesError, UsageError
+from trenes.core.errors import TrenesError, UsageError
 
 HOSTILE = '"; $(touch pwned) `id` \' & <b>x</b> %'
 

@@ -14,13 +14,15 @@ from textual.events import Resize
 from textual.screen import ModalScreen, Screen
 from textual.widgets import DataTable, Footer, Input, Static
 
+from trenes import purchase
+from trenes.core import discounts
+from trenes.core.errors import TrenesError, UsageError
+from trenes.core.models import Train, adults_text, euros, useful
+from trenes.core.schedule import day_text, parse_day
+from trenes.core.stations import short_name, title_name
 from trenes.formatting import STATE_WORDS, changes_text, duration, service_suffix, train_kind, train_times
-
-from . import discounts, history, planner, purchase, store
-from .errors import TrenesError, UsageError
-from .models import Train, adults_text, euros, useful
-from .schedule import day_text, parse_day
-from .stations import short_name, title_name
+from trenes.planning import planner
+from trenes.storage import history, store
 
 COLOURS = {"renfe": "#d7a0ff", "ouigo": "#5fd7ff", "iryo": "#ff5f5f"}
 RED = "#ff6b6b"
@@ -79,7 +81,7 @@ def merge_prices(fresh: dict, trips: list[dict]) -> dict:
     with store.lock():
         plan = current(fresh["name"], fresh.get("created"))
         planner.update_cards(plan)
-        if planner.cards_of(plan) != planner.cards_of(fresh):
+        if discounts.cards_of(plan) != discounts.cards_of(fresh):
             raise ReplacedError("Los descuentos han cambiado durante la búsqueda. Actualiza los precios otra vez.")
         for new in trips:
             trip = planner.trip_number(plan, new["n"])
@@ -215,7 +217,7 @@ def route_text(plan: dict) -> str:
 
 
 def who_text(plan: dict) -> str:
-    cards = discounts.summary(planner.cards_of(plan))
+    cards = discounts.summary(discounts.cards_of(plan))
     limit = f"máx. {euros(plan['max_price_cents'])} por persona y trayecto" if plan["max_price_cents"] else ""
     arrive = f"llegada hasta las {plan['arrive_by']}" if plan.get("arrive_by") else ""
     return ", ".join(filter(None, (*(plan["people"] or [adults_text(plan["adults"])]), cards, limit, arrive)))

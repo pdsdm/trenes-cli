@@ -5,12 +5,15 @@ from rich import box
 from rich.markup import escape
 from rich.table import Table
 
+from trenes import purchase
+from trenes.core import discounts
+from trenes.core.models import OPERATORS, Train, adults_text, euros
+from trenes.core.schedule import MADRID, day_text, parse_day
+from trenes.core.stations import normalise, short_name, title_name
 from trenes.formatting import STATE_WORDS, changes_text, duration, service_suffix, train_kind, train_times
+from trenes.planning import planner
+from trenes.storage import cache
 
-from .. import cache, discounts, planner, purchase
-from ..models import OPERATORS, Train, adults_text, euros
-from ..schedule import MADRID, day_text, parse_day
-from ..stations import normalise, short_name, title_name
 from .common import err, out
 
 COLOURS = {"renfe": "magenta", "ouigo": "cyan", "iryo": "red"}
@@ -133,7 +136,7 @@ def plan_table(plan: dict, round_trip: bool, with_state: bool, stacked: bool = F
 
 def show_plan(plan: dict) -> None:
     a, b = planner.stations(plan)
-    cards = planner.cards_of(plan)
+    cards = discounts.cards_of(plan)
     who = ", ".join([*plan["people"], *filter(None, [discounts.summary(cards)])]) if plan["people"] else who_text(cards)
     limit = f", máximo {euros(plan['max_price_cents'])} por persona y trayecto" if plan["max_price_cents"] else ""
     limit += f", llegada hasta las {plan['arrive_by']}" if plan.get("arrive_by") else ""

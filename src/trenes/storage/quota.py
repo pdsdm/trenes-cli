@@ -3,8 +3,8 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from threading import Lock
 
-from . import cache, store
-from .errors import TrenesError
+from trenes.core.errors import TrenesError
+from trenes.storage import cache, store
 
 LIMIT = 12
 PERIOD = timedelta(minutes=30)

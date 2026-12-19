@@ -3,9 +3,9 @@ from pathlib import Path
 
 import pytest
 
-from trenes.errors import ApiChangedError
+from trenes.core.errors import ApiChangedError
+from trenes.core.stations import resolve
 from trenes.operators import iryo
-from trenes.stations import resolve
 
 MADRID, BARCELONA = resolve("Madrid"), resolve("Barcelona")
 DAY = date(2027, 2, 5)

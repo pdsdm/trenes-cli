@@ -1,9 +1,10 @@
 from datetime import date, datetime, timedelta, timezone
 
-from . import discounts, store
-from .models import SearchResult, Train
-from .schedule import Window
-from .stations import Station
+from trenes.core import discounts
+from trenes.core.models import SearchResult, Train
+from trenes.core.schedule import Window
+from trenes.core.stations import Station
+from trenes.storage import store
 
 VALID_FOR = timedelta(hours=12)
 

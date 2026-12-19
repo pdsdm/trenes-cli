@@ -2,11 +2,13 @@
 from rich import box
 from rich.table import Table
 
-from .. import advice, history, planner, store
-from ..errors import UsageError
-from ..models import OPERATORS, euros
-from ..schedule import WEEKDAYS, day_text
-from ..stations import title_name
+from trenes.core.errors import UsageError
+from trenes.core.models import OPERATORS, euros
+from trenes.core.schedule import WEEKDAYS, day_text
+from trenes.core.stations import title_name
+from trenes.planning import advice, planner
+from trenes.storage import history, store
+
 from .common import Json, OneTrip, PlanName, emit, out
 from .display import label, price_text, print_ages, train_text
 

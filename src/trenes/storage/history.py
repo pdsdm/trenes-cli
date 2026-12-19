@@ -7,10 +7,10 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from statistics import median
 
-from . import store
-from .errors import TrenesError, UsageError
-from .models import OPERATORS, Train
-from .schedule import MADRID
+from trenes.core.errors import TrenesError, UsageError
+from trenes.core.models import OPERATORS, Train
+from trenes.core.schedule import MADRID
+from trenes.storage import store
 
 SCHEMA = 1
 BUSY_SECONDS = 10

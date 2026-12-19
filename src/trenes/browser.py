@@ -4,7 +4,7 @@ import json
 import threading
 import time
 
-from .errors import ApiChangedError, BlockedError, TrenesError, UpstreamError
+from trenes.core.errors import ApiChangedError, BlockedError, TrenesError, UpstreamError
 
 WAIT_SECONDS = 25
 SPACING = 2.0

@@ -2,8 +2,9 @@ from datetime import date
 
 import pytest
 
-from trenes import planner, store
-from trenes.errors import UsageError
+from trenes.core.errors import UsageError
+from trenes.planning import planner
+from trenes.storage import store
 
 from .helpers import call, make_plan, trip
 

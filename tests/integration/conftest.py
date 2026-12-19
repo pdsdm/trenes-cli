@@ -2,9 +2,9 @@ import webbrowser
 
 import pytest
 
-from trenes import planner
 from trenes.cli import common
 from trenes.cli import iryo as iryo_cli
+from trenes.planning import planner
 
 
 @pytest.fixture

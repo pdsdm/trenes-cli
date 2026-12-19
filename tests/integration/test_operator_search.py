@@ -4,10 +4,10 @@ from datetime import date
 import httpx
 import pytest
 
-from trenes.errors import UpstreamError
+from trenes.core.errors import UpstreamError
+from trenes.core.schedule import Window
+from trenes.core.stations import resolve
 from trenes.operators import ouigo, renfe
-from trenes.schedule import Window
-from trenes.stations import resolve
 
 MADRID, BARCELONA = resolve("Madrid"), resolve("Barcelona")
 DAY = date(2027, 2, 5)

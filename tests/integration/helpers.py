@@ -2,7 +2,8 @@ from pathlib import Path
 
 from typer.testing import CliRunner
 
-from trenes import cli, store
+from trenes import cli
+from trenes.storage import store
 
 
 def call(*args, **kwargs):

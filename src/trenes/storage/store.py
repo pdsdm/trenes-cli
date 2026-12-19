@@ -5,7 +5,8 @@ import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 
-from .errors import UsageError
+from trenes.core import discounts
+from trenes.core.errors import UsageError
 
 
 class BusyError(UsageError):
@@ -79,6 +80,16 @@ def people() -> dict[str, dict]:
 
 def save_people(data: dict[str, dict]) -> None:
     write_json(home() / "people.json", data)
+
+
+def saved_cards(plan: dict) -> list[str | None]:
+    if not plan["people"]:
+        return discounts.cards_of(plan)
+    saved = people()
+    missing = [p for p in plan["people"] if p not in saved]
+    if missing:
+        raise UsageError(f"El plan usa a {', '.join(missing)}, que ya no está en `trenes personas lista`.")
+    return [saved[p].get("card") for p in plan["people"]]
 
 
 def profiles() -> dict[str, dict]:

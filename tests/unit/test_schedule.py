@@ -2,13 +2,13 @@ from datetime import date, datetime
 
 import pytest
 
-from trenes.errors import UsageError
-from trenes.schedule import Rule, Window, expand, month_range, parse_day
+from trenes.core.errors import UsageError
+from trenes.core.schedule import Rule, Window, expand, month_range, parse_day
 
 
 @pytest.fixture(autouse=True)
 def now(monkeypatch):
-    monkeypatch.setattr("trenes.schedule.today", lambda: date(2027, 1, 20))
+    monkeypatch.setattr("trenes.core.schedule.today", lambda: date(2027, 1, 20))
 
 
 def test_month_of_weekends():

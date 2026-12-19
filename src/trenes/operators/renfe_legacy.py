@@ -9,11 +9,11 @@ from urllib.parse import quote, urlencode, urljoin, urlsplit
 
 import httpx
 
-from .. import __version__
-from ..errors import ApiChangedError, BlockedError, UpstreamError
-from ..models import Fare, Train
-from ..schedule import MADRID
-from ..stations import Station, names
+from trenes import __version__
+from trenes.core.errors import ApiChangedError, BlockedError, UpstreamError
+from trenes.core.models import Fare, Train
+from trenes.core.schedule import MADRID
+from trenes.core.stations import Station, names
 
 HOST = "https://venta.renfe.com"
 WWW = "https://www.renfe.com"

@@ -7,10 +7,11 @@ import typer
 from rich.console import Console
 from rich.markup import escape
 
-from .. import discounts, history, store
-from ..errors import TrenesError, UsageError
-from ..models import OPERATORS
-from ..stations import normalise, resolve
+from trenes.core import discounts
+from trenes.core.errors import TrenesError, UsageError
+from trenes.core.models import OPERATORS
+from trenes.core.stations import normalise, resolve
+from trenes.storage import history, store
 
 out = Console(highlight=False)
 err = Console(stderr=True, highlight=False)

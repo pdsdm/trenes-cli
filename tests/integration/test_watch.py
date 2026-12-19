@@ -3,9 +3,11 @@ from datetime import date, datetime
 
 import pytest
 
-from trenes import history, planner, watch
-from trenes.schedule import MADRID, Rule
-from trenes.stations import resolve
+from trenes import watch
+from trenes.core.schedule import MADRID, Rule
+from trenes.core.stations import resolve
+from trenes.planning import planner
+from trenes.storage import history
 
 
 @pytest.fixture
