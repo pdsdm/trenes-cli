@@ -6,7 +6,7 @@ from datetime import date, timedelta
 import pytest
 from typer.testing import CliRunner
 
-from trenes import cli, flexible, planner, store
+from trenes import cli, flexible, planner, store, watch
 from trenes.errors import UsageError
 from trenes.models import SearchResult
 
@@ -226,7 +226,7 @@ def test_suggested_commands_repeat_the_operators_that_are_not_saved(prices):
 @pytest.fixture
 def watched(prices, monkeypatch):
     sent = []
-    monkeypatch.setattr(cli.watch, "notify", lambda *text: sent.append(text) or True)
+    monkeypatch.setattr(watch, "notify", lambda *text: sent.append(text) or True)
     prices["table"]["back"]["2027-02-15"] = 9000
     find()
 

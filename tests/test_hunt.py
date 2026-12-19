@@ -1,12 +1,15 @@
 import copy
 import json
+import shutil
+import webbrowser
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
 
-from trenes import cli, planner, purchase, store
+from trenes import cli, planner, purchase, store, watch
+from trenes.cli import common
 from trenes.errors import UpstreamError, UsageError
 from trenes.operators import iryo, ouigo
 from trenes.stations import resolve
@@ -22,8 +25,8 @@ def call(*args, **kw):
 @pytest.fixture
 def opened(market, monkeypatch):
     urls = []
-    monkeypatch.setattr(cli.webbrowser, "open", lambda url: urls.append(url) or True)
-    monkeypatch.setattr(cli, "need_terminal", lambda command: None)
+    monkeypatch.setattr(webbrowser, "open", lambda url: urls.append(url) or True)
+    monkeypatch.setattr(common, "need_terminal", lambda command: None)
     return urls
 
 
@@ -296,18 +299,18 @@ def test_partial_budget_needs_acceptance(opened):
 def test_watch_target_is_saved_and_alerts_once(opened, market, monkeypatch):
     make()
     sent = []
-    monkeypatch.setattr(cli.watch, "notify", lambda *text: sent.append(text) or True)
+    monkeypatch.setattr(watch, "notify", lambda *text: sent.append(text) or True)
     call("vigilar", "feb", "--una-vez", "--objetivo", "60")
     assert not sent and store.load_plan("feb")["watch"]["target_cents"] == 6000
     market.update(out=1500, back=1500)
     assert "Objetivo: 60,00" in call("vigilar", "feb", "--una-vez").output and len(sent) == 1
     assert "Sin cambios" in call("vigilar", "feb", "--una-vez").output and len(sent) == 1
-    monkeypatch.setattr(cli.shutil, "which", lambda name: "/bin/trenes")
-    monkeypatch.setattr(cli.watch, "schedule", lambda name, every, program: "Vale.")
+    monkeypatch.setattr(shutil, "which", lambda name: "/bin/trenes")
+    monkeypatch.setattr(watch, "schedule", lambda name, every, program: "Vale.")
     started = []
-    monkeypatch.setattr(cli.watch, "start", lambda name, program: started.append(
+    monkeypatch.setattr(watch, "start", lambda name, program: started.append(
         store.load_plan(name).get("watch", {}).get("target_cents")) or len(started) < 3)
-    monkeypatch.setattr(cli.watch, "scheduled", lambda: [cli.watch.Scheduled("feb", 6), cli.watch.Scheduled("gone", 6)])
+    monkeypatch.setattr(watch, "scheduled", lambda: [watch.Scheduled("feb", 6), watch.Scheduled("gone", 6)])
     assert "baja a 60,00" in " ".join(call("vigilar", "feb").output.split())
     listed = call("vigilar").output
     assert "feb: cada 6 horas, objetivo 60,00" in listed and "gone: cada 6 horas\n" in listed
@@ -315,7 +318,7 @@ def test_watch_target_is_saved_and_alerts_once(opened, market, monkeypatch):
     assert "watch" not in store.load_plan("feb")
     assert "No he podido empezar" in call("vigilar", "feb", "--objetivo", "60").output
     assert started == [6000, None, 6000]
-    monkeypatch.setattr(cli.watch, "unschedule", lambda name: True)
+    monkeypatch.setattr(watch, "unschedule", lambda name: True)
     call("vigilar", "feb", "--parar")
     assert store.load_plan("feb")["watch"]["target_cents"] == 6000
     call("vigilar", "feb", "--parar", "--objetivo", "0")
@@ -324,8 +327,8 @@ def test_watch_target_is_saved_and_alerts_once(opened, market, monkeypatch):
 
 def test_watch_saving_is_saved_and_removed(opened, market, monkeypatch):
     make()
-    monkeypatch.setattr(cli.watch, "notify", lambda *text: True)
-    monkeypatch.setattr(cli.watch, "scheduled", lambda: [cli.watch.Scheduled("feb", 6)])
+    monkeypatch.setattr(watch, "notify", lambda *text: True)
+    monkeypatch.setattr(watch, "scheduled", lambda: [watch.Scheduled("feb", 6)])
     call("vigilar", "feb", "--una-vez", "--ahorro", "12,5%", "--objetivo", "10")
     assert "objetivo 10,00\u00a0€, ahorro 12,5 %" in call("vigilar").output
     market["out"] = 3000
@@ -344,8 +347,8 @@ def test_watch_saving_is_saved_and_removed(opened, market, monkeypatch):
 
 def test_watch_minimums_are_saved_and_survive_a_broken_history(opened, market, monkeypatch, home):
     make()
-    monkeypatch.setattr(cli.watch, "notify", lambda *text: True)
-    monkeypatch.setattr(cli.watch, "scheduled", lambda: [cli.watch.Scheduled("feb", 6)])
+    monkeypatch.setattr(watch, "notify", lambda *text: True)
+    monkeypatch.setattr(watch, "scheduled", lambda: [watch.Scheduled("feb", 6)])
     call("vigilar", "feb", "--una-vez", "--minimos")
     assert "feb: cada 6 horas, mínimos" in call("vigilar").output
     (home / "history.db").write_text("broken" * 1000)
@@ -359,15 +362,15 @@ def test_watch_minimums_are_saved_and_survive_a_broken_history(opened, market, m
 def test_watch_list_shows_the_last_checks_and_failures(opened, market, monkeypatch):
     make()
     shown = [True]
-    monkeypatch.setattr(cli.watch, "notify", lambda *text: shown[0])
-    monkeypatch.setattr(cli.watch, "scheduled", lambda: [cli.watch.Scheduled("feb", 6)])
+    monkeypatch.setattr(watch, "notify", lambda *text: shown[0])
+    monkeypatch.setattr(watch, "scheduled", lambda: [watch.Scheduled("feb", 6)])
     assert "ninguna consulta" in call("vigilar").output
     call("vigilar", "feb", "--una-vez")
     assert "Última consulta correcta: " in call("vigilar").output and "fallado" not in call("vigilar").output
-    good = cli.watch.status("feb")["ok_at"]
+    good = watch.status("feb")["ok_at"]
     market["renfe"] = "blocked"
     call("vigilar", "feb", "--una-vez")
-    assert "ha fallado: Renfe." in call("vigilar").output and cli.watch.status("feb")["ok_at"] == good
+    assert "ha fallado: Renfe." in call("vigilar").output and watch.status("feb")["ok_at"] == good
     market.update(renfe="ok", out=4000)
     call("vigilar", "feb", "--una-vez")
     shown[0] = False
@@ -387,7 +390,7 @@ def test_watch_list_shows_the_last_checks_and_failures(opened, market, monkeypat
 def test_history_watch_and_calendar(opened, market, monkeypatch, tmp_path):
     make()
     sent = []
-    monkeypatch.setattr(cli.watch, "notify", lambda *text: sent.append(text) or True)
+    monkeypatch.setattr(watch, "notify", lambda *text: sent.append(text) or True)
     market["out"] = 4000
     assert "Viaje 1" in call("vigilar", "feb", "--una-vez").output and len(sent) == 1
     assert "Sin cambios" in call("vigilar", "feb", "--una-vez").output and len(sent) == 1

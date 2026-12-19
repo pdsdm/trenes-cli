@@ -1,0 +1,144 @@
+import webbrowser
+from datetime import date
+from typing import Annotated, Optional
+
+import typer
+from rich.markup import escape
+
+from .. import planner, purchase, store
+from ..errors import UsageError
+from ..models import euros
+from ..schedule import day_text, parse_day
+from . import common
+from .common import OneTrip, PlanName, TripNumber, confirm, err, out
+from .display import booking_price, label, price_text, show_plan, train_text
+
+STATE_INPUT = {"pagado": "paid", "fallido": "failed", "dudoso": "unknown", "paid": "paid", "failed": "failed",
+               "unknown": "unknown"}
+
+
+def buy(name: PlanName, trip: OneTrip = None,
+        yes: Annotated[bool, typer.Option("--si", "--yes", help="Aprueba el plan sin preguntar.")] = False,
+        no_wait: Annotated[bool, typer.Option("--sin-esperar", "--no-wait", help="Abre una compra y termina.")] = False,
+        dry_run: Annotated[bool, typer.Option("--enlaces", "--dry-run", help="Escribe los enlaces. No abre nada.")] = False,
+        ) -> None:
+    """Abre cada compra lista para que pagues."""
+    if not dry_run and not (yes and no_wait):
+        common.need_terminal("comprar")
+    with store.lock():
+        doc = store.load_plan(name)
+        items = [t for t in ([planner.trip_number(doc, trip)] if trip else doc["trips"]) if not t["skip"]]
+        stuck = [t["n"] for t in items for bk in t["bookings"] if bk["state"] in ("opened", "unknown")]
+        today = parse_day("today")
+        work = [(t, bk) for t in items for bk in t["bookings"]
+                if bk["state"] in ("planned", "failed") and t["n"] not in stuck
+                and parse_day(t[next(iter(bk["trains"]))]) >= today]
+        if dry_run:
+            for item, booking in work:
+                url, steps = purchase.link(doc, item, booking, with_names=False)
+                out.print(f"Viaje {item['n']} {label(booking['operator'])} {booking_price(item, booking)}. {' '.join(steps)}")
+                print(url)
+            return
+        if stuck:
+            err.print(f"Comprueba antes estos viajes: {', '.join(map(str, stuck))}. "
+                      f"Usa `trenes marcar {name} --viaje N --estado pagado|fallido`.")
+        if not work:
+            raise UsageError("No hay compras para abrir.")
+        if planner.saved_cards(doc) != planner.cards_of(doc):
+            raise UsageError(f"Ha cambiado el descuento de una persona. Ejecuta `trenes actualizar {name}`.")
+        show_plan(doc)
+        amount = sum(bk["total_cents"] for _, bk in work)
+        guess = any(planner.is_estimated(t, bk) for t, bk in work)
+        if not yes and not confirm(
+                f"¿Abrir {len(work)} compra{'s' * (len(work) != 1)} por {euros(amount, guess)}? Pagas en cada web"):
+            return
+        for item in dict((t["n"], t) for t, _ in work).values():
+            buy_trip(doc, item, [bk for t, bk in work if t is item], no_wait)
+            if no_wait:
+                return
+        show_plan(doc)
+
+
+def buy_trip(doc: dict, item: dict, bookings: list[dict], no_wait: bool) -> None:
+    advice = f"Ejecuta `trenes actualizar {doc['name']}`."
+    for booking in bookings if len(bookings) > 1 else []:
+        if problem := purchase.check(doc, item, booking).problem:
+            text = f"Viaje {item['n']}, {booking['operator']}: {problem}. No abro ninguna compra de este viaje. {advice}"
+            if no_wait:
+                raise UsageError(text)
+            err.print(escape(text))
+            return
+    for index, booking in enumerate(bookings):
+        state = run_booking(doc, item, booking, no_wait, advice)
+        if no_wait or state == "unknown":
+            return
+        if state != "paid" and index + 1 < len(bookings) and not confirm(
+                f"Viaje {item['n']}: falta una parte. ¿Abrir la otra compra de este viaje?"):
+            return
+
+
+def run_booking(doc: dict, item: dict, booking: dict, no_wait: bool, advice: str) -> str:
+    title = f"Viaje {item['n']}, {booking['operator']}"
+    approved = booking["total_cents"]
+    checked = purchase.check(doc, item, booking)
+    problem, now = checked.problem, checked.total_cents
+    if not problem and now > approved and (no_wait or not confirm(
+            f"{title}: el precio ha pasado de {euros(approved)} a {euros(now)}. ¿Continuar?")):
+        problem = f"el precio ha pasado de {euros(approved)} a {euros(now)}"
+    if not problem and checked.warning and (no_wait or not confirm(f"{title}: {checked.warning}. ¿Continuar?")):
+        problem = f"{checked.warning}. Actualízalo con `trenes actualizar {doc['name']}`"
+    if problem:
+        if no_wait:
+            raise UsageError(f"{title}: {problem}. {advice}")
+        err.print(escape(f"{title}: {problem}. La compra sigue pendiente. {advice}"))
+        return booking["state"]
+    purchase.accept(item, booking, checked)
+    url, steps = purchase.link(doc, item, booking)
+    purchase.set_state(doc, booking, "opened")
+    out.print(f"\n[bold]{title}: {booking_price(item, booking)}[/bold]")
+    for direction, train in purchase.trains_of(item, booking).items():
+        out.print(f"  {planner.DIRECTION_WORDS[direction]}, {day_text(date.fromisoformat(item[direction]))}: "
+                  f"{train_text(train)} {train.service} {price_text(train)}")
+    for number, step in enumerate(steps, 1):
+        out.print(f"  {number}. {escape(step)}")
+    if not webbrowser.open(url):
+        purchase.set_state(doc, booking, "planned")
+        raise UsageError("No se ha abierto el navegador.")
+    if no_wait:
+        out.print(f"Después de pagar, ejecuta `trenes marcar {doc['name']} --viaje {item['n']} --estado pagado`.")
+        return "opened"
+    answer = ""
+    while answer not in ("p", "n", "d"):
+        answer = typer.prompt("Resultado: [p]agado, [n]o pagado, [d]udoso").strip().lower()[:1]
+    if answer == "p":
+        locator = typer.prompt("Localizador", default="", show_default=False).strip()[:20]
+        purchase.set_state(doc, booking, "paid", locator or None)
+    else:
+        purchase.set_state(doc, booking, "failed" if answer == "n" else "unknown")
+    return booking["state"]
+
+
+def mark(name: PlanName, trip: TripNumber,
+         state: Annotated[str, typer.Option("--estado", "--state", help="pagado, fallido o dudoso")],
+         operator: Annotated[Optional[str], typer.Option("--operador", "--operator",
+                                                         help="Necesario si el viaje tiene varias compras.")] = None,
+         part: Annotated[Optional[str], typer.Option("--tramo", "--leg", help="ida o vuelta, si son dos compras.")] = None,
+         locator: Annotated[Optional[str], typer.Option("--localizador", "--locator", help="Código de la compra.")] = None,
+         ) -> None:
+    """Apunta a mano el resultado de una compra."""
+    if state not in STATE_INPUT:
+        raise UsageError("El estado es pagado, fallido o dudoso.")
+    with store.lock():
+        doc = store.load_plan(name)
+        item = planner.trip_number(doc, trip)
+        direction = {"ida": "out", "vuelta": "back", "out": "out", "back": "back", None: None}.get(part, "")
+        if direction == "":
+            raise UsageError("El tramo es ida o vuelta.")
+        hits = [bk for bk in item["bookings"] if operator in (None, bk["operator"])
+                and (direction is None or direction in bk["trains"])]
+        opened = [bk for bk in hits if bk["state"] in ("opened", "unknown")]
+        hits = opened[:1] if len(opened) == 1 else hits
+        if len(hits) != 1:
+            raise UsageError("Elige una compra con --tramo ida o --tramo vuelta." if hits else "Ninguna compra coincide.")
+        purchase.set_state(doc, hits[0], STATE_INPUT[state], locator)
+        show_plan(doc)

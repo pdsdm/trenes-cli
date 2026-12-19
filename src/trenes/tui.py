@@ -14,6 +14,8 @@ from textual.events import Resize
 from textual.screen import ModalScreen, Screen
 from textual.widgets import DataTable, Footer, Input, Static
 
+from trenes.formatting import STATE_WORDS, changes_text, duration, service_suffix, train_kind, train_times
+
 from . import discounts, history, planner, purchase, store
 from .errors import TrenesError, UsageError
 from .models import Train, adults_text, euros, useful
@@ -23,8 +25,6 @@ from .stations import short_name, title_name
 COLOURS = {"renfe": "#d7a0ff", "ouigo": "#5fd7ff", "iryo": "#ff5f5f"}
 RED = "#ff6b6b"
 STATE_COLOURS = {"paid": "green", "opened": "yellow", "unknown": "yellow", "failed": RED}
-STATE_WORDS = {"planned": "pendiente", "opened": "abierto", "paid": "pagado", "failed": "no pagado",
-               "unknown": "dudoso"}
 WIDE = 110
 SAVE_TRIES = 10
 SAVE_PAUSE = 0.5
@@ -140,21 +140,8 @@ def train_price(train: Train) -> str:
 
 
 def train_name(train: Train) -> Text:
-    kinds = dict.fromkeys(k.strip().upper().removeprefix("AVE ") for k in train.kind.split("+"))
-    name = Text().append("+".join(kinds), COLOURS[train.operator])
-    return name.append("" if train.operator == "iryo" else f" {train.service}")
-
-
-def changes(train: Train) -> str:
-    return f"{train.changes} transb." if train.changes else "directo"
-
-
-def duration(train: Train) -> str:
-    return f"{train.minutes // 60}h{train.minutes % 60:02d}"
-
-
-def hours(train: Train) -> str:
-    return f"{train.leaves:%H:%M}-{train.arrives:%H:%M}"
+    name = Text().append(train_kind(train), COLOURS[train.operator])
+    return name.append(service_suffix(train))
 
 
 def state_text(trip: dict) -> Text:
@@ -503,7 +490,7 @@ class PlanScreen(BaseScreen):
         if not train:
             cell.append(planner.problem(self.app.plan, trip, direction) or "sin tren", RED)
         else:
-            cell.append(f"{hours(train) if wide else f'{train.leaves:%H:%M}'} ")
+            cell.append(f"{train_times(train) if wide else f'{train.leaves:%H:%M}'} ")
             cell.append_text(train_name(train) if wide else Text(train.operator, COLOURS[train.operator]))
             if wide:
                 cell.append(f" {train_price(train)}")
@@ -563,8 +550,8 @@ class PlanScreen(BaseScreen):
             train = chosen.get(d) or planner.best_single(plan, trip, d)
             line = Text(f"{planner.DIRECTION_WORDS[d].capitalize():<7}{day_text(date.fromisoformat(trip[d]))}  ")
             if train:
-                line.append(f"{hours(train)} ").append_text(train_name(train))
-                line.append(f" {changes(train)} {train_price(train)}")
+                line.append(f"{train_times(train)} ").append_text(train_name(train))
+                line.append(f" {changes_text(train)} {train_price(train)}")
             else:
                 line.append(planner.problem(plan, trip, d) or "sin tren", RED)
             if d in trip["pins"]:
@@ -683,8 +670,8 @@ class TrainsScreen(BaseScreen):
                 name = train_name(t)
                 if not wide:
                     name.truncate(16, overflow="ellipsis")
-                stops = f" {changes(t) if wide else f'{t.changes} tr.'}" if t.changes else ""
-                cells = [Text("●" if t.key == current_key else " "), Text(hours(t)),
+                stops = f" {changes_text(t) if wide else f'{t.changes} tr.'}" if t.changes else ""
+                cells = [Text("●" if t.key == current_key else " "), Text(train_times(t)),
                          Text(duration(t) + stops), name,
                          Text(train_price(t), justify="right"), Text(", ".join(marks))]
                 if not t.cheapest:
@@ -712,7 +699,7 @@ class TrainsScreen(BaseScreen):
         text = Text("Sin trenes.")
         if train:
             text = train_name(train).append(f", {short_name(train.origin)} → {short_name(train.destination)}, "
-                                            f"{duration(train)}, {changes(train)}\n{train_price(train)}")
+                                            f"{duration(train)}, {changes_text(train)}\n{train_price(train)}")
             if train.cheapest:
                 text.append(f" en total, tarifa {train.cheapest.name}")
                 now = chosen_trains(self.trip).get(table.id)
@@ -749,7 +736,7 @@ class TrainsScreen(BaseScreen):
             train = chosen_trains(trip).get(direction)
             if not train:
                 return f"{word} cambiada. Falta un tren: {no_train_reason(self.app.plan, trip)}."
-            return f"{word} {'automática' if service == 'auto' else 'fijada'}: {hours(train)} {train.operator}. Pulsa u para deshacer."
+            return f"{word} {'automática' if service == 'auto' else 'fijada'}: {train_times(train)} {train.operator}. Pulsa u para deshacer."
 
         self.app.edit(self.n, action, done)
 

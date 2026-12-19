@@ -1,11 +1,14 @@
 import json
 import stat
+import webbrowser
 
 import pytest
 from typer.testing import CliRunner
 
 from trenes import cli, planner, store
+from trenes.cli import common
 from trenes.errors import UsageError
+from trenes.operators import iryo as iryo_shop
 
 run = CliRunner()
 
@@ -26,8 +29,8 @@ def plan(market):
 @pytest.fixture
 def opened(monkeypatch):
     urls = []
-    monkeypatch.setattr(cli.webbrowser, "open", lambda url: urls.append(url) or True)
-    monkeypatch.setattr(cli, "need_terminal", lambda command: None)
+    monkeypatch.setattr(webbrowser, "open", lambda url: urls.append(url) or True)
+    monkeypatch.setattr(common, "need_terminal", lambda command: None)
     return urls
 
 
@@ -112,7 +115,7 @@ def test_dry_run_has_no_names(plan, opened):
 
 
 def test_iryo_prices_enter_the_plan(plan, opened, monkeypatch):
-    monkeypatch.setattr(cli.iryo_shop, "read_clipboard", lambda: "18:30 21:15 12,00 €")
+    monkeypatch.setattr(iryo_shop, "read_clipboard", lambda: "18:30 21:15 12,00 €")
     call("iryo", "feb", "--trip", "1", input="\ns\nm\n20:00-22:45 10\n\n")
     first = store.load_plan("feb")["trips"][0]
     assert [b["operator"] for b in first["bookings"]] == ["iryo", "iryo"]
@@ -183,7 +186,7 @@ def test_plan_table_never_cuts_the_total(market, monkeypatch, width):
     call("plan", "Madrid", "Barcelona", "--ida", "viernes@tarde", "--vuelta", "domingo@noche", "--mes", "2027-02",
         "--nombre", "feb")
     call("marcar", "feb", "--viaje", "1", "--estado", "pagado", "--localizador", "ABC123")
-    monkeypatch.setattr(cli.out, "_width", width)
+    monkeypatch.setattr(common.out, "_width", width)
     text = call("ver", "feb").output
     assert all(len(line) <= width for line in text.splitlines())
     assert text.count("90,00\u00a0€") == 4 and "pagado ABC123" in text

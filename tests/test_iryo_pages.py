@@ -1,9 +1,12 @@
+import webbrowser
 from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
 
 from trenes import cli, planner, store
+from trenes.cli import common
+from trenes.cli import iryo as iryo_cli
 
 PAGE = (Path(__file__).parent / "fixtures" / "iryo.txt").read_text(encoding="utf-8")
 
@@ -18,10 +21,10 @@ def page(day, back=False):
 @pytest.fixture
 def copies(market, monkeypatch):
     state = {"answers": [], "opened": []}
-    monkeypatch.setattr(cli, "need_terminal", lambda command: None)
-    monkeypatch.setattr(cli, "clipboard", lambda: "")
-    monkeypatch.setattr(cli, "iryo_answer", lambda seen: (state["answers"].pop(0), ""))
-    monkeypatch.setattr(cli.webbrowser, "open", lambda url: state["opened"].append(url) or True)
+    monkeypatch.setattr(common, "need_terminal", lambda command: None)
+    monkeypatch.setattr(iryo_cli, "clipboard", lambda: "")
+    monkeypatch.setattr(iryo_cli, "iryo_answer", lambda seen: (state["answers"].pop(0), ""))
+    monkeypatch.setattr(webbrowser, "open", lambda url: state["opened"].append(url) or True)
     call("plan", "Madrid", "Barcelona", "--ida", "viernes@cualquiera", "--vuelta", "domingo@cualquiera",
          "--mes", "2027-02", "--nombre", "feb")
     return state

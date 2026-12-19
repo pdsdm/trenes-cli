@@ -5,6 +5,7 @@ import pytest
 from typer.testing import CliRunner
 
 from trenes import advice, cli, history, store
+from trenes.cli import common
 from trenes.errors import UsageError
 from trenes.models import Fare
 
@@ -91,7 +92,7 @@ def test_paid_skipped_and_past_trains_have_no_advice(plan, monkeypatch):
 
 
 def test_command(plan, monkeypatch):
-    monkeypatch.setattr(cli.out, "_width", 80)
+    monkeypatch.setattr(common.out, "_width", 80)
     history.record_plan(plan(many(4400)))
     store.save_plan(plan([(FRIDAY, "18:00", 2900)], n=2))
     table = run.invoke(cli.app, ["aconsejar", "casa"])

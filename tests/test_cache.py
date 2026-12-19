@@ -3,12 +3,15 @@ import os
 import stat
 import threading
 import time
+import webbrowser
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
 from typer.testing import CliRunner
 
-from trenes import cache, cli, copies, history, planner, quota, store
+from trenes import cache, cli, copies, history, planner, quota, store, watch
+from trenes.cli import common
+from trenes.cli import iryo as iryo_cli
 from trenes.models import SearchResult
 from trenes.schedule import Window
 from trenes.stations import resolve
@@ -203,9 +206,9 @@ def test_search_command_shows_the_time_and_the_copy(web):
 
 
 def test_plan_uses_copies_and_the_rest_asks_again(web, monkeypatch):
-    monkeypatch.setattr(cli, "need_terminal", lambda command: None)
-    monkeypatch.setattr(cli.webbrowser, "open", lambda url: True)
-    monkeypatch.setattr(cli.watch, "notify", lambda *text: True)
+    monkeypatch.setattr(common, "need_terminal", lambda command: None)
+    monkeypatch.setattr(webbrowser, "open", lambda url: True)
+    monkeypatch.setattr(watch, "notify", lambda *text: True)
     make = ("plan", "Madrid", "Barcelona", "--ida", "vie", "--desde", "2027-02-05", "--hasta", "2027-02-05",
             "--operadores", "renfe,ouigo")
     call(*make, "--nombre", "a")
@@ -275,7 +278,7 @@ def no_wait(web, monkeypatch):
             web.clock += quota.PERIOD
         waits.append(left)
         return True
-    monkeypatch.setattr(cli, "wait_for_iryo", wait)
+    monkeypatch.setattr(iryo_cli, "wait_for_iryo", wait)
     return waits
 
 

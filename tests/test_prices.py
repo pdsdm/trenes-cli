@@ -1,16 +1,19 @@
 import json
 import threading
+import webbrowser
 from datetime import date, timedelta
 
 import pytest
+from test_iryo_pages import page
 from typer.testing import CliRunner
 
-from trenes import cli, copies as copied, history, planner, prices, store
+from trenes import cli, history, planner, prices, store
+from trenes import copies as copied
+from trenes.cli import common
+from trenes.cli import iryo as iryo_cli
 from trenes.errors import UsageError
 from trenes.models import SearchResult
 from trenes.stations import resolve
-
-from test_iryo_pages import page
 
 run = CliRunner()
 
@@ -114,7 +117,7 @@ def test_a_refusal_stops_the_other_searches(web):
 def test_other_searches_continue_after_a_refusal(web):
     calls, special = web
     special["ouigo", 5] = "blocked"
-    a, b = cli.route("Madrid", "Barcelona")
+    a, b = common.route("Madrid", "Barcelona")
     planner.search([planner.Request(a, b, date(2027, 2, d), None, prices.Window(), prices.Window(), [None])
                     for d in (5, 6)], ["ouigo"])
     assert len(calls) == 2
@@ -194,7 +197,7 @@ def test_a_month_gives_enough_data_for_advice(web):
 
 
 def test_grid_fits_in_80_columns(web, monkeypatch):
-    monkeypatch.setattr(cli.out, "_width", 80)
+    monkeypatch.setattr(common.out, "_width", 80)
     result = ask("--adultos", "3", "--descuento", "familia-general")
     lines = result.output.splitlines()
     assert max(map(len, lines)) <= 80
@@ -206,10 +209,10 @@ def test_grid_fits_in_80_columns(web, monkeypatch):
 def copies(web, monkeypatch):
     state = {"answers": [], "opened": []}
     web[1].update({("iryo", d): "upstream_unavailable" for d in range(1, 29)})
-    monkeypatch.setattr(cli, "need_terminal", lambda command: None)
-    monkeypatch.setattr(cli, "clipboard", lambda: "")
-    monkeypatch.setattr(cli, "iryo_answer", lambda seen: (state["answers"].pop(0), ""))
-    monkeypatch.setattr(cli.webbrowser, "open", lambda url: state["opened"].append(url) or True)
+    monkeypatch.setattr(common, "need_terminal", lambda command: None)
+    monkeypatch.setattr(iryo_cli, "clipboard", lambda: "")
+    monkeypatch.setattr(iryo_cli, "iryo_answer", lambda seen: (state["answers"].pop(0), ""))
+    monkeypatch.setattr(webbrowser, "open", lambda url: state["opened"].append(url) or True)
     return state
 
 

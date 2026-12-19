@@ -1,3 +1,4 @@
+import webbrowser
 from datetime import date
 from pathlib import Path
 
@@ -5,6 +6,7 @@ import pytest
 from typer.testing import CliRunner
 
 from trenes import cli, planner, store
+from trenes.cli import common
 from trenes.errors import UsageError
 from trenes.operators import iryo
 from trenes.stations import resolve
@@ -13,8 +15,8 @@ from trenes.stations import resolve
 @pytest.fixture(autouse=True)
 def navegador(monkeypatch, market):
     enlaces = []
-    monkeypatch.setattr(cli.webbrowser, "open", lambda url: enlaces.append(url) or True)
-    monkeypatch.setattr(cli, "need_terminal", lambda command: None)
+    monkeypatch.setattr(webbrowser, "open", lambda url: enlaces.append(url) or True)
+    monkeypatch.setattr(common, "need_terminal", lambda command: None)
     return enlaces
 
 
