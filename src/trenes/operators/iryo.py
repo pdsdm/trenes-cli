@@ -16,6 +16,7 @@ CLIENT = "eyJjbGllbnRJZCI6ImIyYyIsImNoYW5uZWwiOiIiLCJpc1JlcXVlc3RQYXJhbSI6dHJ1ZX
 ITEM = re.compile(r"(?<![\d:.,])(?P<time>[01]?\d|2[0-3]):(?P<minute>[0-5]\d)(?![\d:])(?!\s*h\b)"
                   r"|(?<![\d.,])(?P<price>\d{1,4}(?:[.,]\d{1,2})?)\s*(?:€|EUR\b)")
 CITY_ALIASES = {"alacant": "alicante"}
+CITY_WORDS = re.compile(r"\bciudad real\b|\w+")
 FARE_NAMES = re.compile(r"(?:(?:inicial|singular|infinita|bistro|desde|eur) ?)*")
 NOT_A_FARE = re.compile(r"\b(?:complet[oa]s?|agotad[oa]s?|sin plazas|no disponible|ahorra|anade|mascota|extras?)\b")
 MAX_MINUTES = 8 * 60
@@ -140,8 +141,8 @@ def parse_text(text: str, origin: Station, destination: Station, day: date, adul
 
 
 def _city(station: Station) -> str:
-    plain = normalise(station.name).split()
-    return next((CITY_ALIASES.get(w, w) for w in plain if CITY_ALIASES.get(w, w) not in ("camp", "de")), "")
+    words = CITY_WORDS.findall(normalise(station.name))
+    return next((CITY_ALIASES.get(w, w) for w in words if CITY_ALIASES.get(w, w) not in ("camp", "de")), "")
 
 
 def _cities() -> set[str]:
@@ -162,8 +163,9 @@ def page_problem(text: str, origin: Station, destination: Station, day: date) ->
     if found and (day.day, day.month) not in found:
         copied_day, copied_month = min(found)
         return f"Has copiado el {copied_day} {MONTHS[copied_month - 1][:3]}. Necesito el {day_text(day)}."
-    words = plain.split()
-    seen = [city for city in map(CITY_ALIASES.get, words, words) if city in _cities()]
+    words = CITY_WORDS.findall(plain)
+    cities = _cities()
+    seen = [city for city in map(CITY_ALIASES.get, words, words) if city in cities]
     wanted = [_city(origin), _city(destination)]
     if seen and not set(wanted) <= set(seen):
         return "La página es de otra ruta."
