@@ -182,8 +182,9 @@ En Ouigo, si el plan usa personas guardadas (`--para`), la compra es guiada. La 
 
 La compra guiada de Ouigo está probada en la web con un adulto y solo ida. Con ida y vuelta, varios viajeros o descuentos, revisa cada página.
 
-En Renfe, la compra guiada funciona desde el 25 de enero de 2027, con un adulto, sin descuento y en un tren directo de solo ida. En los demás casos, la CLI abre el enlace normal. Elige el tren y la tarifa, pasa los extras y rellena los datos del viajero y del comprador. Renfe pide el documento: guárdalo con `trenes personas completar`, o escríbelo en Chrome.
+En Renfe, la compra guiada funciona desde el 25 de enero de 2027, con un adulto y en un tren directo de solo ida. En los demás casos, la CLI abre el enlace normal. Elige el tren y la tarifa, pasa los extras y rellena los datos del viajero y del comprador. Renfe pide el documento: guárdalo con `trenes personas completar`, o escríbelo en Chrome.
 
+- Con familia numerosa, la CLI abre el panel del descuento y rellena el tipo, la comunidad y la fecha de nacimiento. Tú escribes el número de documento, guardas y pulsas «Buscar billetes». Con Tarjeta Dorada, añades el descuento en Chrome. Después la CLI sigue. Está probado en la web solo hasta ese paso.
 - `--asiento ventana` o `--asiento pasillo` añade el extra `asiento` y elige la plaza en Renfe. Sin esta opción, la CLI te lo pregunta si pides `asiento`.
 - Mascota, bicicleta y comida se añaden en Chrome. La CLI te dice cuáles y espera.
 - Tú aceptas las condiciones y pulsas el botón de pago.

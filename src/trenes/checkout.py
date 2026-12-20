@@ -11,6 +11,7 @@ from typing import Any, Protocol
 from trenes.core.errors import ApiChangedError, TrenesError, UpstreamError
 from trenes.core.models import euros
 from trenes.core.schedule import MONTHS
+from trenes.core.stations import normalise
 from trenes.storage import store
 
 POLL_SECONDS = 0.5
@@ -114,6 +115,7 @@ class Order:
     cards: bool = False
     legs: dict[str, Leg] = field(default_factory=dict)
     seat: str | None = None
+    card: str | None = None
 
     def wants_seat(self, way: str) -> bool:
         return any("asiento" in e["covers"] for e in self.extras.get(way, []))
@@ -305,6 +307,9 @@ const putPhone = (id, value) => {
   return !!code && put('rfDropdownSearchDSId', code) && put(id, value.slice(code.length));
 };
 """
+RENFE_FAMILY = {"familia-general": "TD_FAM_NUM_G", "familia-especial": "TD_FAM_NUM_ESP"}
+RENFE_REGIONS = {"Comunidad Valenciana": "Valencia"}
+ROUNDING_CENTS = 100
 RENFE_DOCUMENTS = {"dni": "0021", "pasaporte": "0022", "nie": "0023"}
 SEATS = {"ventana": "AD", "pasillo": "BC"}
 PARTICLES = ("de", "del", "la", "las", "los", "y", "i")
@@ -352,7 +357,43 @@ class Renfe(Guide):
         self.until("return !!pick('radio-departure') && !!button(/^Buscar billetes/);")
         self.ask("press(document.getElementById('onetrust-reject-all-handler')); press(pick('radio-departure'));")
         self.sleep(1)
+        if self.order.card:
+            self.discount(self.order.card)
+            return
         self.until("return press(button(/^Buscar billetes/));")
+
+    def discount(self, card: str) -> None:
+        if card not in RENFE_FAMILY:
+            self.say("Añade la Tarjeta Dorada en Chrome: «Descuentos, asistencia y extras», «Descuentos, tarjetas y "
+                     "promos». Guarda y pulsa Buscar billetes. Después sigo yo.")
+            return
+        try:
+            self.family(card)
+            self.say("Escribe en Chrome el número de documento del panel Familia numerosa y guarda. Después pulsa "
+                     "Buscar billetes y sigo yo.")
+        except ApiChangedError:
+            self.say("Añade en Chrome el descuento de familia numerosa: «Descuentos, asistencia y extras». Guarda y "
+                     "pulsa Buscar billetes. Después sigo yo.")
+
+    def family(self, card: str) -> None:
+        person = self.order.travellers[0]
+        self.until("return press(shown().find(e => e.tagName === 'BUTTON' && e.id.startsWith('footer-')));")
+        self.until("return press(pick('familiaNumerosa'));")
+        self.until(f"return put('dropdownLargeFamilyType', {json.dumps(RENFE_FAMILY[card])});")
+        if region := person.get("region"):
+            name = normalise(RENFE_REGIONS.get(region, region))
+            self.until("""
+                const list = pick('dropdown-search');
+                if (!list) return false;
+                list.dispatchEvent(new MouseEvent('mousedown', {bubbles: true, composed: true, cancelable: true}));
+                return !!(await rest(1000), pick('dropmenu-listbox'));""")
+            self.until(f"""
+                const plain = x => x.normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase().replace(/[^a-z]+/g, ' ').trim();
+                const box = pick('dropmenu-listbox');
+                return !!box && press(deep(box).find(e => !e.children.length && plain(e.textContent) === {json.dumps(name)}));""")
+            self.until("return !pick('dropmenu-listbox') && !!pick('birthdate');")
+        if born := person.get("birth"):
+            self.until(f"return put('birthdate', {json.dumps(f'{date.fromisoformat(born):%d/%m/%Y}')});")
 
     def train(self) -> None:
         leg = self.order.legs[self.way]
@@ -439,7 +480,7 @@ class Renfe(Guide):
         day = f"{leg.day.day} de {MONTHS[leg.day.month - 1]}"
         if f"{day} · {leg.leaves} - {leg.arrives}" not in text:
             self.say("ATENCIÓN: el tren de la página no coincide con tu plan. Revísalo antes de pagar.")
-        elif total != self.order.total_cents:
+        elif total is None or abs(total - self.order.total_cents) > (ROUNDING_CENTS if self.order.card else 0):
             self.say(f"ATENCIÓN: la página suma {euros(total)} y esperaba {euros(self.order.total_cents)}. "
                      "Revísalo antes de pagar.")
         else:

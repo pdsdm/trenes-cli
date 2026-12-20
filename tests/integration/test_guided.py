@@ -63,6 +63,14 @@ def test_renfe_is_guided_for_one_adult_one_way(guided):
     assert (leg.leaves, leg.arrives, order.total_cents) == ("18:00", "21:00", 6000) and guided["opened"] == []
 
 
+def test_renfe_is_guided_with_a_family_discount(guided):
+    call("personas", "añadir", "ana", "--nombre", "Ana", "--apellidos", "Dos", "--descuento", "familia-general")
+    renfe_plan()
+    call("comprar", "feb", "--viaje", "1", input="s\nana@example.com\n600000000\ndni\n00000000T\nn\n")
+    (order,) = guided["orders"]
+    assert order.card == "familia-general" and guided["opened"] == []
+
+
 def test_renfe_return_trip_opens_the_link(guided):
     renfe_plan("--vuelta", "dom")
     call("comprar", "feb", "--viaje", "1", input="s\nn\n")

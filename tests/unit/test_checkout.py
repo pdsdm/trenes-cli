@@ -121,9 +121,9 @@ class RenfeShop:
         return True
 
 
-def renfe(shop, person=DNI, total=3112, extras=(), seat=None):
+def renfe(shop, person=DNI, total=3112, extras=(), seat=None, card=None):
     said, clock = [], iter(range(10**6))
-    order = Order([person], total, [], {"out": list(extras)}, legs={"out": LEG}, seat=seat)
+    order = Order([person], total, [], {"out": list(extras)}, legs={"out": LEG}, seat=seat, card=card)
     done = Renfe(shop, order, said.append, lambda seconds: None, lambda: next(clock)).run()
     return done, " ".join(said), "\n".join(shop.scripts)
 
@@ -145,6 +145,24 @@ def test_renfe_picks_the_seat_in_the_chosen_coach():
 def test_renfe_leaves_other_extras_and_the_free_choice_to_the_user():
     done, said, scripts = renfe(RenfeShop(user=("customize",)), extras=[PLACE, PET])
     assert done and "Añade en Chrome: el asiento, Mascota" in said and "continuar-payment'))" not in scripts.replace("!!pick", "")
+
+
+def test_renfe_fills_the_family_discount_and_waits_for_the_document():
+    person = {**DNI, "region": "Comunidad Valenciana", "birth": "1990-03-01"}
+    shop = RenfeShop(user=("/search",))
+    shop.paths = [RENFE[0], RENFE[-1]]
+    done, said, scripts = renfe(shop, person, total=3150, card="familia-especial")
+    assert done and "Escribe en Chrome el número de documento" in said and "están bien: 31,12" in said
+    assert "TD_FAM_NUM_ESP" in scripts and '"valencia"' in scripts and "01/03/1990" in scripts
+    assert "press(button(/^Buscar billetes/))" not in scripts and "'documentNumber'" not in scripts
+
+
+def test_renfe_tells_how_to_add_the_golden_card():
+    shop = RenfeShop(user=("/search",))
+    shop.paths = [RENFE[0], RENFE[-1]]
+    done, said, scripts = renfe(shop, total=3500, card="dorada")
+    assert done and "Añade la Tarjeta Dorada" in said and "esperaba 35,00" in said
+    assert "familiaNumerosa" not in scripts
 
 
 def test_renfe_without_document_is_finished_by_the_user():
