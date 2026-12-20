@@ -173,6 +173,11 @@ def test_renfe_never_accepts_with_missing_data_or_another_price(person, total):
     assert "error-terms" not in scripts and "press(pick('payment-continue-button'))" not in scripts
 
 
+def test_renfe_presses_the_buyer_button_and_not_its_box():
+    _, _, scripts = renfe(RenfeShop())
+    assert "e.tagName === 'BUTTON' && e.id === 'buyerId'" in scripts and "pick('buyerId')" not in scripts
+
+
 def test_renfe_leaves_the_button_to_a_user_with_a_session():
     shop = RenfeShop()
     shop.session = True

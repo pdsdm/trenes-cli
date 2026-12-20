@@ -18,6 +18,9 @@ POLL_SECONDS = 0.5
 PAGE_SECONDS = 20
 USER_SECONDS = 30 * 60
 ANSWER_SECONDS = 15
+GATEWAY_SECONDS = 60
+COVERED = ("--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding",
+           "--disable-background-timer-throttling")
 TOTAL = re.compile(r"\bTotal\s+(?:Precio total\s+)?(\d[\d.]*)(?:,(\d{1,2}))?\s*€")
 WAYS = {"outbound": "out", "inbound": "back"}
 HELPERS = """
@@ -67,8 +70,11 @@ class Window:
 
         folder = store.home() / "chrome"
         folder.mkdir(parents=True, exist_ok=True, mode=0o700)
-        self._driver = await zendriver.start(headless=self._headless, user_data_dir=str(folder), lang="es-ES")
-        self._tab = await self._driver.get(url)
+        self._driver = await zendriver.start(headless=self._headless, user_data_dir=str(folder), lang="es-ES",
+                                             browser_args=list(COVERED))
+        self._tab = await self._driver.get("about:blank")
+        await self._tab.send(zendriver.cdp.emulation.set_focus_emulation_enabled(True))
+        await self._tab.get(url)
 
     def open(self, url: str) -> None:
         try:
@@ -579,7 +585,7 @@ class Renfe(Guide):
             return
         self.until("return press(pick('payment-continue-button'));")
         try:
-            self.until("return !location.pathname.endsWith('/review-and-pay');")
+            self.wait("return !location.pathname.endsWith('/review-and-pay');", GATEWAY_SECONDS)
         except ApiChangedError:
             self.say("Renfe no ha abierto la pasarela de pago. Mira qué pide la página en Chrome.")
             return
@@ -629,8 +635,9 @@ class Renfe(Guide):
         person = self.order.travellers[0]
         if not person.get("document"):
             return
-        self.until("return press(pick('buyerId'));")
+        self.until("return press(shown().find(e => e.tagName === 'BUTTON' && e.id === 'buyerId'));")
         self.until("return !!pick('buyer-data-email');")
+        self.sleep(1)
         if not self.ask(f"""return putPhone('buyer-data-phone-number', {json.dumps(person["phone"])}) &&
                 put('buyer-data-email', {json.dumps(person["email"])});"""):
             raise ApiChangedError("No he podido rellenar los datos del comprador.")
