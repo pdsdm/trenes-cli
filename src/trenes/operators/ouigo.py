@@ -21,6 +21,7 @@ SETTING = re.compile(r'VITE__(SALES_API_URL|API_USERNAME|API_PASSWORD):"([^"\\]+
 HOST = re.compile(r"https://[a-z0-9.-]+\.ouigo\.com")
 SESSION_SECONDS = 3600
 SPACING = 1.0
+ATTEMPTS = 3
 EXTRAS = {"ADD_SM": ("asiento",), "ADD_SMXL": ("asiento-xl", "asiento"), "ADD_BAG": ("maleta",), "FLEX": ("cambios",),
           "MONEYBACK": ("reembolso",), "ANIMAL": ("mascota",), "OUIFUN": ("ouifun",)}
 FLEX_AND_REFUND_CENTS = 1200
@@ -116,22 +117,31 @@ class Client:
             self._browser.__exit__(*exc)
 
     def _send(self, method: str, url: str, **kw) -> httpx.Response:
-        try:
-            response = self._http.request(method, url, **kw)
-        except httpx.TimeoutException:
-            raise UpstreamError("Ouigo no ha respondido a tiempo.") from None
-        except httpx.RequestError as err:
-            raise UpstreamError(f"Ha fallado la conexión con Ouigo ({type(err).__name__}).") from None
-        html = method == "POST" and "html" in response.headers.get("content-type", "").lower()
-        refused = response.status_code in (403, 429, 503) or 300 <= response.status_code < 400
-        if refused or response.status_code == 401 and url.endswith(API) or html and response.status_code == 200:
-            raise BlockedError(f"Ouigo ha rechazado la consulta ({response.status_code}). "
-                               "Espera antes de volver a intentarlo.")
-        if response.status_code >= 500:
-            raise UpstreamError(f"Ouigo tiene un error en su servidor ({response.status_code}).")
-        if response.status_code != 200:
-            raise ApiChangedError(f"Ouigo no acepta la consulta ({response.status_code}).")
-        return response
+        for attempt in range(ATTEMPTS):
+            last = attempt == ATTEMPTS - 1
+            try:
+                response = self._http.request(method, url, **kw)
+            except httpx.TimeoutException:
+                raise UpstreamError("Ouigo no ha respondido a tiempo.") from None
+            except httpx.RequestError as err:
+                if last:
+                    raise UpstreamError(f"Ha fallado la conexión con Ouigo ({type(err).__name__}).") from None
+                time.sleep(attempt + 1)
+                continue
+            html = method == "POST" and "html" in response.headers.get("content-type", "").lower()
+            refused = response.status_code in (403, 429, 503) or 300 <= response.status_code < 400
+            if refused or response.status_code == 401 and url.endswith(API) or html and response.status_code == 200:
+                raise BlockedError(f"Ouigo ha rechazado la consulta ({response.status_code}). "
+                                   "Espera antes de volver a intentarlo.")
+            if response.status_code >= 500:
+                if last:
+                    raise UpstreamError(f"Ouigo tiene un error en su servidor ({response.status_code}).")
+                time.sleep(attempt + 1)
+                continue
+            if response.status_code != 200:
+                raise ApiChangedError(f"Ouigo no acepta la consulta ({response.status_code}).")
+            return response
+        raise AssertionError
 
     def _json(self, response: httpx.Response) -> dict:
         try:

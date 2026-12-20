@@ -56,11 +56,44 @@ def test_ouigo_search_without_chrome(fixture, monkeypatch):
 ])
 def test_ouigo_uses_chrome_only_when_the_format_changes(fixture, monkeypatch, train, path, response, status, chrome):
     opened = []
+    monkeypatch.setattr(ouigo.time, "sleep", lambda _: None)
     monkeypatch.setattr(ouigo.Browser, "fetch", lambda self, url: opened.append(url) or {})
     monkeypatch.setattr(ouigo, "parse", lambda doc, direction: [train("ouigo", DAY, "19:00", "22:00", 100)])
     with ouigo_web(fixture, [], **{path: response}) as client:
         result = ouigo.search(client, MADRID, BARCELONA, DAY, None, [None])[0]
     assert (result.status, bool(opened)) == (status, chrome)
+
+
+@pytest.mark.parametrize("failures, status, asked", [
+    ([httpx.RemoteProtocolError("closed")], "ok", 2),
+    ([httpx.Response(500), httpx.ConnectError("down")], "ok", 3),
+    ([httpx.RemoteProtocolError("closed")] * 3, "upstream_unavailable", 3),
+    ([httpx.Response(500)] * 3, "upstream_unavailable", 3),
+    ([httpx.ReadTimeout("slow")], "upstream_unavailable", 1),
+    ([httpx.Response(403)], "blocked", 1),
+    ([httpx.Response(503)], "blocked", 1),
+])
+def test_ouigo_retries_only_temporary_errors(fixture, monkeypatch, train, failures, status, asked):
+    pending, searches = list(failures), []
+    monkeypatch.setattr(ouigo.time, "sleep", lambda _: None)
+    monkeypatch.setattr(ouigo, "parse", lambda doc, direction: [train("ouigo", DAY, "19:00", "22:00", 100)])
+    with ouigo_web(fixture, []) as client:
+        send = client._http.request
+
+        def request(method, url, **kw):
+            if not url.endswith(ouigo.API):
+                return send(method, url, **kw)
+            searches.append(url)
+            if not pending:
+                return send(method, url, **kw)
+            failure = pending.pop(0)
+            if isinstance(failure, Exception):
+                raise failure
+            return failure
+
+        monkeypatch.setattr(client._http, "request", request)
+        result = ouigo.search(client, MADRID, BARCELONA, DAY, None, [None])[0]
+    assert (result.status, len(searches)) == (status, asked)
 
 
 def test_renfe_full_search(fixture, monkeypatch):
