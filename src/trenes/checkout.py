@@ -35,6 +35,10 @@ const write = (name, value) => {
 };
 const tick = (name, on) => { const e = byName(name); if (e && e.checked !== on) e.click(); return !!e; };
 const press = e => { if (!e || e.disabled) return false; e.click(); return true; };
+for (const id of ['didomi-notice-disagree-button', 'onetrust-reject-all-handler']) {
+  const e = document.getElementById(id);
+  if (e && e.getClientRects().length) e.click();
+}
 """
 
 
@@ -405,7 +409,7 @@ class Renfe(Guide):
 
     def search(self) -> None:
         self.until("return !!pick('radio-departure') && !!button(/^Buscar billetes/);")
-        self.ask("press(document.getElementById('onetrust-reject-all-handler')); press(pick('radio-departure'));")
+        self.ask("press(pick('radio-departure'));")
         self.sleep(1)
         if self.order.card:
             self.discount(self.order.card)

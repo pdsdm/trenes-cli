@@ -57,6 +57,11 @@ def test_total(text, cents):
     assert total_of(text) == cents
 
 
+def test_every_page_rejects_the_optional_cookies():
+    assert "didomi-notice-disagree-button" in checkout.HELPERS and "onetrust-reject-all-handler" in checkout.HELPERS
+    assert "agree-button" not in checkout.HELPERS.replace("disagree-button", "") and "accept" not in checkout.HELPERS
+
+
 def test_the_cheapest_ticket_goes_to_the_payment_page():
     shop = Shop(ALL, user=("contacts",))
     done, said = run(shop)
