@@ -1,6 +1,6 @@
 import re
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 
 from trenes.core import discounts, schedule
@@ -91,7 +91,7 @@ FIELDS = (
     Field("birth", "Fecha de nacimiento (31/12/1990)", birth),
     Field("document_type", f"Tipo de documento ({', '.join(DOCUMENTS)})", document_type),
     Field("document", "Número de documento", str),
-    Field("region", "Comunidad autónoma del carné", region),
+    Field("region", "Comunidad autónoma del carné de familia numerosa", region),
     Field("card_number", "Número de carné", card_number),
 )
 
@@ -99,7 +99,8 @@ FIELDS = (
 def needed(person: dict) -> list[Field]:
     card = person.get("card")
     skip = set() if card in discounts.FAMILY else {"region"} if card else {"region", "card_number"}
-    return [f for f in FIELDS if f.key not in skip]
+    family = {"card_number": "Número del carné de familia numerosa"} if card in discounts.FAMILY else {}
+    return [replace(f, label=family.get(f.key, f.label)) for f in FIELDS if f.key not in skip]
 
 
 def missing(person: dict) -> list[Field]:

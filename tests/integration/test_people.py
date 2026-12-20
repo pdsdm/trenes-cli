@@ -72,3 +72,9 @@ def test_card_data_needs_a_discount():
 def test_unknown_person():
     with pytest.raises(UsageError, match="alias"):
         call("personas", "completar", "eva", "--email", "eva@example.com")
+
+
+def test_the_card_question_names_the_family_card():
+    labels = {f.key: f.label for f in people.needed({"card": "familia-general"})}
+    assert labels["card_number"] == "Número del carné de familia numerosa"
+    assert {f.key: f.label for f in people.needed({"card": "dorada"})}["card_number"] == "Número de carné"
