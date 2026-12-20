@@ -169,6 +169,10 @@ class Guide:
         raise NotImplementedError
 
 
+OUIGO_DOCUMENTS = {"dni": "DNI español", "nie": "NIE"}
+OUIGO_REGIONS = {"Comunidad Valenciana": "Valencia", "Baleares": "Islas Baleares"}
+
+
 class Ouigo(Guide):
     def handle(self, path: str) -> None:
         parts = [p for p in path.split("/") if p]
@@ -205,8 +209,54 @@ class Ouigo(Guide):
         else:
             self.say("Tus datos ya están en la página y he rechazado la publicidad.")
         if self.order.cards:
-            self.say("Escribe en Chrome el número del carné de descuento.")
+            self.discounts()
         self.say("Revisa los datos, acepta las condiciones y pulsa CONFIRMAR en Chrome. Después sigo yo.")
+
+    def discounts(self) -> None:
+        absent = [word for n, person in enumerate(self.order.travellers) for word in self.discount(n, person)]
+        if absent:
+            self.say(f"Completa en Chrome los datos del descuento: {', '.join(dict.fromkeys(absent))}.")
+        else:
+            self.say("Los datos del descuento ya están en la página.")
+
+    def discount(self, n: int, person: dict) -> list[str]:
+        data = {"kind": OUIGO_DOCUMENTS.get(person.get("document_type", "")), "document": person.get("document"),
+                "region": normalise(OUIGO_REGIONS.get(person.get("region", ""), person.get("region", ""))),
+                "card": person.get("card_number")}
+        answer: list[str] | None = self.page.ask(f"""
+            const data = {json.dumps(data)}, who = 'passengers.adults.{n}.', mark = 'e2e_contact-form_adult-{n + 1}_';
+            const rest = ms => new Promise(done => setTimeout(done, ms));
+            const plain = x => x.normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase().replace(/[^a-z]+/g, ' ').trim();
+            const option = (list, text) => [...document.querySelectorAll(`[data-testid^="${{mark}}${{list}}"][role="option"]`)]
+              .find(e => plain(e.textContent) === plain(text));
+            const fill = (name, value) => !!value && write(name, value) && byName(name).value === value;
+            const absent = [];
+            const kind = byName(who + 'idDocumentType');
+            if (byName(who + 'idDocument')) {{
+              let ready = !!data.kind;
+              if (ready && kind && plain(kind.innerText) !== plain(data.kind)) {{
+                press(kind);
+                await rest(600);
+                press(option('id-document-type', data.kind));
+                await rest(600);
+                ready = plain(kind.innerText) === plain(data.kind);
+              }}
+              if (!ready || !fill(who + 'idDocument', data.document)) absent.push('documento de identidad');
+            }}
+            const region = byName(who + 'communityCode'), card = who + 'discountCards.0.serialNumber';
+            if (region) {{
+              const hit = data.region && option('region', data.region);
+              if (hit) {{
+                region.focus();
+                await rest(400);
+                hit.dispatchEvent(new MouseEvent('mousedown', {{bubbles: true, cancelable: true}}));
+                await rest(800);
+              }}
+              if (!hit || plain(region.value) !== data.region) absent.push('comunidad autónoma');
+            }}
+            if (byName(card) && (byName(card).disabled || !fill(card, data.card))) absent.push('número del carné');
+            return absent;""")
+        return answer if answer is not None else ["documento de identidad", "comunidad autónoma", "número del carné"]
 
     def options(self, way: str) -> None:
         self.wait("return !!document.querySelector('[data-testid^=\"e2e_options_\"]');")

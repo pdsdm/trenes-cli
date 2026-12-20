@@ -15,7 +15,7 @@ SEAT = {"name": "Asiento", "covers": ["asiento"], "units": 1, "cents": 400, "cod
 class Shop:
     def __init__(self, paths, text="06:40 Madrid 09:45 Barcelona Total 48€", user=(), broken=()):
         self.paths, self.text, self.user, self.broken = list(paths), text, set(user), broken
-        self.scripts, self.bags = [], 0
+        self.scripts, self.bags, self.absent = [], 0, []
 
     def ask(self, script):
         if "location.pathname" in script:
@@ -28,6 +28,8 @@ class Shop:
             return False
         if "Object.entries(values)" in script:
             return []
+        if "communityCode" in script:
+            return self.absent
         if "return text()" in script:
             return self.text
         if "increment" in script:
@@ -61,6 +63,18 @@ def test_the_cheapest_ticket_goes_to_the_payment_page():
     assert done and "acepta las condiciones" in said and "48,00" in said
     assert not any(re.search(r"cardNumber|cryptogram|submit-card|acknowledged", s) for s in shop.scripts)
     assert not any("e2e_options_FLEX" in s for s in shop.scripts)
+
+
+def test_the_family_data_is_filled_and_the_rest_is_for_the_user():
+    person = {**ANA, "document_type": "nie", "document": "X0000000T", "region": "Baleares", "card_number": "FN-1"}
+    shop = Shop(ALL, user=("contacts",))
+    done, said = run(shop, travellers=[person], cards=True)
+    script = next(s for s in shop.scripts if "communityCode" in s)
+    assert done and "Los datos del descuento ya están" in said
+    assert all(f'"{text}"' in script for text in ("NIE", "X0000000T", "islas baleares", "FN-1"))
+    shop = Shop(ALL, user=("contacts",))
+    shop.absent = ["número del carné"]
+    assert "Completa en Chrome los datos del descuento: número del carné." in run(shop, cards=True)[1]
 
 
 def test_extras_are_added_and_the_seat_is_for_the_user():

@@ -148,6 +148,13 @@ def contact_ready(doc: Plan, operator: str) -> bool:
     data = store.people()
     person = doc["people"][0]
     keys = CONTACT[operator]
+    if operator == "ouigo":
+        for other, card in zip(doc["people"], discounts.cards_of(doc)):
+            fields = ("document_type", "document", "region", "card_number")
+            if card in discounts.FAMILY and any(f.key in fields for f in people.missing(data[other])):
+                out.print(f"Ouigo pide el documento y los datos de familia numerosa de {escape(data[other]['name'])}.")
+                data[other] = ask_missing(data[other], fields)
+                store.save_people(data)
     what = "el email, el teléfono y el documento" if "document" in keys else "el email y el teléfono"
     if operator == "renfe" and purchase.renfe_card(doc) in discounts.FAMILY:
         keys += "birth", "region", "card_number"

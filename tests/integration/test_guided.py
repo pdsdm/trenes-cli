@@ -35,6 +35,16 @@ def test_comprar_asks_for_the_contact_data_once_and_fills_the_shop(guided):
     assert "Ouigo pide" not in call("comprar", "feb", "--viaje", "2", input="s\nn\n").output
 
 
+def test_ouigo_asks_for_the_family_data(guided):
+    call("personas", "añadir", "ana", "--nombre", "Ana", "--apellidos", "Dos", "--descuento", "familia-general")
+    make_plan("--operadores", "ouigo", "--para", "ana", "--reemplazar")
+    result = call("comprar", "feb", "--viaje", "1",
+                  input="s\ndni\n00000000T\nMadrid\nFN-1\nana@example.com\n600000000\nn\n")
+    assert "Ouigo pide el documento y los datos de familia numerosa de Ana" in flat(result)
+    (order,) = guided["orders"]
+    assert order.cards and order.travellers[0]["card_number"] == "FN-1" and order.travellers[0]["phone"]
+
+
 def test_without_contact_data_or_with_the_option_it_opens_the_link(guided):
     call("comprar", "feb", "--viaje", "1", input="s\n\n\nn\n")
     call("comprar", "feb", "--viaje", "2", "--solo-enlace", input="s\nn\n")

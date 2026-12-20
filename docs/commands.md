@@ -178,7 +178,7 @@ Renfe usa dos webs: la antigua hasta el 24 de enero de 2027 y la nueva desde el 
 
 `trenes comprar` comprueba otra vez cada precio, abre la web, te dice los pasos y espera tu respuesta. Siempre pagas en la web del operador. La CLI no guarda datos de tarjetas bancarias y no pulsa ningún botón de pago.
 
-En Ouigo, si el plan usa personas guardadas (`--para`), la compra es guiada. La CLI abre una ventana de Chrome, rellena tus datos, rechaza la publicidad, añade los extras que has elegido y comprueba el tren y el total del carrito. Tú aceptas las condiciones, eliges el asiento si lo has pedido y pagas. Si algo no coincide, la CLI no sigue y te dice qué revisar. No cierres la ventana hasta terminar. Con `--solo-enlace` abre el enlace normal.
+En Ouigo, si el plan usa personas guardadas (`--para`), la compra es guiada. La CLI abre una ventana de Chrome, rellena tus datos, rechaza la publicidad, rellena el documento, la comunidad y el número de familia numerosa si tienes ese descuento, añade los extras que has elegido y comprueba el tren y el total del carrito. Tú aceptas las condiciones, eliges el asiento si lo has pedido y pagas. Si algo no coincide, la CLI no sigue y te dice qué revisar. No cierres la ventana hasta terminar. Con `--solo-enlace` abre el enlace normal.
 
 La compra guiada de Ouigo está probada en la web con un adulto y solo ida. Con ida y vuelta, varios viajeros o descuentos, revisa cada página.
 

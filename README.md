@@ -45,7 +45,7 @@ trenes personas añadir ana --nombre Ana --apellidos "García López" --descuent
 trenes personas completar ana
 ```
 
-`completar` pregunta el email, el teléfono, la fecha de nacimiento, el documento y el carné de descuento. Son opcionales. La compra guiada de Ouigo usa el email y el teléfono. La de Renfe usa también el documento.
+`completar` pregunta el email, el teléfono, la fecha de nacimiento, el documento y el carné de descuento. Son opcionales. La compra guiada de Ouigo usa el email y el teléfono. La de Renfe usa también el documento. Con familia numerosa, las dos usan el documento, la comunidad y el número del carné.
 
 Crea un plan para el mes y ábrelo para cambiar trenes con el teclado:
 
