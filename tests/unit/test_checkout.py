@@ -18,7 +18,7 @@ class Shop:
         self.scripts, self.bags, self.absent = [], 0, []
 
     def ask(self, script):
-        if "location.pathname" in script:
+        if script == "return location.pathname;":
             path = self.paths[0]
             if any(word in path for word in self.user):
                 self.paths.pop(0)
@@ -36,7 +36,7 @@ class Shop:
             self.bags += 1
         if "reduce(" in script and "press(" not in script:
             return self.bags
-        if "CONFIRMAR" in script or "skip-button'));" in script and "flexibility" not in script or \
+        if "press(byId('e2e_contact-form_submit-button'))" in script or "CONFIRMAR" in script or "skip-button'));" in script and "flexibility" not in script or \
                 "press(byId('e2e_validate-button'))" in script:
             self.paths.pop(0)
         return True
@@ -63,16 +63,16 @@ def test_every_page_rejects_the_optional_cookies():
 
 
 def test_the_cheapest_ticket_goes_to_the_payment_page():
-    shop = Shop(ALL, user=("contacts",))
+    shop = Shop(ALL)
     done, said = run(shop)
-    assert done and "acepta las condiciones" in said and "48,00" in said
-    assert not any(re.search(r"cardNumber|cryptogram|submit-card|acknowledged", s) for s in shop.scripts)
+    assert done and "He aceptado las condiciones de Ouigo" in said and "48,00" in said
+    assert not any(re.search(r"cardNumber|cryptogram|submit-card", s) for s in shop.scripts)
     assert not any("e2e_options_FLEX" in s for s in shop.scripts)
 
 
 def test_the_family_data_is_filled_and_the_rest_is_for_the_user():
     person = {**ANA, "document_type": "nie", "document": "X0000000T", "region": "Baleares", "card_number": "FN-1"}
-    shop = Shop(ALL, user=("contacts",))
+    shop = Shop(ALL)
     done, said = run(shop, travellers=[person], cards=True)
     script = next(s for s in shop.scripts if "communityCode" in s)
     assert done and "Los datos del descuento ya están" in said
@@ -80,10 +80,17 @@ def test_the_family_data_is_filled_and_the_rest_is_for_the_user():
     shop = Shop(ALL, user=("contacts",))
     shop.absent = ["número del carné"]
     assert "Completa en Chrome los datos del descuento: número del carné." in run(shop, cards=True)[1]
+    assert not any("acknowledged" in s for s in shop.scripts)
+
+
+def test_rejected_data_is_left_to_the_user():
+    shop = Shop(ALL, broken=("includes('/contacts')",))
+    done, said = run(shop)
+    assert done and "Ouigo no ha aceptado los datos" in said and "He aceptado" not in said
 
 
 def test_extras_are_added_and_the_seat_is_for_the_user():
-    shop = Shop(ALL, user=("contacts", "seat-map"))
+    shop = Shop(ALL, user=("seat-map",))
     done, said = run(shop, extras={"out": [FLEX, BAG, SEAT, {**BAG, "code": "FREE", "cents": 0}]})
     scripts = " ".join(shop.scripts)
     assert done and shop.bags == 2 and "Elige el asiento en Chrome" in said

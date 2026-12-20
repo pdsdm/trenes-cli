@@ -26,7 +26,7 @@ def guided(opened, monkeypatch):
 
 def test_comprar_asks_for_the_contact_data_once_and_fills_the_shop(guided):
     result = call("comprar", "feb", "--viaje", "1", input="s\nana@example.com\n600000000\np\nABC\n")
-    assert "Ouigo pide el email" in flat(result)
+    assert "Ouigo pide el email" in flat(result) and "acepto por ti las condiciones de Ouigo" in flat(result)
     (order,) = guided["orders"]
     assert order.travellers[0]["email"] == "ana@example.com" and order.total_cents == 9000
     assert order.times == ["19:00", "22:00", "19:00", "22:00"]
@@ -47,7 +47,8 @@ def test_ouigo_asks_for_the_family_data(guided):
 
 def test_without_contact_data_or_with_the_option_it_opens_the_link(guided):
     call("comprar", "feb", "--viaje", "1", input="s\n\n\nn\n")
-    call("comprar", "feb", "--viaje", "2", "--solo-enlace", input="s\nn\n")
+    result = call("comprar", "feb", "--viaje", "2", "--solo-enlace", input="s\nn\n")
+    assert "condiciones de Ouigo" not in flat(result)
     assert len(guided["opened"]) == 2 and guided["urls"] == []
 
 

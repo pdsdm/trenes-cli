@@ -178,7 +178,7 @@ Renfe usa dos webs: la antigua hasta el 24 de enero de 2027 y la nueva desde el 
 
 `trenes comprar` comprueba otra vez cada precio, abre la web, te dice los pasos y espera tu respuesta. Siempre pagas en la web del operador. La CLI no guarda datos de tarjetas bancarias y no pulsa ningún botón de pago.
 
-En Ouigo, si el plan usa personas guardadas (`--para`), la compra es guiada. La CLI abre una ventana de Chrome, rellena tus datos, rechaza la publicidad y las cookies opcionales, rellena el documento, la comunidad y el número de familia numerosa si tienes ese descuento, añade los extras que has elegido y comprueba el tren y el total del carrito. Tú aceptas las condiciones, eliges el asiento si lo has pedido y pagas. Si algo no coincide, la CLI no sigue y te dice qué revisar. No cierres la ventana hasta terminar. Con `--solo-enlace` abre el enlace normal.
+En Ouigo, si el plan usa personas guardadas (`--para`), la compra es guiada. La CLI abre una ventana de Chrome, rellena tus datos, rechaza la publicidad y las cookies opcionales, rellena el documento, la comunidad y el número de familia numerosa si tienes ese descuento, añade los extras que has elegido y comprueba el tren y el total del carrito. También acepta las condiciones de Ouigo y pulsa CONFIRMAR: `comprar` te muestra el enlace a las condiciones antes de que apruebes la compra. Si falta un dato, lo completas y confirmas tú. Tú eliges el asiento si lo has pedido y pagas. Si algo no coincide, la CLI no sigue y te dice qué revisar. No cierres la ventana hasta terminar. Con `--solo-enlace` abre el enlace normal.
 
 La compra guiada de Ouigo está probada en la web con un adulto y solo ida. Con ida y vuelta, varios viajeros o descuentos, revisa cada página.
 
@@ -187,7 +187,7 @@ En Renfe, la compra guiada funciona desde el 25 de enero de 2027, con un adulto 
 - Con familia numerosa, la CLI abre el panel del descuento y rellena el tipo, la comunidad, la fecha de nacimiento y el número de familia numerosa. Renfe llama a ese número «Número de documento». Si no lo has guardado, lo escribes tú, guardas y pulsas «Buscar billetes». Con Tarjeta Dorada, añades el descuento en Chrome. Después la CLI sigue. Está probado en la web solo hasta la fecha de nacimiento.
 - `--asiento ventana` o `--asiento pasillo` añade el extra `asiento` y elige la plaza en Renfe. Sin esta opción, la CLI te lo pregunta si pides `asiento`.
 - Mascota, bicicleta y comida se añaden en Chrome. La CLI te dice cuáles y espera.
-- Tú aceptas las condiciones y pulsas el botón de pago.
+- En Renfe, tú aceptas las condiciones y pulsas el botón de pago.
 
 La compra guiada crea una reserva temporal en la web del operador. Úsala solo si quieres comprar.
 

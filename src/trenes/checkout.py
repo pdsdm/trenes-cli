@@ -212,16 +212,29 @@ class Ouigo(Guide):
             self.say(f"No he podido rellenar {len(wrong)} dato{'s' * (len(wrong) != 1)}. Escríbelo en Chrome.")
         else:
             self.say("Tus datos ya están en la página y he rechazado la publicidad.")
-        if self.order.cards:
-            self.discounts()
-        self.say("Revisa los datos, acepta las condiciones y pulsa CONFIRMAR en Chrome. Después sigo yo.")
+        ready = self.discounts() if self.order.cards else True
+        if wrong or not ready:
+            self.say("Revisa los datos, acepta las condiciones y pulsa CONFIRMAR en Chrome. Después sigo yo.")
+            return
+        self.accept()
 
-    def discounts(self) -> None:
+    def accept(self) -> None:
+        try:
+            self.wait("return tick('terms.acknowledged', true) && byName('terms.acknowledged').checked;")
+            self.wait("return press(byId('e2e_contact-form_submit-button'));")
+            self.wait("return !location.pathname.includes('/contacts');")
+        except ApiChangedError:
+            self.say("Ouigo no ha aceptado los datos. Revísalos y pulsa CONFIRMAR en Chrome. Después sigo yo.")
+            return
+        self.say("He aceptado las condiciones de Ouigo y he confirmado los datos.")
+
+    def discounts(self) -> bool:
         absent = [word for n, person in enumerate(self.order.travellers) for word in self.discount(n, person)]
         if absent:
             self.say(f"Completa en Chrome los datos del descuento: {', '.join(dict.fromkeys(absent))}.")
         else:
             self.say("Los datos del descuento ya están en la página.")
+        return not absent
 
     def discount(self, n: int, person: dict) -> list[str]:
         data = {"kind": OUIGO_DOCUMENTS.get(person.get("document_type", "")), "document": person.get("document"),
