@@ -6,7 +6,7 @@ import typer
 from rich.markup import escape
 
 from trenes import checkout, purchase
-from trenes.core import discounts, extras
+from trenes.core import discounts, extras, people
 from trenes.core.errors import TrenesError, UsageError
 from trenes.core.models import euros
 from trenes.core.plans import Booking, Plan, Trip
@@ -148,8 +148,11 @@ def contact_ready(doc: Plan, operator: str) -> bool:
     data = store.people()
     person = doc["people"][0]
     keys = CONTACT[operator]
-    if not all(data[person].get(key) for key in keys):
-        what = "el email, el teléfono y el documento" if "document" in keys else "el email y el teléfono"
+    what = "el email, el teléfono y el documento" if "document" in keys else "el email y el teléfono"
+    if operator == "renfe" and purchase.renfe_card(doc) in discounts.FAMILY:
+        keys += "birth", "region", "card_number"
+        what = "el email, el teléfono, el documento y los datos de familia numerosa"
+    if any(field.key in keys for field in people.missing(data[person])):
         out.print(f"{operator.capitalize()} pide {what} de {escape(data[person]['name'])}.")
         data[person] = ask_missing(data[person], keys)
         store.save_people(data)

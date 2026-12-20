@@ -152,9 +152,16 @@ def test_renfe_fills_the_family_discount_and_waits_for_the_document():
     shop = RenfeShop(user=("/search",))
     shop.paths = [RENFE[0], RENFE[-1]]
     done, said, scripts = renfe(shop, person, total=3150, card="familia-especial")
-    assert done and "Escribe en Chrome el número de documento" in said and "están bien: 31,12" in said
+    assert done and "Escribe en Chrome el número de familia numerosa" in said and "están bien: 31,12" in said
     assert "TD_FAM_NUM_ESP" in scripts and '"valencia"' in scripts and "01/03/1990" in scripts
     assert "press(button(/^Buscar billetes/))" not in scripts and "'documentNumber'" not in scripts
+
+
+def test_renfe_saves_the_family_number_and_searches():
+    person = {**DNI, "region": "Cataluña", "birth": "1990-03-01", "card_number": "FN-1"}
+    done, said, scripts = renfe(RenfeShop(), person, card="familia-general")
+    assert done and "He añadido el descuento" in said
+    assert "put('documentNumber', \"FN-1\")" in scripts and "press(button(/^Buscar billetes/))" in scripts
 
 
 def test_renfe_tells_how_to_add_the_golden_card():

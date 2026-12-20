@@ -66,8 +66,10 @@ def test_renfe_is_guided_for_one_adult_one_way(guided):
 def test_renfe_is_guided_with_a_family_discount(guided):
     call("personas", "añadir", "ana", "--nombre", "Ana", "--apellidos", "Dos", "--descuento", "familia-general")
     renfe_plan()
-    call("comprar", "feb", "--viaje", "1", input="s\nana@example.com\n600000000\ndni\n00000000T\nn\n")
+    call("comprar", "feb", "--viaje", "1",
+         input="s\nana@example.com\n600000000\n1/3/1990\ndni\n00000000T\nMadrid\nFN-1\nn\n")
     (order,) = guided["orders"]
+    assert order.travellers[0]["card_number"] == "FN-1"
     assert order.card == "familia-general" and guided["opened"] == []
 
 

@@ -369,11 +369,30 @@ class Renfe(Guide):
             return
         try:
             self.family(card)
-            self.say("Escribe en Chrome el número de documento del panel Familia numerosa y guarda. Después pulsa "
-                     "Buscar billetes y sigo yo.")
         except ApiChangedError:
             self.say("Añade en Chrome el descuento de familia numerosa: «Descuentos, asistencia y extras». Guarda y "
                      "pulsa Buscar billetes. Después sigo yo.")
+            return
+        number = self.order.travellers[0].get("card_number")
+        if not number:
+            self.say("Escribe en Chrome el número de familia numerosa y guarda. Después pulsa Buscar billetes y sigo yo.")
+            return
+        try:
+            self.until(f"return put('documentNumber', {json.dumps(number)});")
+            self.save_family()
+        except ApiChangedError:
+            self.say("No he podido guardar el descuento. Revisa en Chrome el número de familia numerosa y guarda. "
+                     "Después pulsa Buscar billetes y sigo yo.")
+            return
+        self.say("He añadido el descuento de familia numerosa.")
+        self.until("return press(button(/^Buscar billetes/));")
+
+    def save_family(self) -> None:
+        self.until("""return press(shown().find(e => e.tagName === 'BUTTON' && e.id !== 'saveEditButton' &&
+            /^(Guardar|Aplicar|Añadir|Confirmar|Aceptar)/.test((e.innerText || '').trim())));""")
+        self.until("return !pick('documentNumber') && press(pick('saveEditButton'));")
+        self.until("""return !pick('saveEditButton') && !shown().some(e => !e.children.length &&
+            e.textContent.trim() === 'Sin descuentos');""")
 
     def family(self, card: str) -> None:
         person = self.order.travellers[0]
