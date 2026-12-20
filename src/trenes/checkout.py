@@ -551,15 +551,41 @@ class Renfe(Guide):
     def payment(self) -> bool:
         try:
             self.until("return !!pick('payment-continue-button');")
-            self.review()
+            right = self.review()
             self.traveller()
             self.buyer()
+            if right and self.order.travellers[0].get("document"):
+                self.accept()
+                return True
         except ApiChangedError as error:
             self.say(f"{error.message} Completa los datos que faltan en Chrome.")
         self.say("Revisa los datos, acepta las condiciones y paga tú en Chrome.")
         return True
 
-    def review(self) -> None:
+    def accept(self) -> None:
+        self.until("""
+            const box = () => deep().find(e => e.tagName === 'INPUT' && e.id === 'error-terms');
+            if (!box()) return false;
+            if (!box().checked) { box().click(); await rest(500); }
+            if (!box().checked) {
+              press(deep().find(e => e.tagName === 'LABEL' && e.htmlFor === 'error-terms'));
+              await rest(500);
+            }
+            return box().checked;""")
+        self.say("He aceptado las condiciones de Renfe.")
+        if not self.ask("""return !!button(/^Pagar con Tarjeta$/) &&
+                /^Accede$/.test((pick('Login')?.innerText || '').trim());"""):
+            self.say("Elige cómo pagar y paga tú en Chrome.")
+            return
+        self.until("return press(pick('payment-continue-button'));")
+        try:
+            self.until("return !location.pathname.endsWith('/review-and-pay');")
+        except ApiChangedError:
+            self.say("Renfe no ha abierto la pasarela de pago. Mira qué pide la página en Chrome.")
+            return
+        self.say("Ya estás en la pasarela de pago. Escribe tu tarjeta y paga tú en Chrome.")
+
+    def review(self) -> bool:
         leg = self.order.legs[self.way]
         text = " ".join((self.ask("return words(document.body);") or "").split())
         total = total_of(text)
@@ -571,6 +597,8 @@ class Renfe(Guide):
                      "Revísalo antes de pagar.")
         else:
             self.say(f"El tren y el total están bien: {euros(total)}.")
+            return True
+        return False
 
     def traveller(self) -> None:
         person = self.order.travellers[0]

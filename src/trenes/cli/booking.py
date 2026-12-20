@@ -22,7 +22,9 @@ from .profiles import ask_missing
 
 STATE_INPUT = {"pagado": "paid", "fallido": "failed", "dudoso": "unknown", "paid": "paid", "failed": "failed",
                "unknown": "unknown"}
-OUIGO_TERMS = "https://www.ouigo.com/es/condiciones-generales-de-venta-ouigo"
+TERMS = {"ouigo": "https://www.ouigo.com/es/condiciones-generales-de-venta-ouigo",
+         "renfe": "Condiciones Generales de Viajeros, Condiciones Generales de la Venta y Política de privacidad "
+                  "(están en renfe.com)"}
 CONTACT = {"ouigo": ("email", "phone"), "renfe": ("email", "phone", "document_type", "document")}
 
 
@@ -68,9 +70,10 @@ def buy(name: PlanName, trip: OneTrip = None,
         show_plan(doc)
         amount = sum(bk["total_cents"] for _, bk in work)
         guess = any(planner.is_estimated(t, bk) for t, bk in work)
-        if not link_only and not no_wait and any(
-                bk["operator"] == "ouigo" and purchase.can_guide(doc, t, bk) for t, bk in work):
-            out.print(f"Si sigues, acepto por ti las condiciones de Ouigo: {OUIGO_TERMS}", soft_wrap=True)
+        if not link_only and not no_wait:
+            for operator in dict.fromkeys(bk["operator"] for t, bk in work if purchase.can_guide(doc, t, bk)):
+                out.print(f"Si sigues, acepto por ti las condiciones de {operator.capitalize()}: {TERMS[operator]}",
+                          soft_wrap=True)
         if not yes and not confirm(
                 f"¿Abrir {len(work)} compra{'s' * (len(work) != 1)} por {euros(amount, guess)}? Pagas en cada web"):
             return

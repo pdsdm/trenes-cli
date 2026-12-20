@@ -125,6 +125,7 @@ NEXT = ("press(button(/^Buscar billetes/))", "press(pick('buttonSummaryId'))", "
 class RenfeShop:
     def __init__(self, text="9 de febrero · 06:27 - 09:50 Total Precio total 31,12€ 31,12 €", user=()):
         self.paths, self.text, self.user, self.scripts = list(RENFE), text, user, []
+        self.session = False
 
     def ask(self, script):
         script = script.removeprefix(checkout.DEEP)
@@ -134,6 +135,8 @@ class RenfeShop:
                 self.paths.pop(0)
             return path
         self.scripts.append(script)
+        if "pick('Login')" in script:
+            return not self.session
         if "words(document.body)" in script:
             return self.text
         if "const wrong" in script or "const kind" in script:
@@ -154,12 +157,27 @@ def renfe(shop, person=DNI, total=3112, extras=(), seat=None, card=None):
     return done, " ".join(said), "\n".join(shop.scripts)
 
 
-def test_renfe_fills_the_data_and_never_accepts_or_pays():
+def test_renfe_fills_the_data_and_opens_the_payment_gateway():
     done, said, scripts = renfe(RenfeShop())
-    assert done and "están bien: 31,12" in said and "paga tú" in said
+    assert done and "están bien: 31,12" in said and "pasarela de pago. Escribe tu tarjeta y paga tú" in said
     assert "|03063|" in scripts and "|2027-02-09T06:27|" in scripts and "00000000T" in scripts and "0021" in scripts
-    assert "error-terms" not in scripts and "press(pick('payment-continue-button'))" not in scripts
+    assert "error-terms" in scripts and "press(pick('payment-continue-button'))" in scripts
+    assert not re.search(r"cardNumber|cvv|cvc", scripts, re.I)
     assert "seat-card-button" not in scripts
+
+
+@pytest.mark.parametrize("person, total", [(ANA, 3112), (DNI, 3000)])
+def test_renfe_never_accepts_with_missing_data_or_another_price(person, total):
+    done, said, scripts = renfe(RenfeShop(), person=person, total=total)
+    assert done and "acepta las condiciones y paga tú" in said
+    assert "error-terms" not in scripts and "press(pick('payment-continue-button'))" not in scripts
+
+
+def test_renfe_leaves_the_button_to_a_user_with_a_session():
+    shop = RenfeShop()
+    shop.session = True
+    done, said, scripts = renfe(shop)
+    assert done and "Elige cómo pagar" in said and "press(pick('payment-continue-button'))" not in scripts
 
 
 def test_renfe_picks_the_seat_in_the_chosen_coach():

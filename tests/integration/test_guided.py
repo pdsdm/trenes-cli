@@ -69,6 +69,7 @@ def test_renfe_is_guided_for_one_adult_one_way(guided):
     renfe_plan()
     result = call("comprar", "feb", "--viaje", "1", input="s\nana@example.com\n600000000\ndni\n00000000T\nn\n")
     assert "Renfe pide el email, el teléfono y el documento" in flat(result)
+    assert "acepto por ti las condiciones de Renfe" in flat(result)
     (order,) = guided["orders"]
     leg = order.legs["out"]
     assert (leg.leaves, leg.arrives, order.total_cents) == ("18:00", "21:00", 6000) and guided["opened"] == []
