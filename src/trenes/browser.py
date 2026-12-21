@@ -208,8 +208,8 @@ class Session(Browser):
             self._tab.add_handler(cdp.network.LoadingFinished, self._finished)
             await self._tab.send(cdp.network.enable())
         except Exception:
-            raise UpstreamError(f"Para buscar en {self.name} hace falta Google Chrome. "
-                                "Chrome no ha arrancado.") from None
+            raise UpstreamError(f"Para buscar en {self.name} hace falta Google Chrome. Chrome no ha arrancado. "
+                                f"Si hay otra ventana de Chrome de {self.name} abierta, ciérrala.") from None
         return self._driver
 
     async def _sent(self, event) -> None:
