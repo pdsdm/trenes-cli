@@ -5,6 +5,12 @@ import pytest
 from trenes.cli import common
 from trenes.cli import iryo as iryo_cli
 from trenes.planning import planner
+from trenes.storage import quota
+
+
+@pytest.fixture(autouse=True)
+def small_iryo_limit(monkeypatch):
+    monkeypatch.setattr(quota, "LIMIT", 12)
 
 
 @pytest.fixture

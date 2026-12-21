@@ -6,7 +6,7 @@ from threading import Lock
 from trenes.core.errors import TrenesError
 from trenes.storage import cache, store
 
-LIMIT = 12
+LIMIT = 300
 PERIOD = timedelta(minutes=30)
 
 _guard = Lock()
