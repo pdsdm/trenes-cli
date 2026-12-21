@@ -43,6 +43,14 @@ Guarda los datos de quien viaja. La CLI usa su descuento en los planes:
 ```sh
 trenes personas añadir ana --nombre Ana --apellidos "García López" --descuento familia-general
 trenes personas completar ana
+trenes personas añadir leo --nombre Leo --apellidos "García López" --nacimiento 01/06/2024
+```
+
+Con la fecha de nacimiento, la CLI sabe si cada persona es adulto, niño (4 a 13 años) o bebé (0 a 3 años) el día del viaje. Un niño o un bebé no necesita documento. Para buscar sin personas guardadas, usa `--ninos` y `--bebes`:
+
+```sh
+trenes buscar Madrid Barcelona -d viernes --adultos 2 --ninos 1 --bebes 1
+trenes plan Madrid Barcelona --ida viernes@tarde --mes febrero --para ana,leo --nombre familia
 ```
 
 `completar` pregunta el email, el teléfono, la fecha de nacimiento, el documento y el carné de descuento. Son opcionales. La compra guiada de Ouigo usa el email y el teléfono. Las de Renfe e Iryo usan también el documento. Con familia numerosa, las dos usan el documento, la comunidad y el número del carné.
@@ -104,7 +112,7 @@ Después pide, por ejemplo: «Busca trenes a Barcelona todos los viernes de febr
 
 ## Límites
 
-- Solo adultos. Sin niños. El asiento exacto lo eliges en la web.
+- Niños y bebés cuentan en los precios, pero la compra guiada no los rellena. En Iryo y en la web antigua de Renfe, el precio de un niño es una estimación (`≈`). El asiento exacto lo eliges en la web.
 - Un descuento por persona.
 - Una compra admite 9 viajeros.
 - Las condiciones de un operador pueden prohibir la búsqueda automática. Las [condiciones de Ouigo](https://www.ouigo.com/es/condiciones-generales-de-venta-ouigo) prohíben los robots que extraen contenido. Usa `--operadores renfe,iryo` para no consultar Ouigo.

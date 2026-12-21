@@ -40,6 +40,8 @@
 trenes buscar Madrid Barcelona -d 5/2 -r 7/2 --adultos 2 --descuento familia-general,ninguno
 trenes plan Madrid Barcelona --ida viernes@tarde --vuelta domingo@noche --mes febrero \
   --para ana --max 60 --nombre feb
+trenes buscar Madrid Barcelona -d 5/2 --adultos 2 --ninos 1 --bebes 1
+trenes plan Madrid Barcelona --ida viernes --mes febrero --para ana,leo --nombre familia
 trenes ver feb --viaje 2
 trenes editar feb --viaje 2 --vuelta renfe:20:30
 trenes editar feb --viaje 3 --saltar
@@ -48,7 +50,10 @@ trenes marcar feb --viaje 1 --estado pagado --localizador ABC123
 
 - Franjas: `16:00-21:00`, o `madrugada` (00:00-05:59), `mañana` (06:00-13:59), `tarde` (14:00-21:00), `noche` (19:00-23:59) y `cualquiera`. `tarde` y `noche` coinciden de 19:00 a 21:00.
 - Fechas: `2027-02-05`, `5/2`, `viernes`, `hoy`, `mañana`. Meses: `febrero` o `2027-02`.
-- `--max` es por persona y trayecto, con el descuento incluido. `editar` no acepta un tren más caro sin `--sin-maximo`. Esa opción solo quita el límite de precio.
+- Niños y bebés: `--ninos N` (`--children`) y `--bebes N` (`--babies`), en `buscar`, `precios`, `plan` y `cambios`. Un niño tiene de 4 a 13 años y un bebé de 0 a 3 años, el día del viaje. Con `--para`, la CLI calcula el grupo de cada persona con su fecha de nacimiento (`trenes personas añadir leo --nombre Leo --apellidos Pérez --nacimiento 01/06/2024`) y no admite `--ninos` ni `--bebes`. Si una persona cambia de grupo dentro del periodo del plan, la CLI para y pide un periodo más corto. Un niño o un bebé no necesita documento, email ni teléfono guardados. Hace falta al menos un adulto. Las reglas salen de las páginas de [Renfe](https://www.renfe.com/es/es/viajar/prepara-tu-viaje/descuentos/ninos), [Ouigo](https://www.ouigo.com/es/actualidad/como-viajar-con-ninos-consejos-para-viajar-con-ninos-en-tren) e [Iryo](https://agencias.iryo.eu/en/travel/frequent-questions/iryo-train).
+- Precio de niños y bebés: en Ouigo, la CLI manda niños y bebés a la búsqueda y el precio es el de la web. En la web nueva de Renfe manda los niños; los bebés viajan gratis sin plaza y no entran en el precio. En la web antigua de Renfe (antes del 25 de enero de 2027) y en Iryo, la CLI cuenta cada niño como un adulto y marca el precio con `≈`. Los bebés de Iryo no suman al precio. Los descuentos de adultos no se aplican a niños y bebés.
+- Compra: la compra guiada no rellena niños ni bebés. Con ellos, `comprar` abre el enlace y te dice cuántos añadir en la web.
+- `--max` es por persona y trayecto, con el descuento incluido. Cuenta adultos y niños. `editar` no acepta un tren más caro sin `--sin-maximo`. Esa opción solo quita el límite de precio.
 - `--prefiere` es `mejor`, `precio`, `rapido`, `primero` o `ultimo`. `mejor` suma al precio 12 € por hora de viaje y 10 € por transbordo, por persona, y 3 € por cada pago.
 - `--directo` muestra solo trenes sin transbordo.
 - `buscar` oculta una conexión si otro tren es mejor en hora, precio y transbordos. `--todo` la muestra. `--abrir iryo` abre la web del operador. `--iryo` la abre y lee el precio cuando copias la página.

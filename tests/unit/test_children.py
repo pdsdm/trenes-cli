@@ -45,3 +45,12 @@ def test_estimate_leaves_the_child_fare_alone():
                   [Fare("Básico", 6000)])
     discounts.estimate(train, ["familia-general"], False, 1)
     assert train.cheapest.total_cents == 5400 and train.estimated
+
+
+def test_purchase_does_not_guide_children_and_lists_them():
+    from trenes import purchase
+
+    plan = {"people": ["ana"], "adults": 1, "children": 2, "babies": 1}
+    assert not purchase.can_guide(plan, {}, {"operator": "ouigo"})
+    assert purchase.kids_step(plan) == ["Añade 2 niños y 1 bebé."]
+    assert purchase.kids_step({"people": ["ana"], "adults": 1}) == []
