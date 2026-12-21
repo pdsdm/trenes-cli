@@ -68,6 +68,8 @@ dev = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_default_fixture_loop_scope = "function"
+addopts = "-m 'not perf'"
+markers = ["perf: timing measurements, run with pytest -m perf"]
 
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F", "I"]

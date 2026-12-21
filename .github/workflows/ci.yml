@@ -18,6 +18,8 @@ jobs:
       - run: uv run --python ${{ matrix.python }} ruff check
       - run: uv run --python ${{ matrix.python }} mypy
       - run: uv run --python ${{ matrix.python }} pytest -q -rs
+      - if: matrix.os == 'ubuntu-latest' && matrix.python == '3.14'
+        run: uv run --python ${{ matrix.python }} pytest -q -m perf
       - run: uv build
       - run: uv tool install --python ${{ matrix.python }} dist/*.whl
       - run: trenes estaciones Barcelona

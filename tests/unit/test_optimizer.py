@@ -228,6 +228,7 @@ def big_plan(shape):
     return plan_of(*trips)
 
 
+@pytest.mark.perf
 @pytest.mark.parametrize("shape", ["random", "correlated", "convex"])
 def test_a_month_of_daily_trips_is_fast(shape):
     plan = big_plan(shape)
@@ -299,6 +300,7 @@ def test_return_that_leaves_when_the_outbound_arrives_is_refused():
     assert item["bookings"][0]["trains"]["out"].endswith("08:00")
 
 
+@pytest.mark.perf
 def test_choice_for_a_month_is_fast():
     plan = big_plan("random")
 
