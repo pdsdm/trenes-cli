@@ -63,6 +63,8 @@ trenes plan Madrid Barcelona --ida viernes@tarde --vuelta domingo@noche --mes fe
 trenes interfaz feb
 ```
 
+`trenes` sin argumentos abre la misma pantalla en una terminal. En la lista de planes, `n` busca trenes. `g` guarda la búsqueda como plan. Dentro de un plan, `p` sale y ejecuta `trenes comprar`.
+
 Algunos comandos también tienen nombres en inglés:
 
 ```sh
