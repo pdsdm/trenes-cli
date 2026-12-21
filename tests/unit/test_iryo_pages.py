@@ -70,6 +70,9 @@ class Pages:
         for name in re.findall(r'"((?:ilsa|input)-[\w-]+)": ', body):
             if not self.dom.has("id", name):
                 found.append(name)
+        for side, word in re.findall(r'addon\("(\w+)", "([^"]+)"\)', body):
+            if not (self.dom.has_match("data-qa", rf"^button-add{side}bound\d") and self.dom.has_match("text", word)):
+                found.append(f"addon {word}")
         for name in re.findall(r'"id": "([^"]+)", "label"', body):
             if not self.dom.has("data-qa", f"{name}-button"):
                 found.append(name)
@@ -79,6 +82,8 @@ class Pages:
         for name in re.findall(r"getElementById\('([^']+)'\)", body):
             if not self.dom.has("id", name):
                 found.append(name)
+        if 'button[aria-label^="Asiento "]' in body and not self.dom.has_match("aria-label", r"^Asiento \d+[A-D]$"):
+            found.append("seat")
         if "next()" in body and not self.dom.button(r"CONTINUAR|IR A PAGO"):
             found.append("next")
         cell = re.search(r'select-travel-(\w+)Schedule-cell\\?"\]\[data-qa\*=\\?"_(\w+)-\\?"\]'
@@ -113,15 +118,15 @@ class Pages:
         return True
 
 
-def play(pages, travellers=(ANA,), cents=1810, legs=None, discounts=(), kids=()):
+def play(pages, travellers=(ANA,), cents=1810, legs=None, discounts=(), kids=(), extras=None, seat=None):
     said, clock = [], iter(range(10**6))
-    order = Order(list(travellers), cents, [], legs=legs or {"out": LEG}, discounts=list(discounts), kids=list(kids))
+    order = Order(list(travellers), cents, [], extras or {}, legs=legs or {"out": LEG}, discounts=list(discounts), kids=list(kids), seat=seat)
     done = Iryo(pages, order, said.append, lambda seconds: None, lambda: next(clock)).run()
     return done, said
 
 
 def test_every_iryo_fixture_is_used():
-    used = {name for _, name in STEPS} | {"passengers-2", "picker-back", "seating-round", "payment-round", "passengers-family", "passengers-kids"}
+    used = {name for _, name in STEPS} | {"passengers-2", "picker-back", "seating-round", "payment-round", "passengers-family", "passengers-kids", "addons-infinita", "seating-seats"}
     assert used == {path.stem for path in FOLDER.glob("*.html")}
 
 
@@ -161,6 +166,23 @@ def test_iryo_fills_the_family_card_and_the_region_of_each_traveller():
     assert '"ilsa-passenger-0-FAMdiscountCardId": "12345678"' in fill
     assert '"ilsa-passenger-0-birthDate": "01/01/1985"' in fill
     assert '"label": "Comunidad de Madrid"' in fill and f'"label": {json.dumps("Cataluña")}' in fill
+
+
+def test_iryo_adds_the_pet_on_the_addons_page():
+    pages = Pages([STEPS[0], STEPS[1], ("/es/booking/addons", "addons-infinita"), *STEPS[3:]])
+    extras = {"out": [{"name": "Mascota", "covers": ["mascota"], "units": 1, "cents": 1000},
+                      {"name": "Maleta grande", "covers": ["maleta"], "units": 1, "cents": 1000}]}
+    done, said = play(pages, extras=extras, cents=3810)
+    assert done and pages.problems == []
+    assert "He añadido: Mascota, Maleta grande." in said
+
+
+def test_iryo_picks_a_seat_on_the_seat_map():
+    pages = Pages([*STEPS[:4], ("/es/booking/seating", "seating-seats"), STEPS[5]])
+    extras = {"out": [{"name": "Selección de asiento", "covers": ["asiento"], "units": 1, "cents": 500}]}
+    done, said = play(pages, extras=extras, cents=2310, seat="ventana")
+    assert done and pages.problems == []
+    assert "He elegido un asiento de ventana." in said
 
 
 def test_iryo_fills_a_child_and_a_baby():

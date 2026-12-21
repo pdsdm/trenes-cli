@@ -923,6 +923,7 @@ class Renfe(Guide):
 
 IRYO_REGIONS = {"Asturias": "Principado de Asturias", "Baleares": "Islas Baleares", "Canarias": "Islas Canarias",
                 "Madrid": "Comunidad de Madrid", "Murcia": "Región de Murcia", "Navarra": "Comunidad Foral Navarra"}
+IRYO_ADDONS = {"mascota": "Mascota", "maleta": "Maleta"}
 IRYO_PRODUCTS = (("infinita bistro", "PI_GRFLEX2"), ("infinita", "PS_CFFLEX2"), ("", "PT_FLEX2"))
 HUMAN_SECONDS = 180
 IRYO = """
@@ -949,6 +950,20 @@ const choose = async (id, label) => {
   option.click();
   await rest(300);
   return (document.getElementById('input-' + id)?.value || button.innerText).includes(label);
+};
+const addon = async (side, word) => {
+  const buttons = [...document.querySelectorAll(`[data-qa^="button-add${side}bound"]`)];
+  for (const holder of buttons) {
+    let box = holder;
+    while (box.parentElement && box.parentElement.querySelectorAll(`[data-qa^="button-add${side}bound"]`).length === 1) box = box.parentElement;
+    if (!new RegExp(word, 'i').test(box.innerText)) continue;
+    const button = holder.querySelector('button');
+    if (!button || !/^a[ñn]adir$/i.test(button.innerText.trim())) return false;
+    button.click();
+    await rest(1200);
+    return /quitar/i.test(box.innerText);
+  }
+  return false;
 };
 const reject = [...document.querySelectorAll('button')].find(b => seen(b) && b.innerText.trim() === 'RECHAZAR TODAS');
 if (reject) reject.click();
@@ -1016,13 +1031,27 @@ class Iryo(Guide):
             self.until("return !!document.querySelector('[data-qa^=\"select-travel-inSchedule-cell\"]');")
 
     def addons(self) -> None:
-        if wanted := [e for way in self.order.extras.values() for e in way]:
-            names = ", ".join(dict.fromkeys(e["name"] for e in wanted))
-            self.say(f"Añade en Chrome: {names}. Después pulsa CONTINUAR y sigo yo.")
-            return
         self.until("return !!next();")
+        added: list[str] = []
+        by_hand: list[str] = []
+        for position, key in enumerate(self.order.legs or {"out": None}):
+            side = "in" if position else "out"
+            for extra in self.order.extras.get(key, []):
+                if not extra.get("cents") or "asiento" in extra["covers"]:
+                    continue
+                word = next((IRYO_ADDONS[code] for code in extra["covers"] if code in IRYO_ADDONS), None)
+                if word and extra.get("units", 1) == 1 and self.ask(f"return await addon({json.dumps(side)}, {json.dumps(word)});"):
+                    added.append(extra["name"])
+                else:
+                    by_hand.append(extra["name"])
+        if added:
+            self.say(f"He añadido: {', '.join(dict.fromkeys(added))}.")
+        if by_hand:
+            self.say(f"Añade en Chrome: {', '.join(dict.fromkeys(by_hand))}. Después pulsa CONTINUAR y sigo yo.")
+            return
         self.ask("next().click(); return true;")
-        self.say("Sin extras: he pulsado CONTINUAR.")
+        if not added:
+            self.say("Sin extras: he pulsado CONTINUAR.")
 
     def passengers(self) -> None:
         person = self.order.travellers[0]
@@ -1069,25 +1098,17 @@ class Iryo(Guide):
             else:
                 types.append({"id": f"{prefix}documentType", "label": "Menor no documentado"})
         self.until("return !!document.getElementById('ilsa-purchaser-email') && !!next();")
-        wrong = self.ask(f"""
-            const wrong = [];
-            for (const {{id, label}} of {json.dumps(types)}) if (!await choose(id, label)) wrong.push(id);
-            wrong.push(...Object.entries({json.dumps(values)}).filter(([id, value]) => !put(id, value)).map(([id]) => id));
-            qa('ilsa-passenger-who-travels-PUR')?.click();
-            await rest(800);
-            const terms = document.getElementById('ilsa-purchaser-terms-and-policy');
-            if (terms && !terms.checked) terms.click();
-            for (const radio of document.querySelectorAll('[id^="ilsa-passenger-radio-special-requests-no-"]')) radio.click();
-            await rest(300);
-            for (const {{id, label}} of {json.dumps(family)}) if (!await choose(id, label)) wrong.push(id);
-            if (!terms || !terms.checked) wrong.push('terms');
-            return wrong;""")
+        self.sleep(2)
+        wrong = self.fill(values, types, family)
+        if wrong:
+            self.sleep(2)
+            wrong = self.fill(values, types, family)
         summary = self.ask("return document.querySelector('.ilsa-travel-summary')?.innerText || '';")
         shown = replace(self.order, legs=dict(list(self.order.legs.items())[:1]), kids=[])
         if isinstance(summary, str) and (problem := cart_problem(summary, shown)):
             self.say(f"ATENCIÓN: {problem} Revísalo antes de pagar.")
         total = self.total()
-        if total != self.order.total_cents:
+        if total != self.order.total_cents - self.seats_cents():
             if self.order.kids:
                 self.say(f"El total de Iryo con niños es {euros(total)}. El plan tenía una estimación.")
             else:
@@ -1112,6 +1133,28 @@ class Iryo(Guide):
                 pass
         self.say("Iryo no ha aceptado los datos. Revísalos y pulsa CONTINUAR en Chrome. Después sigo yo.")
 
+    def fill(self, values: dict[str, str], types: list[dict], family: list[dict]) -> list[str]:
+        return self.ask(f"""
+            const wrong = [];
+            for (const {{id, label}} of {json.dumps(types)}) if (!await choose(id, label)) wrong.push(id);
+            wrong.push(...Object.entries({json.dumps(values)}).filter(([id, value]) => !put(id, value)).map(([id]) => id));
+            qa('ilsa-passenger-who-travels-PUR')?.click();
+            await rest(800);
+            const terms = document.getElementById('ilsa-purchaser-terms-and-policy');
+            if (terms && !terms.checked) terms.click();
+            for (const radio of document.querySelectorAll('[id^="ilsa-passenger-radio-special-requests-no-"]')) radio.click();
+            await rest(300);
+            for (const {{id, label}} of {json.dumps(family)}) if (!await choose(id, label)) wrong.push(id);
+            for (const [id, value] of Object.entries({json.dumps(values)})) {{
+              const e = document.getElementById(id);
+              if (e && !e.disabled && e.value !== value && !wrong.includes(id)) wrong.push(id);
+            }}
+            if (!terms || !terms.checked) wrong.push('terms');
+            return wrong;""") or []
+
+    def seats_cents(self) -> int:
+        return sum(e.get("cents", 0) for way in self.order.extras.values() for e in way if "asiento" in e["covers"])
+
     def total(self) -> int | None:
         text = self.ask("return document.querySelector('.ilsa-travel-summary__priceNumber')?.innerText || '';")
         found = isinstance(text, str) and re.search(r"(\d[\d.]*)\s*,\s*(\d{2})", text)
@@ -1119,10 +1162,36 @@ class Iryo(Guide):
 
     def seats(self) -> None:
         self.until("return !!next();")
+        paid = [e["name"] for way in self.order.extras.values() for e in way if "asiento" in e["covers"] and e.get("cents")]
+        if paid:
+            letters = SEATS.get(self.order.seat or "")
+            if letters and len(self.order.travellers) + len(self.order.kids) == 1 and self.pick_seats(letters):
+                self.say(f"He elegido un asiento de {self.order.seat}.")
+                self.ask("next().click(); return true;")
+                return
+            self.say(f"Elige el asiento en Chrome ({', '.join(dict.fromkeys(paid))}) y pulsa IR A PAGO. Después sigo yo.")
+            return
         self.ask("next().click(); return true;")
         self.say("Sin elegir asiento: Iryo te da uno gratis. He pulsado IR A PAGO.")
 
+    def pick_seats(self, letters: str) -> bool:
+        for position in range(len(self.order.legs) or 1):
+            if not self.ask(f"""
+                if ({position}) {{ qa('seating-tabs-01-{position}')?.click(); await rest(1000); }}
+                const seat = [...document.querySelectorAll('button[aria-label^="Asiento "]')].find(b =>
+                  b.classList.contains('ilsa-seat--enabled') && !b.classList.contains('ilsa-seat--selected')
+                  && {json.dumps(letters)}.includes(b.getAttribute('aria-label').slice(-1)));
+                if (!seat) return false;
+                seat.click();
+                await rest(1200);
+                return seat.classList.contains('ilsa-seat--selected');"""):
+                return False
+        return True
+
     def payment(self) -> bool:
+        if self.seats_cents() and not self.order.kids and (total := self.total()) != self.order.total_cents:
+            self.say(f"ATENCIÓN: la página suma {euros(total)} y esperaba {euros(self.order.total_cents)}. "
+                     "Revísalo antes de pagar.")
         self.say("Ya estás en el pago de Iryo. Elige cómo pagar y paga tú en Chrome.")
         return True
 

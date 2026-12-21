@@ -9,9 +9,9 @@ from trenes import checkout
 
 
 class Page:
-    def __init__(self, paths, total="36,45 €", wrong=(), picks=1):
+    def __init__(self, paths, total="36,45 €", wrong=(), picks=1, paid=None):
         self.paths, self.total, self.wrong, self.scripts = list(paths), total, list(wrong), []
-        self.picks = picks
+        self.picks, self.paid = picks, paid
         self.summary = True
 
     def ask(self, script):
@@ -23,7 +23,7 @@ class Page:
         if "ilsa-travel-summary')?.innerText" in script:
             return self.summary
         if "priceNumber" in script:
-            return self.total
+            return self.paid if self.paid and self.paths[0].endswith("payment") else self.total
         if "filter(([id, value]) => !put(id, value))" in script:
             return self.wrong
         if "card.parentElement" in script:
@@ -130,12 +130,51 @@ def test_iryo_guides_a_return_leg_booked_alone():
     assert done and said[0].startswith("He elegido el tren de las 06:09")
 
 
-def test_iryo_extras_are_left_to_the_user():
+def test_iryo_adds_the_pet_and_the_suitcase_and_continues():
+    extras = [{"name": "Mascota", "covers": ["mascota"], "units": 1, "cents": 1000},
+              {"name": "Maleta grande", "covers": ["maleta"], "units": 1, "cents": 1000}]
     page = Page(FLOW)
-    done, said = run(page, order(extras=[{"name": "Mascota", "covers": ["mascota"]}]))
-    assert not done and page.paths[0] == "/es/booking/addons"
-    assert "Añade en Chrome: Mascota. Después pulsa CONTINUAR y sigo yo." in said
+    done, said = run(page, order(extras=extras))
+    assert done
+    assert "He añadido: Mascota, Maleta grande." in said
+    assert any('addon("out", "Mascota")' in s for s in page.scripts)
+    assert any('addon("out", "Maleta")' in s for s in page.scripts)
 
+
+def test_iryo_does_not_touch_the_extras_that_the_fare_includes():
+    page = Page(FLOW)
+    done, said = run(page, order(extras=[{"name": "Mascota", "covers": ["mascota"], "units": 1, "cents": 0}]))
+    assert done and not any("addon(" in s for s in page.scripts)
+    assert "Sin extras: he pulsado CONTINUAR." in said
+
+
+def test_iryo_leaves_to_the_user_the_extras_it_cannot_add():
+    page = Page(FLOW)
+    extras = [{"name": "Menú de mercado", "covers": ["comida"], "units": 1, "cents": 1200},
+              {"name": "Mascota", "covers": ["mascota"], "units": 2, "cents": 2000}]
+    done, said = run(page, order(extras=extras))
+    assert not done and page.paths[0] == "/es/booking/addons"
+    assert "Añade en Chrome: Menú de mercado, Mascota. Después pulsa CONTINUAR y sigo yo." in said
+
+
+def test_iryo_adds_the_extras_of_the_return_trip_in_its_own_side():
+    made = order()
+    made.legs["back"] = checkout.Leg("iryo", date(2027, 2, 11), "16:12", "18:08", "Inicial")
+    made.extras = {"out": [], "back": [{"name": "Mascota", "covers": ["mascota"], "units": 1, "cents": 1000}]}
+    page = Page(FLOW, picks=2)
+    done, said = run(page, made)
+    assert done and any('addon("in", "Mascota")' in s for s in page.scripts)
+    assert not any('addon("out"' in s for s in page.scripts)
+
+
+def test_iryo_tells_when_an_extra_is_not_on_the_page():
+    class Absent(Page):
+        def ask(self, script):
+            return False if "addon(" in script else super().ask(script)
+
+    extras = [{"name": "Mascota", "covers": ["mascota"], "units": 1, "cents": 1000}]
+    done, said = run(Absent(FLOW), order(extras=extras))
+    assert not done and "Añade en Chrome: Mascota. Después pulsa CONTINUAR y sigo yo." in said
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="node is not installed")
@@ -159,13 +198,6 @@ def test_iryo_picks_both_trains_of_a_round_trip():
     assert any("select-travel-outSchedule-cell" in s and "-06:09" in s for s in page.scripts)
     assert any("select-travel-inSchedule-cell" in s and "-16:12" in s for s in page.scripts)
     assert not any("ATENCIÓN" in s for s in said)
-
-
-def test_iryo_lists_the_extras_of_both_ways_once():
-    made = order(extras=[{"name": "Mascota", "covers": ["mascota"]}])
-    made.extras["back"] = [{"name": "Mascota", "covers": ["mascota"]}]
-    done, said = run(Page(FLOW), made)
-    assert not done and "Añade en Chrome: Mascota. Después pulsa CONTINUAR y sigo yo." in said
 
 
 def test_iryo_asks_for_the_family_data_that_is_missing():
@@ -198,3 +230,47 @@ def test_iryo_counts_the_kids_in_the_message_and_does_not_warn_about_the_estimat
     assert "He rellenado los datos de los 2 viajeros y he aceptado las condiciones de Iryo." in said
     assert any(s.startswith("El total de Iryo con niños es 36,45") for s in [x.replace("\xa0", " ") for x in said])
     assert not any("ATENCIÓN" in s for s in said)
+
+
+def seat_extra(cents=500):
+    return [{"name": "Selección de asiento", "covers": ["asiento"], "units": 1, "cents": cents}]
+
+
+def test_iryo_picks_a_window_seat_when_asked():
+    made = order(extras=seat_extra())
+    made.seat = "ventana"
+    made.total_cents = 4145
+    page = Page(FLOW, total="36,45 €", paid="41,45 €")
+    done, said = run(page, made)
+    assert done and "He elegido un asiento de ventana." in said
+    assert any('"AD".includes' in s for s in page.scripts)
+    assert not any("ATENCIÓN" in s for s in said)
+
+
+def test_iryo_picks_the_seat_of_each_way_in_a_round_trip():
+    made = order(extras=seat_extra())
+    made.legs["back"] = checkout.Leg("iryo", date(2027, 2, 11), "16:12", "18:08", "Inicial")
+    made.seat = "pasillo"
+    made.total_cents = 4145
+    page = Page(FLOW, picks=2, total="36,45 €", paid="41,45 €")
+    done, said = run(page, made)
+    assert done
+    script = next(s for s in page.scripts if '"BC".includes' in s)
+    assert "seating-tabs-01-0" in script and "seating-tabs-01-1" not in script
+    assert sum('"BC".includes' in s for s in page.scripts) == 2
+
+
+def test_iryo_leaves_the_seat_to_the_user_when_no_side_is_chosen():
+    page = Page(FLOW)
+    made = order(extras=seat_extra())
+    done, said = run(page, made)
+    assert not done and page.paths[0] == "/es/booking/seating"
+    assert "Elige el asiento en Chrome (Selección de asiento) y pulsa IR A PAGO. Después sigo yo." in said
+
+
+def test_iryo_warns_when_the_payment_total_is_not_the_one_of_the_plan():
+    made = order(extras=seat_extra())
+    made.seat = "ventana"
+    made.total_cents = 4145
+    done, said = run(Page(FLOW, total="36,45 €", paid="50,00 €"), made)
+    assert done and any(s.replace("\xa0", " ").startswith("ATENCIÓN: la página suma 50,00 €") for s in said)
