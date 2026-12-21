@@ -198,10 +198,10 @@ def contact_ready(doc: Plan, operator: str) -> bool:
                 store.save_people(data)
     if operator == "renfe":
         for other, card in list(zip(doc["people"], purchase.renfe_cards(doc)))[1:]:
-            fields = ("birth", "region", "card_number") if card in discounts.FAMILY else ("card_number",) if card else ()
-            if fields and any(f.key in fields for f in people.missing(data[other])):
+            wanted = ("birth", "region", "card_number") if card in discounts.FAMILY else ("card_number",) if card else ()
+            if wanted and any(f.key in wanted for f in people.missing(data[other])):
                 out.print(f"Renfe pide los datos del descuento de {escape(data[other]['name'])}.")
-                data[other] = ask_missing(data[other], fields)
+                data[other] = ask_missing(data[other], wanted)
                 store.save_people(data)
     if operator in ("renfe", "iryo"):
         for other in doc["people"][1:]:
