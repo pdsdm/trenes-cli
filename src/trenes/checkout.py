@@ -823,7 +823,10 @@ class Iryo(Guide):
         if total != self.order.total_cents:
             self.say(f"ATENCIÓN: la página suma {euros(total)} y esperaba {euros(self.order.total_cents)}. "
                      "Revísalo antes de pagar.")
-        if wrong or not document:
+        others = [person["name"] for person in self.order.travellers[1:]]
+        if others:
+            self.say(f"Escribe en Chrome los datos de los demás viajeros: {', '.join(others)}.")
+        if wrong or not document or others:
             if not document:
                 self.say("Escribe en Chrome el tipo y el número de documento del comprador.")
             self.say("Revisa los datos y pulsa CONTINUAR en Chrome. Después sigo yo.")

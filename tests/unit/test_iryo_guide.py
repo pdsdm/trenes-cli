@@ -88,6 +88,18 @@ def test_iryo_warns_when_the_summary_has_another_date():
     assert any(s.startswith("ATENCIÓN: La fecha del carrito") for s in said)
 
 
+def test_iryo_fills_the_buyer_and_leaves_the_other_travellers_to_the_user():
+    page = Page(FLOW)
+    made = order()
+    made.travellers.append({"name": "Luis", "surname": "Pérez", "email": "l@example.com", "phone": "611111111"})
+    made.total_cents = 3645
+    done, said = run(page, made)
+    assert not done and page.paths[0] == "/es/booking/passengers"
+    assert "Escribe en Chrome los datos de los demás viajeros: Luis." in said
+    assert any('"ilsa-purchaser-documentNumber": "12345678Z"' in s for s in page.scripts)
+    assert not any("next().click()" in s for s in page.scripts if "ilsa-purchaser-email" in s)
+
+
 def test_iryo_extras_are_left_to_the_user():
     page = Page(FLOW)
     done, said = run(page, order(extras=[{"name": "Mascota", "covers": ["mascota"]}]))
