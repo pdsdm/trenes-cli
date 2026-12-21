@@ -11,6 +11,7 @@ from trenes import checkout
 class Page:
     def __init__(self, paths, total="36,45 €", wrong=()):
         self.paths, self.total, self.wrong, self.scripts = list(paths), total, list(wrong), []
+        self.summary = True
 
     def ask(self, script):
         if script == "return location.pathname;":
@@ -18,6 +19,8 @@ class Page:
         self.scripts.append(script)
         if "document.title" in script:
             return False
+        if "ilsa-travel-summary')?.innerText" in script:
+            return self.summary
         if "priceNumber" in script:
             return self.total
         if "filter(([id, value]) => !put(id, value))" in script:
@@ -76,6 +79,13 @@ def test_iryo_without_a_document_stops_at_the_passengers():
 def test_iryo_warns_when_the_total_is_different():
     _, said = run(Page(FLOW, total="40,00 €"), order())
     assert any(s.replace("\xa0", " ").startswith("ATENCIÓN: la página suma 40,00 €") for s in said)
+
+
+def test_iryo_warns_when_the_summary_has_another_date():
+    page = Page(FLOW)
+    page.summary = "7 feb 2027 06:09 1 adulto"
+    _, said = run(page, order())
+    assert any(s.startswith("ATENCIÓN: La fecha del carrito") for s in said)
 
 
 def test_iryo_extras_are_left_to_the_user():

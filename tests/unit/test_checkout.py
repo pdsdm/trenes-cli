@@ -232,3 +232,41 @@ def test_renfe_without_document_is_finished_by_the_user():
                                          ("García de la Torre", ("García", "de la Torre"))])
 def test_surnames(text, parts):
     assert surnames(text) == parts
+
+
+@pytest.mark.parametrize("text, reason", [
+    ("mar 9 feb 06:40 09:45 Total 48€", None), ("9 de febrero 06:40 09:45 Total 48€", None),
+    ("09/02/2027 06:40 09:45 Total 48€", None), ("06:40 09:45 Total 48€", None),
+    ("mié 10 feb 06:40 09:45 Total 48€", "fecha"), ("11/02/2027 06:40 09:45 Total 48€", "fecha"),
+    ("9 feb 06:40 09:45 2 adultos Total 48€", "2 viajeros y tu plan 1"),
+    ("9 feb 1 adulto 06:40 09:45 Total 48€", None)])
+def test_the_basket_date_and_travellers_are_checked(monkeypatch, text, reason):
+    monkeypatch.setattr(checkout, "USER_SECONDS", 50)
+    shop = Shop(ALL[3:], text)
+    done, said = run(shop, legs={"out": LEG})
+    pressed = any("press(byId('e2e_validate-button'))" in s for s in shop.scripts)
+    if reason:
+        assert not done and reason in said and not pressed
+    else:
+        assert done and pressed
+
+
+def test_a_missing_traveller_name_stops_the_basket(monkeypatch):
+    monkeypatch.setattr(checkout, "USER_SECONDS", 50)
+    shop = Shop(ALL[3:], "9 feb Ana 06:40 09:45 Total 96€")
+    done, said = run(shop, travellers=[ANA, {**ANA, "name": "Luis"}], total_cents=9600)
+    assert not done and "faltan estos viajeros: Luis" in said
+
+
+def test_renfe_warns_about_another_date_or_traveller_count():
+    done, said, _ = renfe(RenfeShop("10 de febrero · 06:27 - 09:50 Total Precio total 31,12€"))
+    assert done and "La fecha del carrito no es la de tu plan" in said
+    shop = RenfeShop()
+    real = shop.ask
+
+    def two(script):
+        return 2 if "startsWith('complete-')).length" in script else real(script)
+
+    shop.ask = two
+    done, said, scripts = renfe(shop)
+    assert "pide los datos de 2 viajeros y tu plan tiene 1" in said and "error-terms" not in scripts

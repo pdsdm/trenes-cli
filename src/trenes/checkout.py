@@ -140,6 +140,42 @@ def total_of(text: str) -> int | None:
     return int(whole.replace(".", "")) * 100 + int(cents.ljust(2, "0") or 0)
 
 
+MONTH_WORDS = "|".join(month[:3] for month in MONTHS)
+DATE_SEEN = re.compile(rf"\b\d{{1,2}} (?:de )?(?:{MONTH_WORDS})|\b\d{{1,2}} \d{{1,2}} \d{{4}}\b")
+TRAVELLER_COUNT = re.compile(r"\b(\d+) (?:adultos?|viajeros?|pasajeros?)\b")
+
+
+def date_problem(text: str, order: "Order") -> str | None:
+    plain = normalise(text)
+    if not DATE_SEEN.search(plain):
+        return None
+    for leg in order.legs.values():
+        month = MONTHS[leg.day.month - 1][:3]
+        patterns = (rf"\b0?{leg.day.day} (?:de )?{month}", rf"\b{month}[a-z]* 0?{leg.day.day}\b",
+                    rf"\b0?{leg.day.day} 0?{leg.day.month}\b")
+        if not any(re.search(pattern, plain) for pattern in patterns):
+            return f"La fecha del carrito no es la de tu plan ({leg.day:%d/%m/%Y})."
+    return None
+
+
+def travellers_problem(text: str, order: "Order") -> str | None:
+    wanted = len(order.travellers)
+    plain = normalise(text)
+    counts = {int(n) for n in TRAVELLER_COUNT.findall(plain)}
+    if counts and counts != {wanted}:
+        return f"El carrito tiene {'/'.join(map(str, sorted(counts)))} viajeros y tu plan {wanted}."
+    names = [normalise(person["name"]) for person in order.travellers]
+    shown = [name for name in names if name and re.search(rf"\b{re.escape(name)}\b", plain)]
+    if shown and len(shown) < len(names):
+        absent = [person["name"] for person, name in zip(order.travellers, names) if name not in shown]
+        return f"En el carrito faltan estos viajeros: {', '.join(absent)}."
+    return None
+
+
+def cart_problem(text: str, order: "Order") -> str | None:
+    return date_problem(text, order) or travellers_problem(text, order)
+
+
 class Guide:
     last = "payment"
 
@@ -331,6 +367,8 @@ class Ouigo(Guide):
         total = total_of(text)
         if any(moment not in text for moment in self.order.times):
             self.say("El tren del carrito no coincide con tu plan. No sigo. Revísalo en Chrome.")
+        elif problem := cart_problem(text, self.order):
+            self.say(f"{problem} No sigo. Revísalo en Chrome.")
         elif total != self.order.total_cents:
             self.say(f"El carrito suma {euros(total)} y esperaba {euros(self.order.total_cents)}. "
                      "No sigo. Revísalo en Chrome y pulsa CONFIRMAR si te parece bien.")
@@ -597,8 +635,16 @@ class Renfe(Guide):
         text = " ".join((self.ask("return words(document.body);") or "").split())
         total = total_of(text)
         day = f"{leg.day.day} de {MONTHS[leg.day.month - 1]}"
-        if f"{day} · {leg.leaves} - {leg.arrives}" not in text:
+        forms = self.ask("return shown().filter(e => e.tagName === 'BUTTON' && e.id.startsWith('complete-')).length;")
+        if problem := date_problem(text, self.order):
+            self.say(f"ATENCIÓN: {problem} Revísalo antes de pagar.")
+        elif f"{day} · {leg.leaves} - {leg.arrives}" not in text:
             self.say("ATENCIÓN: el tren de la página no coincide con tu plan. Revísalo antes de pagar.")
+        elif problem := travellers_problem(text, self.order):
+            self.say(f"ATENCIÓN: {problem} Revísalo antes de pagar.")
+        elif isinstance(forms, int) and not isinstance(forms, bool) and forms and forms != len(self.order.travellers):
+            self.say(f"ATENCIÓN: la página pide los datos de {forms} viajeros y tu plan tiene "
+                     f"{len(self.order.travellers)}. Revísalo antes de pagar.")
         elif total is None or abs(total - self.order.total_cents) > (ROUNDING_CENTS if self.order.card else 0):
             self.say(f"ATENCIÓN: la página suma {euros(total)} y esperaba {euros(self.order.total_cents)}. "
                      "Revísalo antes de pagar.")
@@ -744,6 +790,9 @@ class Iryo(Guide):
             await rest(300);
             if (!terms || !terms.checked) wrong.push('terms');
             return wrong;""")
+        summary = self.ask("return document.querySelector('.ilsa-travel-summary')?.innerText || '';")
+        if isinstance(summary, str) and (problem := cart_problem(summary, self.order)):
+            self.say(f"ATENCIÓN: {problem} Revísalo antes de pagar.")
         total = self.total()
         if total != self.order.total_cents:
             self.say(f"ATENCIÓN: la página suma {euros(total)} y esperaba {euros(self.order.total_cents)}. "
