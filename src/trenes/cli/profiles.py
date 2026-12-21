@@ -2,7 +2,7 @@ from typing import Annotated, Optional
 
 import typer
 
-from trenes.core import discounts, people
+from trenes.core import discounts, people, schedule
 from trenes.core.errors import UsageError
 from trenes.core.models import euros
 from trenes.core.plans import Plan
@@ -20,6 +20,8 @@ from .plans import complete_plan, create_plan
 def people_add(person: Annotated[str, typer.Argument(metavar="ALIAS", help="Nombre corto, por ejemplo ana.")],
                name: Annotated[str, typer.Option("--nombre", "--name", prompt="Nombre")],
                surname: Annotated[str, typer.Option("--apellidos", "--surname", prompt="Apellidos")],
+               birth: Annotated[Optional[str], typer.Option(
+                   "--nacimiento", "--birth", help="31/12/2020. Con ella se sabe si es adulto, niño o bebé el día del viaje.")] = None,
                card: Annotated[str, typer.Option("--descuento", "--discount",
                                                  prompt=f"Descuento ({', '.join(discounts.CARDS)} o ninguno)",
                                                  help="familia-general, familia-especial, dorada, estudiante o ninguno")]
@@ -28,8 +30,10 @@ def people_add(person: Annotated[str, typer.Argument(metavar="ALIAS", help="Nomb
     if not name.strip() or not surname.strip():
         raise UsageError("Hacen falta el nombre y los apellidos.")
     data = store.people()
-    data[store.check_name(person)] = people.renamed(data.get(person, {}), name.strip(), surname.strip(),
-                                                    discounts.parse(card))
+    saved = people.renamed(data.get(person, {}), name.strip(), surname.strip(), discounts.parse(card))
+    if birth is not None:
+        saved["birth"] = people.birth(birth)
+    data[store.check_name(person)] = saved
     store.save_people(data)
     print(f"{person} guardado.")
 
@@ -40,7 +44,8 @@ def people_list() -> None:
         print("No hay personas. Añade una con `trenes personas añadir`.")
     for person, data in store.people().items():
         card = discounts.CARDS.get(data.get("card") or "")
-        print(f"{person}: {data['name']} {data['surname']}" + (f", {card.label}" if card else ""))
+        age = {"child": ", niño", "baby": ", bebé"}.get(people.group(data, schedule.today()), "")
+        print(f"{person}: {data['name']} {data['surname']}{age}" + (f", {card.label}" if card else ""))
         if data.get("document"):
             print(f"  {people.DOCUMENTS[data['document_type']]} {people.masked(data['document'])}")
         if absent := people.missing(data):

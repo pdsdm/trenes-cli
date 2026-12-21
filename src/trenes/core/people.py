@@ -12,6 +12,8 @@ LETTERS = "TRWAGMYFPDXBNJZSQVHLCKE"
 REGIONS = ("Andalucía", "Aragón", "Asturias", "Baleares", "Canarias", "Cantabria", "Castilla-La Mancha",
            "Castilla y León", "Cataluña", "Ceuta", "Comunidad Valenciana", "Extremadura", "Galicia", "La Rioja",
            "Madrid", "Melilla", "Murcia", "Navarra", "País Vasco")
+CHILD_FROM = 4
+ADULT_FROM = 14
 EMAIL = re.compile(r"[^@\s]+@[^@\s.]+(\.[^@\s.]+)+")
 
 
@@ -42,6 +44,20 @@ def birth(text: str) -> str:
         if date(1900, 1, 1) <= day < schedule.today():
             return day.isoformat()
     raise UsageError("La fecha de nacimiento no es válida. Usa 31/12/1990 o 1990-12-31.")
+
+
+def age_on(person: dict, day: date) -> int | None:
+    if not person.get("birth"):
+        return None
+    born = date.fromisoformat(person["birth"])
+    return day.year - born.year - ((day.month, day.day) < (born.month, born.day))
+
+
+def group(person: dict, day: date) -> str:
+    age = age_on(person, day)
+    if age is None or age >= ADULT_FROM:
+        return "adult"
+    return "child" if age >= CHILD_FROM else "baby"
 
 
 def document_type(text: str) -> str:
@@ -96,9 +112,14 @@ FIELDS = (
 )
 
 
+ADULT_ONLY = {"email", "phone", "document_type", "document"}
+
+
 def needed(person: dict) -> list[Field]:
     card = person.get("card")
     skip = set() if card in discounts.FAMILY else {"region"} if card else {"region", "card_number"}
+    if group(person, schedule.today()) != "adult":
+        skip |= ADULT_ONLY
     family = {"card_number": "Número del carné de familia numerosa"} if card in discounts.FAMILY else {}
     return [replace(f, label=family.get(f.key, f.label)) for f in FIELDS if f.key not in skip]
 
@@ -109,7 +130,7 @@ def missing(person: dict) -> list[Field]:
 
 def fill(person: dict, values: dict[str, str]) -> dict:
     result = dict(person)
-    allowed = {f.key for f in needed(person)}
+    allowed = {f.key for f in needed(person)} | ADULT_ONLY
     for field in FIELDS:
         if field.key not in values:
             continue
