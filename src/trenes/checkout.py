@@ -281,16 +281,19 @@ def together(kind: str, free: list[str], need: int, letters: str) -> list[str] |
 OUIGO_CONTACT_FIELDS = ("customer.firstName", "customer.lastName", "customer.email", "customer.confirmEmail",
                         "customer.phoneNumber")
 OUIGO_CONTACT_SUBMIT = "e2e_contact-form_submit-button"
+OUIGO_GUEST = "e2e_login-invitation_guest-mode-button"
 
 
 class Ouigo(Guide):
     steps = ("viajeros", "extras", "carrito", "pago")
-    stages = {"journey-package": "viajeros", "contacts": "viajeros", "options": "extras", "seat-map": "extras",
-              "basket": "carrito"}
+    stages = {"call-to-sign-in": "viajeros", "journey-package": "viajeros", "contacts": "viajeros",
+              "options": "extras", "seat-map": "extras", "basket": "carrito"}
 
     def handle(self, path: str) -> None:
         parts = [p for p in path.split("/") if p]
-        if "journey-package" in parts:
+        if "call-to-sign-in" in parts:
+            self.guest()
+        elif "journey-package" in parts:
             self.package(WAYS.get(parts[-1], "out"))
         elif "contacts" in parts:
             self.contacts()
@@ -304,6 +307,10 @@ class Ouigo(Guide):
     def leg(self, way: str) -> Leg | None:
         legs = self.order.legs
         return legs.get(way) or (next(iter(legs.values())) if len(legs) == 1 else None)
+
+    def guest(self) -> None:
+        self.wait(f"return press(byId('{OUIGO_GUEST}'));")
+        self.say("He entrado en Ouigo como invitado.")
 
     def package(self, way: str) -> None:
         leg = self.leg(way)

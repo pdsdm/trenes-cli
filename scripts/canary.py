@@ -12,6 +12,7 @@ from trenes.checkout import (
     DEEP,
     OUIGO_CONTACT_FIELDS,
     OUIGO_CONTACT_SUBMIT,
+    OUIGO_GUEST,
     RENFE_DEPARTURE,
     RENFE_DISCOUNT_FOOTER,
     RENFE_SEARCH_BUTTON,
@@ -59,7 +60,6 @@ PRESS = """(() => {
   if (button) button.click();
   return !!button;
 })()"""
-OUIGO_GUEST = "e2e_login-invitation_guest-mode-button"
 
 
 def refuse_browser():
