@@ -98,6 +98,8 @@ mkdir -p ~/.claude/skills
 cp -r trenes-cli/skills/trenes ~/.claude/skills/
 ```
 
+`trenes mcp` también ofrece la CLI como [servidor MCP](docs/commands.md#servidor-mcp). Instálalo con `uv tool install --with mcp git+https://github.com/pdsdm/trenes-cli`.
+
 Después pide, por ejemplo: «Busca trenes a Barcelona todos los viernes de febrero por menos de 250 €».
 
 ## Límites

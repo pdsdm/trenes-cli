@@ -23,6 +23,7 @@
 | `trenes aconsejar` | Dice si un precio es bajo, normal o caro |
 | `trenes vigilar` | Consulta los precios cada pocas horas y avisa |
 | `trenes interfaz` | Abre los planes en una pantalla interactiva |
+| `trenes mcp` | Inicia el servidor MCP para agentes |
 | `trenes comprar` | Abre cada compra lista para que pagues |
 | `trenes tarifas` | Compara las tarifas de un viaje con los extras que necesitas |
 | `trenes marcar` | Apunta a mano el resultado de una compra |
@@ -198,3 +199,37 @@ Si un viaje necesita dos compras, la CLI comprueba las dos antes de abrir la pri
 Si la CLI no puede comprobar un precio de Iryo, usa el último que tiene. Si tiene más de 12 horas, necesita tu confirmación o una copia nueva.
 
 La CLI apunta cada compra antes de abrir la web. No la abre otra vez hasta que das el resultado.
+
+## Servidor MCP
+
+`trenes mcp` inicia un servidor [MCP](https://modelcontextprotocol.io) por stdio. Necesita el extra `mcp`: `uv tool install --with mcp .` o `uv sync --extra mcp`. Sin él, el comando lo avisa. También se llama `trenes server`.
+
+```json
+{"mcpServers": {"trenes": {"command": "trenes", "args": ["mcp"]}}}
+```
+
+Las herramientas de consulta no cambian nada y devuelven el mismo JSON que `--json`, con los importes en céntimos. Los errores llegan como error de la herramienta, con el mismo tipo y código que la CLI.
+
+| Herramienta | Equivale a |
+|---|---|
+| `search_stations` | `trenes estaciones` |
+| `search_trains` | `trenes buscar` |
+| `monthly_prices` | `trenes precios` |
+| `list_plans` | `trenes planes` |
+| `show_plan` | `trenes ver` |
+| `compare_options` | `trenes comparar` |
+| `check_budget` | `trenes optimizar` sin `--aplicar` |
+| `flexible_alternatives` | `trenes cambios` sin `--aplicar` |
+| `purchase_advice` | `trenes aconsejar` |
+| `fares` | `trenes tarifas`, en texto |
+
+Las herramientas que cambian algo piden `confirm: true`. Sin él devuelven una vista previa y no cambian nada.
+
+| Herramienta | Efecto con `confirm: true` |
+|---|---|
+| `create_plan` | Crea un plan, o lo reemplaza con `replace` |
+| `edit_plan` | Salta un viaje o elige otro tren |
+| `set_alerts` | Instala o quita las consultas periódicas y sus objetivos |
+| `start_purchase` | Devuelve el comando `trenes comprar`. No abre Chrome ni ninguna web |
+
+El usuario ejecuta el comando de `start_purchase` en una terminal y paga en la web del operador.

@@ -57,3 +57,9 @@ Prices in JSON are in cents, for all travellers. `estimated: true` means that th
 - The user pays on the page. Never complete a payment.
 - Ask for the result, then run `trenes marcar feb --viaje 1 --estado pagado --localizador CODE`.
 - If the result is not clear, use `--estado dudoso` and do not open the booking again.
+
+## MCP
+
+- If the MCP server `trenes` is available (`trenes mcp`, needs the `mcp` extra), use its tools in place of the commands. Read-only tools return the same JSON as `--json`, in cents.
+- `create_plan`, `edit_plan`, `set_alerts` and `start_purchase` return a preview until `confirm` is `true`. Show the preview to the user and ask first.
+- `start_purchase` returns the `trenes comprar` command. It opens nothing. Tell the user to run it in a terminal.
