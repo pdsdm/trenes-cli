@@ -323,12 +323,20 @@ def test_renfe_adds_travellers_and_fills_each_form():
     assert "pide los datos" not in said and "esperaba 62,24" in said
 
 
-def test_renfe_leaves_the_discounts_of_several_travellers_to_the_user():
-    shop = RenfeShop(user=("/search",))
-    shop.paths = [RENFE[0], RENFE[-1]]
-    done, said, scripts = renfe(shop, group=PAIR, discounts=["familia-general", None], card="familia-general")
-    assert "Añade en Chrome el descuento de cada viajero: Ana: familia-general, Luis: sin descuento." in said
-    assert "press(button(/^Buscar billetes/))" not in scripts and "familiaNumerosa" not in scripts
+def test_renfe_fills_the_discount_of_each_traveller():
+    family = {"region": "Cataluña", "birth": "1990-03-01", "card_number": "FN-2"}
+    group = [DNI, {**PAIR[1], **family}]
+    done, said, scripts = renfe(RenfeShop(), group=group, discounts=[None, "familia-general"])
+    assert "He añadido el descuento de familia numerosa de Luis." in said
+    assert "startsWith('footer-'))[1]" in scripts and "startsWith('footer-'))[0]" not in scripts
+    assert "put('documentNumber', \"FN-2\")" in scripts
+
+
+def test_renfe_fills_the_golden_card_of_a_traveller():
+    person = {**DNI, "card_number": "123456789"}
+    done, said, scripts = renfe(RenfeShop(), person, card="dorada")
+    assert "He añadido la Tarjeta Dorada." in said
+    assert "put('cardNumber', \"123456789\")" in scripts and "press(pick('tarjetasYPromociones'))" in scripts
 
 
 def test_renfe_stops_at_the_traveller_without_a_document():

@@ -583,53 +583,84 @@ class Renfe(Guide):
         names = [person["name"] for person in self.order.travellers]
         return ", ".join(f"{name}: {card or 'sin descuento'}" for name, card in zip(names, self.order.discounts))
 
-    def discount(self, card: str) -> bool:
+    def person_discounts(self) -> bool:
+        cards = self.order.discounts or [self.order.card]
+        for n, card in enumerate(cards):
+            if card and not self.discount(card, n):
+                return False
+        return True
+
+    def discount(self, card: str, n: int = 0) -> bool:
+        person = self.order.travellers[n]
+        who = f" de {person['name']}" if len(self.order.travellers) > 1 else ""
+        if card == "dorada":
+            return self.golden(n, who)
         if card not in RENFE_FAMILY:
-            self.say("Añade la Tarjeta Dorada en Chrome: «Descuentos, asistencia y extras», «Descuentos, tarjetas y "
-                     "promos». Guarda y pulsa Buscar billetes. Después sigo yo.")
-            return
+            return True
         try:
-            self.family(card)
+            self.family(card, n)
         except ApiChangedError:
-            self.say("Añade en Chrome el descuento de familia numerosa: «Descuentos, asistencia y extras». Guarda y "
-                     "pulsa Buscar billetes. Después sigo yo.")
-            return
-        number = self.order.travellers[0].get("card_number")
+            self.say(f"Añade en Chrome el descuento de familia numerosa{who}: «Descuentos, asistencia y extras». "
+                     "Guarda y pulsa Buscar billetes. Después sigo yo.")
+            return False
+        number = person.get("card_number")
         if not number:
-            self.say("Escribe en Chrome el número de familia numerosa y guarda. Después pulsa Buscar billetes y sigo yo.")
+    def kinds(self) -> list[str]:
+        return ["A"] * (len(self.order.travellers) - 1)
+
+            self.say(f"Escribe en Chrome el número de familia numerosa{who} y guarda. "
+                     "Después pulsa Buscar billetes y sigo yo.")
+        kinds = self.kinds()
             return False
         try:
             self.until(f"return put('documentNumber', {json.dumps(number)});")
-            self.save_family()
+            self.save_family(n)
         except ApiChangedError:
-            self.say("No he podido guardar el descuento. Revisa en Chrome el número de familia numerosa y guarda. "
-                     "Después pulsa Buscar billetes y sigo yo.")
+            self.say(f"No he podido guardar el descuento{who}. Revisa en Chrome el número de familia numerosa y "
+                     "guarda. Después pulsa Buscar billetes y sigo yo.")
             return False
-        self.say("He añadido el descuento de familia numerosa.")
+        self.say(f"He añadido el descuento de familia numerosa{who}.")
         return True
 
-    def person_discounts(self) -> bool:
-        if len(self.order.travellers) > 1:
-            self.say("Añade en Chrome el descuento de cada viajero: "
-                     f"{self.card_list()}. Guarda y pulsa Buscar billetes. Después sigo yo.")
+    def golden(self, n: int, who: str) -> bool:
+        person = self.order.travellers[n]
+        number = person.get("card_number")
+        if not (number and person.get("document")):
+            self.say(f"Añade la Tarjeta Dorada{who} en Chrome: «Descuentos, asistencia y extras», «Descuentos, "
+                     "tarjetas y promos». Guarda y pulsa Buscar billetes. Después sigo yo.")
             return False
-        if self.order.card:
-            return self.discount(self.order.card)
+        try:
+            self.open_person(n)
+            self.until("return press(pick('tarjetasYPromociones'));")
+            self.until("""
+                const box = shown().find(e => e.tagName === 'INPUT' && e.id === 'TD_TDORADA');
+                if (!box) return false;
+                if (!box.checked) { box.click(); await rest(800); }
+                return box.checked;""")
+            self.until(f"""return put('documentType', {json.dumps(RENFE_DOCUMENTS[person["document_type"]])}) &&
+                put('document', {json.dumps(person["document"])}) && put('cardNumber', {json.dumps(number)});""")
+            self.until("return press(pick('promo-submit-button'));")
+            self.until("return !pick('promo-submit-button');")
+            self.until("return press(pick('saveEditButton'));")
+            self.until("return !pick('saveEditButton');")
+        except ApiChangedError:
+            self.say(f"Renfe no ha aceptado la Tarjeta Dorada{who}. Revisa el número en Chrome, guarda y pulsa "
+                     "Buscar billetes. Después sigo yo.")
+            return False
+        self.say(f"He añadido la Tarjeta Dorada{who}.")
         return True
 
-    def save_family(self) -> None:
-        kinds = self.kinds()
+    def open_person(self, n: int) -> None:
+        self.until(f"return press(shown().filter(e => e.tagName === 'BUTTON' && e.id.startsWith('footer-'))[{n}]);")
+
+    def save_family(self, n: int = 0) -> None:
         self.until("""return press(shown().find(e => e.tagName === 'BUTTON' && e.id !== 'saveEditButton' &&
             /^(Guardar|Aplicar|Añadir|Confirmar|Aceptar)/.test((e.innerText || '').trim())));""")
         self.until("return !pick('documentNumber') && press(pick('saveEditButton'));")
-        self.until("""return !pick('saveEditButton') && !shown().some(e => !e.children.length &&
-            e.textContent.trim() === 'Sin descuentos');""")
-
-    def family(self, card: str) -> None:
-        person = self.order.travellers[0]
-        self.until("return press(shown().find(e => e.tagName === 'BUTTON' && e.id.startsWith('footer-')));")
-    def kinds(self) -> list[str]:
-        return ["A"] * (len(self.order.travellers) - 1)
+        self.until(f"""
+            const footer = shown().filter(e => e.tagName === 'BUTTON' && e.id.startsWith('footer-'))[{n}];
+            const card = footer && pick(footer.id.slice(7));
+            return !pick('saveEditButton') && !!card && !/Sin descuentos/.test(card.innerText);""")
 
         self.until("return press(pick('familiaNumerosa'));")
         self.until(f"return put('dropdownLargeFamilyType', {json.dumps(RENFE_FAMILY[card])});")
@@ -670,6 +701,9 @@ class Renfe(Guide):
     def by_hand(self, flexible: bool) -> list[str]:
         return [e["name"] for e in self.extras if e["name"] != "incluido" and not {"asiento", "silencio"} & set(e["covers"])
                 and bool({"cambios", "reembolso"} & set(e["covers"])) == flexible]
+    def family(self, card: str, n: int = 0) -> None:
+        person = self.order.travellers[n]
+        self.open_person(n)
 
     def flexibility(self) -> None:
         if names := self.by_hand(True):
