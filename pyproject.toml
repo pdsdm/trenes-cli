@@ -5,6 +5,21 @@ description = "Search, plan and buy trains in Spain: Renfe, Ouigo and Iryo in on
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE", "licenses/*.txt"]
+authors = [{ name = "pdsdm" }]
+keywords = ["trains", "renfe", "ouigo", "iryo", "spain", "cli", "tickets", "trenes"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: End Users/Desktop",
+    "Natural Language :: Spanish",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Utilities",
+]
 requires-python = ">=3.12"
 dependencies = [
     "httpx[http2]>=0.28.1",
@@ -14,6 +29,12 @@ dependencies = [
     "tzdata; sys_platform == 'win32'",
     "zendriver>=0.20.1",
 ]
+
+[project.urls]
+Homepage = "https://github.com/pdsdm/trenes-cli"
+Source = "https://github.com/pdsdm/trenes-cli"
+Issues = "https://github.com/pdsdm/trenes-cli/issues"
+Documentation = "https://github.com/pdsdm/trenes-cli/blob/main/docs/commands.md"
 
 [project.scripts]
 trenes = "trenes.cli:main"
