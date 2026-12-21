@@ -1,0 +1,69 @@
+import sys
+import time
+from datetime import date, timedelta
+
+from trenes.core.errors import ApiChangedError
+from trenes.core.models import SearchResult
+from trenes.core.stations import resolve
+from trenes.operators import ouigo, renfe
+
+DAYS_AHEAD = 30
+PAUSE_SECONDS = 2.0
+RETRY_SECONDS = 20.0
+
+
+def refuse_browser():
+    raise ApiChangedError("La web de Ouigo ya no responde a la API directa y el canary no abre Chrome.")
+
+
+def check_renfe(origin, destination, day: date) -> SearchResult:
+    client = renfe.Client()
+    try:
+        return renfe.search(client, origin, destination, day, 1)
+    finally:
+        client.close()
+
+
+def check_ouigo(origin, destination, day: date) -> SearchResult:
+    with ouigo.Client() as client:
+        return ouigo.search(client, origin, destination, day, None, [None])[0]
+
+
+def problem(result: SearchResult) -> str | None:
+    if result.status != "ok":
+        return f"estado {result.status!r}: {result.message or 'sin mensaje'}"
+    if not result.trains:
+        return "la respuesta no tiene trenes"
+    if not any(train.fares and train.cheapest for train in result.trains):
+        return "ningún tren tiene precio"
+    return None
+
+
+def main() -> int:
+    ouigo.browser = refuse_browser
+    day = date.today() + timedelta(days=DAYS_AHEAD)
+    origin, destination = resolve("Madrid"), resolve("Barcelona")
+    failures = []
+    for index, (name, check) in enumerate((("Renfe", check_renfe), ("Ouigo", check_ouigo))):
+        if index:
+            time.sleep(PAUSE_SECONDS)
+        try:
+            result = check(origin, destination, day)
+            if result.status == "upstream_unavailable":
+                time.sleep(RETRY_SECONDS)
+                result = check(origin, destination, day)
+            found = problem(result)
+        except Exception as error:
+            found = f"{type(error).__name__}: {error}"
+            result = None
+        if found:
+            failures.append(f"{name}: la búsqueda Madrid-Barcelona del {day} falla: {found}")
+        else:
+            print(f"{name}: {len(result.trains)} trenes el {day}, el más barato {min(t.cents for t in result.trains if t.cheapest) / 100:.2f} €")
+    for line in failures:
+        print(f"CANARY FAILED. {line}", file=sys.stderr)
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
