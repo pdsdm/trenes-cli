@@ -112,7 +112,7 @@ trenes precios Madrid Barcelona --mes febrero --iryo
 trenes precios Madrid Barcelona --mes febrero --operadores renfe
 ```
 
-- Cada día muestra el precio más bajo, para todos los viajeros. El más barato del mes sale en verde.
+- Cada día muestra el precio más bajo, para todos los viajeros. Los precios van de verde (barato) a rojo (caro), con una leyenda debajo. Los más baratos del mes salen en negrita.
 - `--dias viernes,domingo` consulta solo esos días de la semana. Hace menos consultas y termina antes.
 - `--detalle` muestra una línea por día, con el precio de cada operador y la hora de salida.
 - Sin precio, el día dice por qué: `sin plazas`, `sin trenes`, `fallo` o `sin consultar`. `≈` marca un precio calculado.

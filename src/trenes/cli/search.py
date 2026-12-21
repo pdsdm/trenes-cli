@@ -164,17 +164,50 @@ def search(origin: Origin, destination: Destination,
         raise typer.Exit(5)
 
 
+HEAT = ("green", "yellow3", "red")
+
+
+def heat_limits(rows: list[prices.DayPrice]) -> tuple[int, int] | None:
+    cents = sorted(r.best.total_cents or 0 for r in rows if r.best)
+    if len(cents) < 3 or cents[0] == cents[-1]:
+        return None
+    low, high = cents[0], cents[-1]
+    step = 100 if high - low >= 600 else 10
+    return (low + (high - low) // 3) // step * step, (low + 2 * (high - low) // 3) // step * step
+
+
+def heat_colour(cents: int, limits: tuple[int, int] | None) -> str:
+    if limits is None:
+        return HEAT[0]
+    return HEAT[0] if cents <= limits[0] else HEAT[1] if cents <= limits[1] else HEAT[2]
+
+
+def heat_text(text: str, cents: int, limits: tuple[int, int] | None, bold: bool) -> str:
+    return f"[{'bold ' if bold else ''}{heat_colour(cents, limits)}]{text}[/]"
+
+
+def heat_legend(rows: list[prices.DayPrice]) -> str | None:
+    limits = heat_limits(rows)
+    if limits is None:
+        return None
+    cents = [r.best.total_cents or 0 for r in rows if r.best]
+    first, second = euros(limits[0]), euros(limits[1])
+    return (f"[{HEAT[0]}]■[/] barato hasta {first}  [{HEAT[1]}]■[/] normal hasta {second}  "
+            f"[{HEAT[2]}]■[/] caro hasta {euros(max(cents))}")
+
+
 def month_grid(rows: list[prices.DayPrice]) -> Table:
     table = Table(*WEEKDAYS, box=box.SIMPLE_HEAD, pad_edge=False, padding=0)
     for column in table.columns:
         column.justify, column.min_width = "right", 10
     best = prices.cheapest(rows)
+    limits = heat_limits(rows)
     cells = {}
     for row in rows:
         text = PRICE_WORDS.get(row.status, "")
         if top := row.best:
             text = euros(top.total_cents, known(top.train).estimated)
-            text = f"[bold green]{text}[/]" if row in best else text
+            text = heat_text(text, top.total_cents or 0, limits, row in best)
         cells[row.day] = f"[dim]{row.day.day}[/dim]\n{text}"
     monday = rows[0].day - timedelta(days=rows[0].day.weekday())
     while monday <= rows[-1].day:
@@ -186,6 +219,7 @@ def month_grid(rows: list[prices.DayPrice]) -> Table:
 def month_detail(rows: list[prices.DayPrice]) -> Table:
     table = Table("Día", *(label(o) for o in OPERATORS), box=box.SIMPLE_HEAD, pad_edge=False, padding=(0, 2, 0, 0))
     best = prices.cheapest(rows)
+    limits = heat_limits(rows)
     for row in rows:
         cells = []
         for quote in row.quotes:
@@ -193,7 +227,7 @@ def month_detail(rows: list[prices.DayPrice]) -> Table:
             if quote.train:
                 price = price_text(quote.train)
                 low = row in best and quote.total_cents == known(row.best).total_cents
-                text = f"{f'[bold green]{price}[/]' if low else price} {quote.train.leaves:%H:%M}"
+                text = f"{heat_text(price, quote.total_cents or 0, limits, low)} {quote.train.leaves:%H:%M}"
             cells.append(text)
         table.add_row(day_text(row.day), *cells)
     return table
@@ -202,6 +236,8 @@ def month_detail(rows: list[prices.DayPrice]) -> Table:
 def print_month(rows: list[prices.DayPrice], title: str, asked: list[str], detail: bool) -> None:
     out.print(f"[bold]{title}[/bold]")
     out.print(month_detail(rows) if detail else month_grid(rows))
+    if legend := heat_legend(rows):
+        out.print(legend)
     best = prices.cheapest(rows)
     if best:
         names = ", ".join(day_text(r.day) for r in best) if len(best) <= 5 else f"{len(best)} días en verde"
