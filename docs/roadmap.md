@@ -4,16 +4,17 @@ La [guía de comandos](commands.md) recoge las funciones disponibles. Estas prop
 
 ## Fiabilidad
 
-- Comprobar la ejecución de avisos con la terminal cerrada en Linux, incluidos los fallos de notificación.
 - Verificar los precios y los descuentos de cada operador antes de retirar la integración antigua de Renfe.
+- Probar la compra guiada con ida y vuelta, varios viajeros y descuentos en Ouigo, Renfe e Iryo.
+- Añadir niños y bebés a las personas, las búsquedas, los planes y los precios.
 
 ## Distribución y mantenimiento
 
-- Probar la instalación desde cero y un primer plan en Linux antes de publicar en PyPI.
-- Ampliar las pruebas con respuestas anonimizadas de los operadores y separar las mediciones de rendimiento de las pruebas funcionales.
+- Publicar en PyPI. El paquete y el flujo de publicación están listos.
+- Leer las condiciones de uso de Iryo y registrarlas, como las de Renfe y Ouigo.
+- Ampliar las pruebas con respuestas anonimizadas de los operadores.
 - Ampliar las comprobaciones de tipos a la terminal, la interfaz interactiva y los operadores.
 
 ## Funciones por explorar
 
 - Permitir la revisión de planes e historial desde una interfaz web local.
-- Ofrecer consultas de planes a través de MCP, separadas de las acciones que requieren confirmación del viajero.
