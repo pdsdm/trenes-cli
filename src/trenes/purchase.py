@@ -158,7 +158,7 @@ def can_guide(plan: Plan, trip: Trip, booking: Booking) -> bool:
     trains = cast(list[Train], list(trains_of(trip, booking).values()))
     if booking["operator"] == "iryo":
         return not any(t.changes for t in trains) and _iryo_cards(plan)
-    return (booking["operator"] == "renfe" and not any(t.changes for t in trains)
+    return (booking["operator"] == "renfe"
             and all(t.leaves.date() >= renfe.FIRST_NEW_SHOP_DAY for t in trains))
 
 

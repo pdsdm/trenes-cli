@@ -267,3 +267,11 @@ def test_renfe_adds_children_and_babies_and_fills_their_names():
     assert any('["P","D"].every' in script.replace(" ", "") for script in pages.scripts)
     assert any('"Lola"' in script and '"de la Torre"' in script for script in pages.scripts)
     assert any('"Nico"' in script for script in pages.scripts)
+
+
+def test_renfe_picks_a_train_with_a_change_by_both_services():
+    pages = renfe()
+    pages.order.legs = {"out": Leg("05092+05890", date(2027, 2, 9), "09:00", "11:43", "Básico")}
+    done, said = play(Renfe, pages)
+    assert done and "He elegido el tren de las 09:00 y la tarifa Básico." in said
+    assert any('"|05092|"' in script and '"|05890|"' in script for script in pages.scripts)

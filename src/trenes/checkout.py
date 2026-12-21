@@ -725,7 +725,7 @@ class Renfe(Guide):
 
     def train(self, way: str) -> None:
         leg = self.order.legs[way]
-        marks = [f"|{leg.service}|", f"|{leg.day.isoformat()}T{leg.leaves}|"]
+        marks = [*(f"|{service}|" for service in leg.service.split("+")), f"|{leg.day.isoformat()}T{leg.leaves}|"]
         self.until(f"""return press(shown().find(e => e.tagName === 'BUTTON' && e.id.startsWith('result-') &&
             {json.dumps(marks)}.every(mark => e.id.includes(mark))));""")
         self.fare(leg, way)
