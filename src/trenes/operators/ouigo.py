@@ -20,7 +20,7 @@ SCRIPT = re.compile(r'src="(/?assets/index-[\w.-]+\.js)"')
 SETTING = re.compile(r'VITE__(SALES_API_URL|API_USERNAME|API_PASSWORD):"([^"\\]+)"')
 HOST = re.compile(r"https://[a-z0-9.-]+\.ouigo\.com")
 SESSION_SECONDS = 3600
-SPACING = 1.0
+SPACING = 0.5
 ATTEMPTS = 3
 EXTRAS = {"ADD_SM": ("asiento",), "ADD_SMXL": ("asiento-xl", "asiento"), "ADD_BAG": ("maleta",), "FLEX": ("cambios",),
           "MONEYBACK": ("reembolso",), "ANIMAL": ("mascota",), "OUIFUN": ("ouifun",)}
@@ -174,10 +174,8 @@ class Client:
         wait = SPACING - (time.monotonic() - self._last)
         if wait > 0:
             time.sleep(wait)
-        try:
-            doc = self._json(self._send("POST", self._host + API, json=body, headers=headers))
-        finally:
-            self._last = time.monotonic()
+        self._last = time.monotonic()
+        doc = self._json(self._send("POST", self._host + API, json=body, headers=headers))
         if "outbound" not in doc:
             raise ApiChangedError("La respuesta de Ouigo tiene un formato inesperado.")
         return doc
