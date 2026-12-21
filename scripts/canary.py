@@ -157,8 +157,8 @@ def judge(name: str, want: str, state: dict[str, Any], checks: list[tuple[str, s
 async def probe(url: str, want: str, checks: list[tuple[str, str]], press: str = "") -> dict[str, Any]:
     import zendriver
 
-    driver = await zendriver.start(headless=True, lang="es-ES", browser_connection_timeout=0.1,
-                                   browser_connection_max_tries=200)
+    driver = await zendriver.start(headless=True, lang="es-ES", sandbox=sys.platform != "linux",
+                                   browser_connection_timeout=0.1, browser_connection_max_tries=200)
     try:
         tab = await driver.get(url)
         deadline = time.monotonic() + PAGE_SECONDS
