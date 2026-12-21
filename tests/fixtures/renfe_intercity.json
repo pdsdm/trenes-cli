@@ -1,0 +1,68 @@
+{
+  "data": {
+    "offer": {
+      "product_families": [
+        {
+          "attributes": [],
+          "code": "SC_F_BASICO",
+          "id": "SC_F_BASICO",
+          "name": "Básico",
+          "sequence_number": 10100
+        },
+        {
+          "attributes": [],
+          "code": "SC_F_ELIGE",
+          "id": "SC_F_ELIGE",
+          "name": "Elige",
+          "sequence_number": 10200
+        }
+      ],
+      "travels": [
+        {
+          "direction": "outbound",
+          "routes": [
+            {
+              "legs": [
+                {
+                  "service_name": "04072",
+                  "service_schedule_date": "2027-02-05T00:00:00+0100",
+                  "service_type": {
+                    "code": "LD3",
+                    "modality": "LONG_DISTANCE_TRAINS",
+                    "name": "INTERCITY"
+                  },
+                  "departure_station": {
+                    "name": "Madrid-Chamartín-Clara Campoamor",
+                    "departure_timestamp": "2027-02-05T11:45:00+0100"
+                  },
+                  "arrival_station": {
+                    "name": "Cuenca-Fernando Zóbel",
+                    "arrival_timestamp": "2027-02-05T12:55:00+0100"
+                  }
+                }
+              ],
+              "bundles": [
+                {
+                  "product_family_id": "SC_F_BASICO",
+                  "price": 5.0,
+                  "currency": "EUR",
+                  "items": []
+                },
+                {
+                  "product_family_id": "SC_F_ELIGE",
+                  "price": 17.12,
+                  "currency": "EUR",
+                  "items": []
+                }
+              ],
+              "bundle_availability": {
+                "availability": true
+              }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "messages": []
+}

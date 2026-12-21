@@ -32,6 +32,16 @@ def test_dorada_does_not_discount_the_flat_intercity_fare(train, kind, cents, ex
     assert item.cheapest.total_cents == expected and item.estimated == (expected != cents)
 
 
+def test_renfe_intercity_answer_keeps_the_flat_fare(train, fixture):
+    from trenes.operators import renfe
+    route = next(iter(renfe.parse_fares(fixture("renfe_intercity")).values()))
+    item = train("renfe", DAY, "11:45", "12:55", 500)
+    item.kind, item.fares = route["kind"], route["fares"]
+    discounts.estimate(item, ["dorada"])
+    basic = next(f for f in item.fares if f.name == "Básico")
+    assert route["kind"] == "INTERCITY" and basic.total_cents == 500
+
+
 def test_family_card_is_not_valid_abroad(train):
     item = train("renfe", DAY, "10:00", "13:00", 10000)
     discounts.estimate(item, ["familia-general"], discounts.is_abroad(BARCELONA, resolve("Marseille")))
