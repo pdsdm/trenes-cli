@@ -72,7 +72,7 @@ def test_iryo_without_a_document_stops_at_the_passengers():
     page = Page(FLOW)
     done, said = run(page, order(document=None))
     assert not done and page.paths[0] == "/es/booking/passengers"
-    assert "Escribe en Chrome el tipo y el número de documento del comprador." in said
+    assert "Escribe en Chrome el tipo y el número de documento de: Ana." in said
     assert not any("documentNumber" in s for s in page.scripts)
 
 
@@ -88,16 +88,35 @@ def test_iryo_warns_when_the_summary_has_another_date():
     assert any(s.startswith("ATENCIÓN: La fecha del carrito") for s in said)
 
 
-def test_iryo_fills_the_buyer_and_leaves_the_other_travellers_to_the_user():
+def luis(**changes):
+    return {"name": "Luis", "surname": "Ensayo Muestra", "email": "l@example.com", "phone": "611111111",
+            "document_type": "dni", "document": "87654321X", **changes}
+
+
+def test_iryo_fills_every_traveller():
+    page = Page(FLOW, total="72,90 €")
+    made = order()
+    made.travellers.append(luis())
+    made.total_cents = 7290
+    done, said = run(page, made)
+    assert done
+    fill = next(s for s in page.scripts if "ilsa-passenger-1-name" in s)
+    assert '"ilsa-passenger-1-documentNumber": "87654321X"' in fill
+    assert '"ilsa-passenger-1-firstSurname": "Ensayo"' in fill
+    assert '"ilsa-purchaser-documentNumber": "12345678Z"' in fill
+    assert "He rellenado los datos de los 2 viajeros y he aceptado las condiciones de Iryo." in said
+
+
+def test_iryo_leaves_the_document_of_another_traveller_to_the_user():
     page = Page(FLOW)
     made = order()
-    made.travellers.append({"name": "Luis", "surname": "Pérez", "email": "l@example.com", "phone": "611111111"})
+    made.travellers.append(luis(document_type="nie", document="X1234567L"))
     made.total_cents = 3645
     done, said = run(page, made)
     assert not done and page.paths[0] == "/es/booking/passengers"
-    assert "Escribe en Chrome los datos de los demás viajeros: Luis." in said
-    assert any('"ilsa-purchaser-documentNumber": "12345678Z"' in s for s in page.scripts)
-    assert not any("next().click()" in s for s in page.scripts if "ilsa-purchaser-email" in s)
+    assert "Escribe en Chrome el tipo y el número de documento de: Luis." in said
+    assert not any("ilsa-passenger-1-documentNumber" in s for s in page.scripts)
+    assert not any("next()?.click()" in s for s in page.scripts)
 
 
 def test_iryo_guides_a_return_leg_booked_alone():

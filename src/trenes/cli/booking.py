@@ -189,11 +189,11 @@ def contact_ready(doc: Plan, operator: str) -> bool:
                 out.print(f"Ouigo pide el documento y los datos de familia numerosa de {escape(data[other]['name'])}.")
                 data[other] = ask_missing(data[other], fields)
                 store.save_people(data)
-    if operator == "renfe":
+    if operator in ("renfe", "iryo"):
         for other in doc["people"][1:]:
             needed = ("document_type", "document")
             if any(f.key in needed for f in people.missing(data[other])):
-                out.print(f"Renfe pide el documento de {escape(data[other]['name'])}.")
+                out.print(f"{operator.capitalize()} pide el documento de {escape(data[other]['name'])}.")
                 data[other] = ask_missing(data[other], needed)
                 store.save_people(data)
     what = "el email, el teléfono y el documento" if "document" in keys else "el email y el teléfono"

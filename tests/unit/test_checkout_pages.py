@@ -172,7 +172,7 @@ def touched(pages):
 
 def test_every_fixture_is_used():
     used = {(folder, name) for folder, steps in (("ouigo", OUIGO), ("renfe", RENFE)) for _, name in steps}
-    found = {(path.parent.name, path.stem) for path in PAGES.glob("*/*.html")}
+    found = {(path.parent.name, path.stem) for path in PAGES.glob("*/*.html") if path.parent.name != "iryo"}
     assert used == found
 
 

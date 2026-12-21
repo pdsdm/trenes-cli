@@ -861,9 +861,18 @@ class Iryo(Guide):
         values = {"ilsa-purchaser-name": person["name"], "ilsa-purchaser-firstSurname": first,
                   "ilsa-purchaser-secSurname": second, "ilsa-purchaser-phoneNumber-input": person["phone"],
                   "ilsa-purchaser-email": person["email"], "ilsa-purchaser-emailConfirmation": person["email"]}
-        document = person.get("document") if person.get("document_type") == "dni" else None
-        if document:
-            values["ilsa-purchaser-documentNumber"] = document
+        without = []
+        for index, traveller in enumerate(self.order.travellers):
+            document = traveller.get("document") if traveller.get("document_type") == "dni" else None
+            prefix = "ilsa-purchaser-" if index == 0 else f"ilsa-passenger-{index}-"
+            if document:
+                values[f"{prefix}documentNumber"] = document
+            else:
+                without.append(traveller["name"])
+            if index:
+                one, two = surnames(traveller["surname"])
+                values.update({f"{prefix}name": traveller["name"], f"{prefix}firstSurname": one,
+                               f"{prefix}secSurname": two})
         self.until("return !!document.getElementById('ilsa-purchaser-email') && !!next();")
         wrong = self.ask(f"""
             const wrong = Object.entries({json.dumps(values)}).filter(([id, value]) => !put(id, value)).map(([id]) => id);
@@ -871,7 +880,7 @@ class Iryo(Guide):
             await rest(800);
             const terms = document.getElementById('ilsa-purchaser-terms-and-policy');
             if (terms && !terms.checked) terms.click();
-            document.getElementById('ilsa-passenger-radio-special-requests-no-1')?.click();
+            for (const radio of document.querySelectorAll('[id^="ilsa-passenger-radio-special-requests-no-"]')) radio.click();
             await rest(300);
             if (!terms || !terms.checked) wrong.push('terms');
             return wrong;""")
@@ -882,15 +891,14 @@ class Iryo(Guide):
         if total != self.order.total_cents:
             self.say(f"ATENCIÓN: la página suma {euros(total)} y esperaba {euros(self.order.total_cents)}. "
                      "Revísalo antes de pagar.")
-        others = [person["name"] for person in self.order.travellers[1:]]
-        if others:
-            self.say(f"Escribe en Chrome los datos de los demás viajeros: {', '.join(others)}.")
-        if wrong or not document or others:
-            if not document:
-                self.say("Escribe en Chrome el tipo y el número de documento del comprador.")
+        if wrong or without:
+            if without:
+                self.say(f"Escribe en Chrome el tipo y el número de documento de: {', '.join(without)}.")
             self.say("Revisa los datos y pulsa CONTINUAR en Chrome. Después sigo yo.")
             return
-        self.say("He rellenado tus datos y he aceptado las condiciones de Iryo.")
+        count = len(self.order.travellers)
+        self.say("He rellenado tus datos y he aceptado las condiciones de Iryo." if count == 1
+                 else f"He rellenado los datos de los {count} viajeros y he aceptado las condiciones de Iryo.")
         for last in (False, True):
             self.ask("next()?.click(); return true;")
             try:

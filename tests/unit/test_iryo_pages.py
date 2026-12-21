@@ -1,0 +1,148 @@
+import json
+import re
+from datetime import date
+from html.parser import HTMLParser
+from pathlib import Path
+
+import pytest
+
+from trenes import checkout
+from trenes.checkout import Iryo, Leg, Order
+
+FOLDER = Path(__file__).parent.parent / "fixtures" / "checkout" / "iryo"
+PATH = "return location.pathname;"
+PAYMENT_FIELDS = re.compile(r"adyen|holderName|cardNumber|expirationDate|securityCode|payment-list|ilsa-payment-payment-button")
+STEPS = [("/es/booking/travels", "travels"), ("/es/booking/addons", "addons"),
+         ("/es/booking/passengers", "passengers"), ("/es/booking/seating", "seating"),
+         ("/es/booking/payment", "payment")]
+ADVANCE = ("next()?.click()", "next().click()", "card.parentElement")
+ANA = {"name": "Ana", "surname": "Prueba Ejemplo", "email": "ana@example.com", "phone": "+34600111222",
+       "document_type": "dni", "document": "12345678Z"}
+LUIS = {"name": "Luis", "surname": "Ensayo Muestra", "email": "luis@example.com", "phone": "+34600111333",
+        "document_type": "dni", "document": "87654321X"}
+LEG = Leg("iryo", date(2027, 2, 9), "07:45", "09:39", "Inicial")
+
+
+class Dom(HTMLParser):
+    def __init__(self, html):
+        super().__init__()
+        self.items = []
+        self.feed(html)
+
+    def handle_starttag(self, tag, attrs):
+        self.items.append({"tag": tag, **{key: value or "" for key, value in attrs}, "text": ""})
+
+    def handle_data(self, data):
+        if data.strip():
+            self.items[-1]["text"] += data.strip()
+
+    def has(self, attribute, value):
+        return any(item.get(attribute) == value for item in self.items)
+
+    def has_match(self, attribute, pattern):
+        return any(re.search(pattern, item.get(attribute, "")) for item in self.items)
+
+    def button(self, pattern):
+        return any(item["tag"] == "button" and re.fullmatch(pattern, item["text"], re.I) for item in self.items)
+
+
+class Pages:
+    def __init__(self, steps, edits=()):
+        self.steps, self.edits = steps, dict(edits)
+        self.index, self.scripts, self.problems = 0, [], []
+        self.dom = self.load()
+
+    def load(self):
+        name = self.steps[self.index][1]
+        html = (FOLDER / f"{name}.html").read_text()
+        for old, new in self.edits.get(name, []):
+            assert old in html
+            html = html.replace(old, new)
+        return Dom(html)
+
+    @property
+    def path(self):
+        return self.steps[self.index][0]
+
+    def check(self, script):
+        body = script.removeprefix(checkout.IRYO)
+        found = []
+        for name in re.findall(r'"((?:ilsa|input)-[\w-]+)": ', body):
+            if not self.dom.has("id", name):
+                found.append(name)
+        for name in re.findall(r"qa\('([^']+)'\)", body):
+            if not self.dom.has("data-qa", name):
+                found.append(name)
+        for name in re.findall(r"getElementById\('([^']+)'\)", body):
+            if not self.dom.has("id", name):
+                found.append(name)
+        if "next()" in body and not self.dom.button(r"CONTINUAR|IR A PAGO"):
+            found.append("next")
+        cell = re.search(r'data-qa\^=\\?"select-travel-outSchedule-cell\\?"\]\[data-qa\*=\\?"_(\w+)-\\?"\]'
+                         r'\[data-qa\$=\\?"-([\d:]+)\\?"\]', body)
+        if cell and not self.dom.has_match("data-qa", rf"^select-travel-outSchedule-cell.*_{cell[1]}-.*-{cell[2]}$"):
+            found.append("cell")
+        return found
+
+    def ask(self, script):
+        if script == PATH:
+            return self.path
+        self.scripts.append(script)
+        found = self.check(script)
+        if found and script.removeprefix(checkout.IRYO).lstrip().startswith("return !!"):
+            return False
+        self.problems.extend(found)
+        if "document.title" in script:
+            return False
+        if "ilsa-travel-summary')?.innerText" in script:
+            return " ".join(item["text"] for item in self.dom.items if item.get("data-qa") == "ilsa-travel-summary")
+        if "priceNumber" in script:
+            return "18,10 €"
+        if "filter(([id, value]) => !put(id, value))" in script:
+            ids = json.loads(re.search(r"Object\.entries\((\{.*?\})\)", script).group(1))
+            return [name for name in ids if not self.dom.has("id", name)]
+        if any(mark in script for mark in ADVANCE) and self.index < len(self.steps) - 1:
+            self.index += 1
+            self.dom = self.load()
+        return True
+
+
+def play(pages, travellers=(ANA,), cents=1810):
+    said, clock = [], iter(range(10**6))
+    order = Order(list(travellers), cents, [], legs={"out": LEG})
+    done = Iryo(pages, order, said.append, lambda seconds: None, lambda: next(clock)).run()
+    return done, said
+
+
+def test_every_iryo_fixture_is_used():
+    used = {name for _, name in STEPS} | {"passengers-2"}
+    assert used == {path.stem for path in FOLDER.glob("*.html")}
+
+
+def test_iryo_walks_from_the_train_to_the_payment_page():
+    pages = Pages(STEPS)
+    done, said = play(pages)
+    assert done and pages.path == "/es/booking/payment"
+    assert pages.problems == []
+    assert said[-1].startswith("Ya estás en el pago de Iryo")
+    assert not any(PAYMENT_FIELDS.search(script) for script in pages.scripts)
+
+
+def test_iryo_fills_the_form_of_each_traveller_in_the_two_adult_page():
+    pages = Pages([*STEPS[:2], ("/es/booking/passengers", "passengers-2"), *STEPS[3:]])
+    done, said = play(pages, (ANA, LUIS), 3620)
+    assert done and pages.problems == []
+    assert any('"ilsa-passenger-1-documentNumber": "87654321X"' in script for script in pages.scripts)
+
+
+@pytest.mark.parametrize("step, old, new", [
+    ("passengers", 'id="ilsa-purchaser-email"', 'id="other"'),
+    ("seating", ">IR A PAGO<", ">SEGUIR<"),
+    ("addons", ">CONTINUAR<", ">SEGUIR<"),
+])
+def test_iryo_stops_when_a_page_changes(monkeypatch, step, old, new):
+    monkeypatch.setattr(checkout, "USER_SECONDS", 200)
+    pages = Pages(STEPS, {step: [(old, new)]})
+    done, said = play(pages)
+    assert [name for _, name in STEPS].index(step) == pages.index
+    assert "La página no es la que esperaba." in " ".join(said)
