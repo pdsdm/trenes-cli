@@ -787,7 +787,7 @@ const put = (id, value) => {
   e.blur();
   return e.value === value;
 };
-const next = () => [...document.querySelectorAll('button')].filter(b => seen(b) && /^CONTINUAR$/i.test(b.innerText.trim())).at(-1);
+const next = () => [...document.querySelectorAll('button')].filter(b => seen(b) && /^(CONTINUAR|IR A PAGO)$/i.test(b.innerText.trim())).at(-1);
 const rest = ms => new Promise(done => setTimeout(done, ms));
 const reject = [...document.querySelectorAll('button')].find(b => seen(b) && b.innerText.trim() === 'RECHAZAR TODAS');
 if (reject) reject.click();
@@ -891,11 +891,14 @@ class Iryo(Guide):
             self.say("Revisa los datos y pulsa CONTINUAR en Chrome. Después sigo yo.")
             return
         self.say("He rellenado tus datos y he aceptado las condiciones de Iryo.")
-        self.ask("next().click(); return true;")
-        try:
-            self.until("return !location.pathname.endsWith('/passengers');")
-        except ApiChangedError:
-            self.say("Iryo no ha aceptado los datos. Revísalos y pulsa CONTINUAR en Chrome. Después sigo yo.")
+        for last in (False, True):
+            self.ask("next()?.click(); return true;")
+            try:
+                self.until("return !location.pathname.endsWith('/passengers');", PAGE_SECONDS if last else 8)
+                return
+            except ApiChangedError:
+                pass
+        self.say("Iryo no ha aceptado los datos. Revísalos y pulsa CONTINUAR en Chrome. Después sigo yo.")
 
     def total(self) -> int | None:
         text = self.ask("return document.querySelector('.ilsa-travel-summary__priceNumber')?.innerText || '';")
@@ -905,7 +908,7 @@ class Iryo(Guide):
     def seats(self) -> None:
         self.until("return !!next();")
         self.ask("next().click(); return true;")
-        self.say("Sin elegir asiento: Iryo te da uno gratis. He pulsado CONTINUAR.")
+        self.say("Sin elegir asiento: Iryo te da uno gratis. He pulsado IR A PAGO.")
 
     def payment(self) -> bool:
         self.say("Ya estás en el pago de Iryo. Elige cómo pagar y paga tú en Chrome.")

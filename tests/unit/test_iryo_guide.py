@@ -25,7 +25,7 @@ class Page:
             return self.total
         if "filter(([id, value]) => !put(id, value))" in script:
             return self.wrong
-        if "next().click()" in script or "card.parentElement" in script:
+        if "next()?.click()" in script or "next().click()" in script or "card.parentElement" in script:
             self.paths.pop(0)
         if "location.pathname.endsWith" in script and "return !" in script:
             return True
@@ -46,7 +46,7 @@ def run(page, made):
     return done, said
 
 
-FLOW = ["/es/booking/travels", "/es/booking/addons", "/es/booking/passengers", "/es/booking/seats",
+FLOW = ["/es/booking/travels", "/es/booking/addons", "/es/booking/passengers", "/es/booking/seating",
         "/es/booking/payment"]
 
 
