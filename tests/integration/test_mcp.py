@@ -70,8 +70,8 @@ def test_monthly_prices(offline_clients, monkeypatch, train):
     def answer(operator, day):
         return SearchResult(operator, day, "ok", [train(operator, day, "18:00", "21:00", 5000 + day.day)])
 
-    monkeypatch.setattr(planner.renfe, "search", lambda client, a, b, day, adults, window: answer("renfe", day))
-    monkeypatch.setattr(planner.ouigo, "search", lambda browser, a, b, day, back, cards: [answer("ouigo", day)])
+    monkeypatch.setattr(planner.renfe, "search", lambda client, a, b, day, adults, window, *kids: answer("renfe", day))
+    monkeypatch.setattr(planner.ouigo, "search", lambda browser, a, b, day, back, cards, *kids: [answer("ouigo", day)])
     monkeypatch.setattr(planner.iryo, "search", lambda browser, a, b, day, adults: answer("iryo", day))
     monkeypatch.setattr("trenes.core.schedule.today", lambda: date(2027, 1, 20))
     found = mcp_server.monthly_prices("Madrid", "Barcelona", "2027-02", "viernes")

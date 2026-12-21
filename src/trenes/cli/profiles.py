@@ -128,7 +128,8 @@ def profile_text(profile: dict) -> str:
     a, b = planner.stations(profile)
     days = "ida {} {}".format(*rule_text(profile["out"]))
     days += ", vuelta {} {}".format(*rule_text(profile["back"])) if profile["back"] else ""
-    who = ", ".join(profile["people"]) or who_text(profile["cards"])
+    who = ", ".join([*profile["people"], *profile.get("kid_people", [])]) or who_text(
+        profile["cards"], profile.get("children", 0), profile.get("babies", 0))
     parts = [f"{title_name(a.name)} → {title_name(b.name)}", days, who]
     parts += [f"{word} {euros(profile[key])}" for word, key in (("presupuesto", "budget_cents"), ("objetivo", "target_cents"))
               if profile[key]]
@@ -168,7 +169,9 @@ def profile_use(profile: Annotated[str, typer.Argument(metavar="PERFIL")],
     title, saved = profiles.load(profile)
     made = profiles.plans_of(title, saved)
     month = month or profiles.next_month(made)
-    people = ",".join(saved["people"]) or None
+    kid_people = saved.get("kid_people", [])
+    people = ",".join([*saved["people"], *kid_people]) or None
+    kids = {} if people else {"children": saved.get("children") or None, "babies": saved.get("babies") or None}
     cards = None if people else ",".join(card or "ninguno" for card in saved["cards"])
     limit = saved["max_price_cents"]
     extra = {k: saved[k] for k in ("flexible", "budget_cents") if saved.get(k)}
@@ -176,7 +179,7 @@ def profile_use(profile: Annotated[str, typer.Argument(metavar="PERFIL")],
                       None if people else len(saved["cards"]), cards, limit / 100 if limit else None, saved["prefer"],
                       saved.get("arrive_by"), saved.get("direct", False), ",".join(saved["operators"]),
                       name or f"{title}-{month_range(month)[0]:%Y-%m}", False, fresh, False,
-                      planned=lambda day: profiles.planned(made, day), profile=title, **extra)
+                      planned=lambda day: profiles.planned(made, day), profile=title, **kids, **extra)
     if complete:
         doc = complete_plan(doc["name"])
     if as_json:

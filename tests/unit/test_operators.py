@@ -111,7 +111,7 @@ def test_renfe_store_follows_the_day(monkeypatch):
     calls = []
     monkeypatch.setattr(renfe, "SEARCH_SPACING", 0)
     monkeypatch.setattr(renfe_legacy, "search", lambda *args: calls.append(("legacy", args[2])) or [])
-    monkeypatch.setattr(renfe, "_new_shop", lambda client, o, d, day, a, w: calls.append(("new", day)) or ([], 0))
+    monkeypatch.setattr(renfe, "_new_shop", lambda client, o, d, day, a, w, c: calls.append(("new", day)) or ([], 0))
     last, first = date(2027, 1, 24), date(2027, 1, 25)
     for day in (last, first):
         renfe.search(None, MADRID, BARCELONA, day, 1)

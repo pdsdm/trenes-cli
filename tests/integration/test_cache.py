@@ -37,7 +37,7 @@ class Web:
             item.fetched_at = self.clock.isoformat(timespec="seconds")
         return SearchResult(operator, day, "ok", trains)
 
-    def renfe(self, client, origin, destination, day, adults, window):
+    def renfe(self, client, origin, destination, day, adults, window, *kids):
         self.calls.append("renfe")
         return self.answer("renfe", day)
 
@@ -45,7 +45,7 @@ class Web:
         self.calls.append("iryo")
         return self.answer("iryo", day)
 
-    def ouigo(self, browser, origin, destination, day, back, cards):
+    def ouigo(self, browser, origin, destination, day, back, cards, *kids):
         self.calls.append("ouigo")
         return [self.answer("ouigo", d) for d in (day, back) if d]
 

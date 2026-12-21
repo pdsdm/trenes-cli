@@ -17,8 +17,8 @@ from textual.widgets import DataTable, Footer, Input, Static
 from trenes import purchase
 from trenes.core import discounts
 from trenes.core.errors import TrenesError, UsageError
-from trenes.core.models import Train, adults_text, euros, useful
-from trenes.core.plans import Direction, Plan, Trip
+from trenes.core.models import Train, euros, travellers_text, useful
+from trenes.core.plans import Direction, Plan, Trip, kids_of
 from trenes.core.schedule import day_text, parse_day
 from trenes.core.stations import short_name, title_name
 from trenes.formatting import (
@@ -215,7 +215,7 @@ def plan_totals(plan: Plan) -> str:
     missing = sum(not planner.is_complete(t) for t in active)
     end = "s" * (missing != 1)
     amount = euros(sum(b["total_cents"] for _, b in bookings), any(planner.is_estimated(t, b) for t, b in bookings))
-    return (f"{'Subtotal' if missing else 'Total'} {amount} para {adults_text(plan['adults'])}, en {len(bookings)} pago{'s' * (len(bookings) != 1)}."
+    return (f"{'Subtotal' if missing else 'Total'} {amount} para {travellers_text(plan['adults'], *kids_of(plan))}, en {len(bookings)} pago{'s' * (len(bookings) != 1)}."
             + (f" {missing} viaje{end} sin tren o incompleto{end}." if missing else ""))
 
 
@@ -228,7 +228,7 @@ def who_text(plan: Plan) -> str:
     cards = discounts.summary(discounts.cards_of(plan))
     limit = f"máx. {euros(plan['max_price_cents'])} por persona y trayecto" if plan["max_price_cents"] else ""
     arrive = f"llegada hasta las {plan['arrive_by']}" if plan.get("arrive_by") else ""
-    return ", ".join(filter(None, (*(plan["people"] or [adults_text(plan["adults"])]), cards, limit, arrive)))
+    return ", ".join(filter(None, (*([*plan["people"], *plan.get("kid_people", [])] or [travellers_text(plan["adults"], *kids_of(plan))]), cards, limit, arrive)))
 
 
 class Table(DataTable):

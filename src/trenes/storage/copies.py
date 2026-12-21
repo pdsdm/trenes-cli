@@ -27,7 +27,8 @@ def save(origin: Station, destination: Station, day: date, trains: list[Train], 
     store.write_json(store.home() / "iryo.json", {**_saved(), _key(origin, destination, day): copy})
 
 
-def find(origin: Station, destination: Station, day: date, window: Window, cards: list[str | None]) -> SearchResult | None:
+def find(origin: Station, destination: Station, day: date, window: Window, cards: list[str | None],
+         children: int = 0) -> SearchResult | None:
     copy = _saved().get(_key(origin, destination, day))
     if not copy:
         return None
@@ -35,7 +36,7 @@ def find(origin: Station, destination: Station, day: date, window: Window, cards
     trains = [t for t in map(Train.from_dict, copy["trains"]) if window.contains(t.leaves) and t.leaves > now]
     for train in trains:
         for fare in train.fares:
-            fare.total_cents *= len(cards)
-        train.estimated = len(cards) > 1
-        discounts.estimate(train, cards, discounts.is_abroad(origin, destination))
+            fare.total_cents *= len(cards) + children
+        train.estimated = len(cards) + children > 1
+        discounts.estimate(train, cards, discounts.is_abroad(origin, destination), children)
     return SearchResult("iryo", day, "ok" if trains else "no_trains", trains, fetched_at=copy["fetched_at"])

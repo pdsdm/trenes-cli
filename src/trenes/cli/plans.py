@@ -23,6 +23,8 @@ from trenes.storage import cache, store
 
 from .common import (
     Adults,
+    Babies,
+    Children,
     Complete,
     Destination,
     Direct,
@@ -65,7 +67,8 @@ def create_plan(origin: str, destination: str, outbound: str | None, inbound: st
                 start: str | None, end: str | None, people: str | None, adults: int | None, cards: str | None,
                 max_price: float | None, prefer: str, arrive: str | None, direct: bool, operators: str | None,
                 name: str | None, replace: bool, fresh: bool, times: bool,
-                planned: Callable[[date], str | None] = lambda day: None, **extra: object) -> Plan:
+                planned: Callable[[date], str | None] = lambda day: None, children: int | None = None,
+                babies: int | None = None, **extra: object) -> Plan:
     if not outbound:
         raise UsageError("Falta la ida. Por ejemplo: --ida viernes@tarde")
     if bool(month) == bool(start and end):
@@ -83,7 +86,8 @@ def create_plan(origin: str, destination: str, outbound: str | None, inbound: st
                          "Elige otro mes con --mes, o usa `trenes actualizar`.")
     if len(days) > 31:
         raise UsageError("Un plan admite 31 viajes como máximo. Usa un periodo más corto.")
-    ids, travellers = party(people, adults, cards)
+    every = [d for pair in days for d in pair if d]
+    ids, travellers, kid_count, baby_count, kid_ids = party(people, adults, cards, children, babies, every)
     title = store.check_name(name or f"{a.code}-{b.code}-{first:%Y-%m}".replace(" ", ""))
     with store.lock():
         if saved := store.existing_plan(title):
@@ -93,7 +97,7 @@ def create_plan(origin: str, destination: str, outbound: str | None, inbound: st
                 raise UsageError(f"El plan {saved!r} tiene compras abiertas o pagadas. Usa otro --nombre.")
             title = saved
         doc = planner.new_plan(title, a, b, go, ret, days, ids, travellers, max_price, prefer, operator_list(operators),
-                               direct)
+                               direct, kid_count, baby_count, kid_ids)
         doc.update(extra)
         doc["arrive_by"] = f"{parse_time(arrive):%H:%M}" if arrive else None
         stats, begun = cache.Stats(), time.monotonic()
@@ -122,10 +126,11 @@ def plan(origin: Origin, destination: Destination,
          direct: Direct = False, operators: Operators = None,
          name: Annotated[Optional[str], typer.Option("--nombre", "--name", help="Nombre del plan.")] = None,
          replace: Annotated[bool, typer.Option("--reemplazar", "--replace", help="Cambia un plan que ya existe.")] = False,
-         complete: Complete = False, fresh: Fresh = False, times: Times = False, as_json: Json = False) -> None:
+         complete: Complete = False, fresh: Fresh = False, times: Times = False, as_json: Json = False,
+         children: Children = None, babies: Babies = None) -> None:
     """Planifica el mismo viaje en muchas fechas."""
     doc = create_plan(origin, destination, outbound, inbound, month, start, end, people, adults, cards, max_price, prefer,
-                      arrive, direct, operators, name, replace, fresh, times)
+                      arrive, direct, operators, name, replace, fresh, times, children=children, babies=babies)
     if complete:
         doc = complete_plan(doc["name"])
     emit(doc) if as_json else show_plan(doc)

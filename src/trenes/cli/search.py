@@ -11,6 +11,7 @@ from rich.table import Table
 from trenes.core import discounts
 from trenes.core.errors import UsageError
 from trenes.core.models import OPERATORS, Train, euros, useful
+from trenes.core.plans import with_kids
 from trenes.core.schedule import (
     MONTHS,
     WEEKDAYS,
@@ -29,6 +30,8 @@ from trenes.storage import cache, history
 
 from .common import (
     Adults,
+    Babies,
+    Children,
     Complete,
     CopyIryo,
     Destination,
@@ -85,7 +88,8 @@ def search(origin: Origin, destination: Destination,
            direct: Direct = False,
            everything: Annotated[bool, typer.Option("--todo", "--all", help="También las conexiones peores.")] = False,
            open_page: Annotated[Optional[str], typer.Option("--abrir", "--open", help="Abre la web de un operador.")] = None,
-           copy_iryo: CopyIryo = False, fresh: Fresh = False, times: Times = False, as_json: Json = False) -> None:
+           copy_iryo: CopyIryo = False, fresh: Fresh = False, times: Times = False, as_json: Json = False,
+           children: Children = None, babies: Babies = None) -> None:
     """Busca una fecha, o una ida y vuelta."""
     if not day:
         raise UsageError("Falta la fecha. Por ejemplo: -d viernes")
@@ -95,7 +99,7 @@ def search(origin: Origin, destination: Destination,
         raise UsageError(f"La fecha {day_text(first, True)} ya ha pasado.")
     if last and last < first:
         raise UsageError("La vuelta es anterior a la ida.")
-    _, travellers = party(people, adults, cards)
+    _, travellers, kids, little, _ = party(people, adults, cards, children, babies, [first, *([last] if last else [])])
     count = len(travellers)
     sort = {"hora": "time", "precio": "price"}.get(sort, sort)
     if sort not in ("time", "price"):
@@ -105,7 +109,7 @@ def search(origin: Origin, destination: Destination,
     window = Window(parse_time(after), parse_time(before))
     if window.start > window.end:
         raise UsageError("La hora de --desde es posterior a la de --hasta.")
-    request = planner.Request(a, b, first, last, window, window, travellers)
+    request = planner.Request(a, b, first, last, window, window, travellers, kids, little)
     asked = operator_list(operators)
     if copy_iryo:
         asked = need_iryo_copies("buscar --iryo", asked, as_json)
@@ -119,6 +123,7 @@ def search(origin: Origin, destination: Destination,
             r.trains = [t for t in r.trains if not t.changes]
     if as_json:
         emit({"origin": a.to_dict(), "destination": b.to_dict(), "adults": count, "cards": travellers,
+              "children": kids, "babies": little,
               "coverage": planner.coverage([r for results in found.values() for r in results]),
               "out": [r.to_dict() for r in found["out"]], "back": [r.to_dict() for r in found["back"]]})
     for direction, when in (("out", first), ("back", last)):
@@ -127,7 +132,7 @@ def search(origin: Origin, destination: Destination,
         x, y = (a, b) if direction == "out" else (b, a)
         trains = [t for r in found[direction] for t in r.trains]
         shown = trains if everything else useful(trains)
-        title = f"{escape(title_name(x.name))} → {escape(title_name(y.name))}, {day_text(when, True)}, {who_text(travellers)}"
+        title = f"{escape(title_name(x.name))} → {escape(title_name(y.name))}, {day_text(when, True)}, {who_text(travellers, kids, little)}"
         if shown:
             print_trains(shown, title, sort=sort)
         elif any(r.status in ("ok", "no_trains") for r in found[direction]):
@@ -232,14 +237,15 @@ def month_view(origin: Origin, destination: Destination,
                people: For = None, adults: Adults = None, cards: Discounts = None, direct: Direct = False,
                operators: Operators = None,
                copy_iryo: CopyIryo = False, complete: Complete = False,
-               fresh: Fresh = False, times: Times = False, as_json: Json = False) -> None:
+               fresh: Fresh = False, times: Times = False, as_json: Json = False, children: Children = None,
+               babies: Babies = None) -> None:
     """Muestra el precio más bajo de cada día de un mes."""
     if not month:
         raise UsageError("Falta el mes. Por ejemplo: --mes febrero")
     a, b = route(origin, destination)
     chosen = parse_weekdays(weekdays) if weekdays is not None else None
     days, hours_wanted = prices.days_of(month, chosen), Window.parse(window)
-    _, travellers = party(people, adults, cards)
+    _, travellers, kids, little, _ = party(people, adults, cards, children, babies, days)
     asked = operator_list(operators)
     if copy_iryo:
         asked = need_iryo_copies("precios --iryo", asked, as_json)
@@ -247,7 +253,8 @@ def month_view(origin: Origin, destination: Destination,
     if copy_iryo:
         copy_iryo_days(ways, [days] * len(ways), fresh)
     def keep(trains: list[tuple[str, str, Train]]) -> None:
-        save_history(lambda: history.record(trains, len(travellers), travellers))
+        save_history(lambda: history.record(trains, len(travellers),
+                                                 with_kids(travellers, kids, little)))
 
     stats, start = cache.Stats(), time.monotonic()
     amount = len(days) * len(ways) * len(asked)
@@ -261,27 +268,28 @@ def month_view(origin: Origin, destination: Destination,
 
         for x, y in ways:
             found.append(prices.month_prices(x, y, days, hours_wanted, travellers, asked, direct, advance, fresh, stats,
-                                             keep))
+                                             keep, kids, little))
     if complete and "iryo" in asked:
         def ask_iryo() -> None:
             for n, (x, y) in enumerate(ways):
                 if late := [r.day for r in prices.needs_iryo(found[n])]:
                     found[n] = prices.replace_iryo(found[n], prices.month_prices(
-                        x, y, late, hours_wanted, travellers, ["iryo"], direct, progress, False, stats, keep))
+                        x, y, late, hours_wanted, travellers, ["iryo"], direct, progress, False, stats, keep, kids,
+                        little))
 
         fill_iryo(lambda: sum(len(prices.needs_iryo(rows)) for rows in found), ask_iryo)
     if times:
         print_times(stats, start)
     quotes = [q for rows in found for r in rows for q in r.quotes]
     if as_json:
-        emit({"origin": a.to_dict(), "destination": b.to_dict(), "adults": len(travellers), "cards": travellers,
+        emit({"origin": a.to_dict(), "destination": b.to_dict(), "adults": len(travellers), "cards": travellers, "children": kids, "babies": little,
               "month": f"{days[0]:%Y-%m}", "weekdays": chosen, "window": str(hours_wanted), "direct": direct,
               "out": [r.to_dict() for r in found[0]], "back": [r.to_dict() for r in found[1]] if both else []})
     else:
         hours_text = "" if hours_wanted == Window() else f", {hours_wanted}"
         for (x, y), rows in zip(ways, found):
             print_month(rows, f"{escape(title_name(x.name))} → {escape(title_name(y.name))}, {MONTHS[days[0].month - 1]} "
-                              f"{days[0].year}{hours_text}, {who_text(travellers)}", asked, detail)
+                              f"{days[0].year}{hours_text}, {who_text(travellers, kids, little)}", asked, detail)
         if any(q.train and q.train.estimated for q in quotes):
             out.print("[dim]≈ Precio calculado. El precio final está en la web.[/dim]")
         answers = [q for q in quotes if q.fetched_at]

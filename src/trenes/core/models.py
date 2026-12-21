@@ -124,6 +124,19 @@ def adults_text(count: int) -> str:
     return "1 adulto" if count == 1 else f"{count} adultos"
 
 
+def kids_text(children: int, babies: int) -> str:
+    parts = []
+    if children:
+        parts.append("1 niño" if children == 1 else f"{children} niños")
+    if babies:
+        parts.append("1 bebé" if babies == 1 else f"{babies} bebés")
+    return " y ".join(parts)
+
+
+def travellers_text(adults: int, children: int = 0, babies: int = 0) -> str:
+    return ", ".join(filter(None, (adults_text(adults), kids_text(children, babies))))
+
+
 def euros(cents: int | None, estimated: bool = False) -> str:
     if cents is None:
         return "-"

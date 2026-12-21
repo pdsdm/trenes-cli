@@ -28,8 +28,8 @@ def web(monkeypatch, train, offline_clients):
             return SearchResult(operator, day, found, trains, "Rechazada." if found == "blocked" else None)
         return SearchResult(operator, day, "ok", [train(operator, day, "18:00", "21:00", found)])
 
-    monkeypatch.setattr(planner.renfe, "search", lambda client, a, b, day, adults, window: answer("renfe", day, a))
-    monkeypatch.setattr(planner.ouigo, "search", lambda browser, a, b, day, back, cards: [answer("ouigo", day, a)])
+    monkeypatch.setattr(planner.renfe, "search", lambda client, a, b, day, adults, window, *kids: answer("renfe", day, a))
+    monkeypatch.setattr(planner.ouigo, "search", lambda browser, a, b, day, back, cards, *kids: [answer("ouigo", day, a)])
     monkeypatch.setattr(planner.iryo, "search", lambda browser, a, b, day, adults: answer("iryo", day, a))
     monkeypatch.setattr("trenes.core.schedule.today", lambda: date(2027, 1, 20))
     return calls, special

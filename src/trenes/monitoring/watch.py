@@ -13,6 +13,8 @@ from trenes.core.plans import (
     Trip,
     WatchSettings,
     check_status,
+    kids_of,
+    with_kids,
 )
 from trenes.core.schedule import day_text, today
 from trenes.planning import advice, flexible, planner
@@ -232,7 +234,8 @@ def lows(plan: Plan, now: datetime | None = None) -> list[Event]:
                 continue
             place = direction, operator
             if place not in known:
-                known[place] = history.seen(*history.route_of(plan, direction), operator, plan["adults"], plan.get("cards"))
+                known[place] = history.seen(*history.route_of(plan, direction), operator, plan["adults"],
+                                        with_kids(plan.get("cards"), *kids_of(plan)))
             rows = [r for r in known[place] if r.estimated == train.estimated]
             if not advice.enough(rows) or train.cheapest.total_cents >= (lowest := min(r.cents for r in rows)):
                 continue

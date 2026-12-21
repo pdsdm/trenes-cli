@@ -17,6 +17,8 @@ from trenes.storage import store
 
 from .common import (
     Adults,
+    Babies,
+    Children,
     Destination,
     Direct,
     Discounts,
@@ -199,12 +201,13 @@ def find_trips(origin: Origin, destination: Destination,
                operators: Operators = None,
                name: Annotated[Optional[str], typer.Option("--nombre", "--name", help="Nombre del plan.")] = None,
                replace: Annotated[bool, typer.Option("--reemplazar", "--replace", help="Cambia un plan que ya existe.")] = False,
-               fresh: Fresh = False, as_json: Json = False) -> None:
+               fresh: Fresh = False, as_json: Json = False, children: Children = None,
+               babies: Babies = None) -> None:
     """Crea un plan y busca fechas cercanas más baratas."""
     margin = 1 if margin is None else margin
     doc = create_plan(origin, destination, outbound, inbound, month, start, end, people, adults, cards, max_price, prefer,
                       arrive, direct, operators, name, replace, fresh, False,
-                      flexible={"days": margin, "operators": operator_list(operators)})
+                      children=children, babies=babies, flexible={"days": margin, "operators": operator_list(operators)})
     explored, failed = flexible.explore(doc, margin, doc["operators"], progress, fresh)
     best = flexible.combine(doc, explored, None if budget is None else round(budget * 100))
     if as_json:

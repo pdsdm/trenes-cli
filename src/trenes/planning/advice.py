@@ -4,7 +4,7 @@ from datetime import date, datetime
 
 from trenes.core import schedule
 from trenes.core.models import Train
-from trenes.core.plans import Direction, Plan
+from trenes.core.plans import Direction, Plan, kids_of, with_kids
 from trenes.planning import planner
 from trenes.storage import history
 
@@ -88,7 +88,7 @@ def judge(number: int, direction: Direction, train: Train, seen: datetime, rows:
 
 
 def for_plan(plan: Plan, only: int | None = None) -> list[Advice]:
-    cards, known, found = plan.get("cards"), {}, []
+    cards, known, found = with_kids(plan.get("cards"), *kids_of(plan)), {}, []
     for trip in plan["trips"]:
         if trip["skip"] or only not in (None, trip["n"]):
             continue

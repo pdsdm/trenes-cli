@@ -7,8 +7,8 @@ from rich.table import Table
 
 from trenes import purchase
 from trenes.core import discounts
-from trenes.core.models import OPERATORS, Train, adults_text, euros
-from trenes.core.plans import Booking, Plan, Trip
+from trenes.core.models import OPERATORS, Train, euros, travellers_text
+from trenes.core.plans import Booking, Plan, Trip, kids_of
 from trenes.core.schedule import MADRID, day_text, parse_day
 from trenes.core.stations import normalise, short_name, title_name
 from trenes.formatting import (
@@ -51,8 +51,8 @@ def booking_price(trip: Trip, booking: Booking) -> str:
     return euros(booking["total_cents"], planner.is_estimated(trip, booking))
 
 
-def who_text(cards: list[str | None]) -> str:
-    return ", ".join(filter(None, (adults_text(len(cards)), discounts.summary(cards))))
+def who_text(cards: list[str | None], children: int = 0, babies: int = 0) -> str:
+    return ", ".join(filter(None, (travellers_text(len(cards), children, babies), discounts.summary(cards))))
 
 
 def train_text(train: Train) -> str:
@@ -145,7 +145,9 @@ def plan_table(plan: Plan, round_trip: bool, with_state: bool, stacked: bool = F
 def show_plan(plan: Plan) -> None:
     a, b = planner.stations(plan)
     cards = discounts.cards_of(plan)
-    who = ", ".join([*plan["people"], *filter(None, [discounts.summary(cards)])]) if plan["people"] else who_text(cards)
+    kids = kids_of(plan)
+    who = (", ".join([*plan["people"], *plan.get("kid_people", []), *filter(None, [discounts.summary(cards)])])
+           if plan["people"] else who_text(cards, *kids))
     limit = f", máximo {euros(plan['max_price_cents'])} por persona y trayecto" if plan["max_price_cents"] else ""
     limit += f", llegada hasta las {plan['arrive_by']}" if plan.get("arrive_by") else ""
     active = [t for t in plan["trips"] if not t["skip"]]
@@ -160,7 +162,7 @@ def show_plan(plan: Plan) -> None:
     payments = sum(len(t["bookings"]) for t in active)
     missing = sum(not planner.is_complete(t) for t in active)
     guess = any(planner.is_estimated(t, bk) for t in active for bk in t["bookings"])
-    out.print(f"{'Subtotal' if missing else 'Total'} {euros(amount, guess)} para {adults_text(plan['adults'])}, en {payments} pago{'s' * (payments != 1)}."
+    out.print(f"{'Subtotal' if missing else 'Total'} {euros(amount, guess)} para {travellers_text(plan['adults'], *kids_of(plan))}, en {payments} pago{'s' * (payments != 1)}."
               + (f" {missing} viaje{'s' * (missing != 1)} pendiente{'s' * (missing != 1)}." if missing else ""))
     if guess:
         out.print("≈ Precio calculado. El precio final está en la web.")

@@ -5,7 +5,7 @@ from datetime import date, datetime, timedelta, timezone
 from trenes.core import discounts, schedule
 from trenes.core.errors import TrenesError, UsageError
 from trenes.core.models import OPERATORS, SearchResult, Train, euros, known
-from trenes.core.plans import Booking, Direction, Plan, Trip, check_status
+from trenes.core.plans import Booking, Direction, Plan, Trip, check_status, kids_of
 from trenes.core.schedule import MADRID, Rule, Window, parse_day, parse_time
 from trenes.core.stations import Station, iryo_serves, normalise, resolve
 from trenes.operators import iryo, ouigo, renfe
@@ -35,10 +35,16 @@ class Request:
     out_window: Window
     back_window: Window
     cards: list[str | None]
+    children: int = 0
+    babies: int = 0
 
     @property
     def adults(self) -> int:
         return len(self.cards)
+
+    @property
+    def kids_key(self) -> list[int]:
+        return [self.children, self.babies] if self.children or self.babies else []
 
     def leg(self, direction: Direction) -> tuple[Station, Station, date, Window]:
         if direction == "out":
@@ -75,11 +81,12 @@ def search(requests: list[Request], operators: list[str], progress=lambda text: 
             return
         r = requests[index]
         origin, destination, day, window = r.leg(direction)
-        key = ["renfe", origin.code, destination.code, day.isoformat(), str(window), r.adults]
-        result = session.get(key, lambda: [renfe.search(client, origin, destination, day, r.adults, window)])[0]
+        key = ["renfe", origin.code, destination.code, day.isoformat(), str(window), r.adults, *r.kids_key]
+        result = session.get(key, lambda: [renfe.search(client, origin, destination, day, r.adults, window,
+                                                        r.children)])[0]
         note_refusal(result)
         for train in result.trains:
-            discounts.estimate(train, r.cards, discounts.is_abroad(origin, destination))
+            discounts.estimate(train, r.cards, discounts.is_abroad(origin, destination), r.children)
         found[index][direction].append(result)
         progress(f"Renfe {day}")
 
@@ -98,8 +105,9 @@ def search(requests: list[Request], operators: list[str], progress=lambda text: 
                 if is_stopped("ouigo", index, DIRECTIONS):
                     continue
                 key = ["ouigo", r.origin.code, r.destination.code, r.day.isoformat(),
-                       r.back.isoformat() if r.back else None, r.cards]
-                results = session.get(key, lambda: ouigo.search(client, r.origin, r.destination, r.day, r.back, r.cards))
+                       r.back.isoformat() if r.back else None, r.cards, *r.kids_key]
+                results = session.get(key, lambda: ouigo.search(client, r.origin, r.destination, r.day, r.back, r.cards,
+                                                                r.children, r.babies))
                 for direction, window, result in zip(DIRECTIONS, (r.out_window, r.back_window), results):
                     note_refusal(result)
                     result.trains = [t for t in result.trains if window.contains(t.leaves)]
@@ -108,14 +116,17 @@ def search(requests: list[Request], operators: list[str], progress=lambda text: 
                     found[index][direction].append(result)
                 progress(f"Ouigo {r.day}")
 
-    def iryo_ask(browser, origin: Station, destination: Station, day: date, adults: int) -> SearchResult:
+    def iryo_ask(browser, origin: Station, destination: Station, day: date, adults: int, children: int = 0) -> SearchResult:
         if iryo_serves(origin, destination):
             if not quota.use(force=live):
                 free = quota.free_at() or cache.now()
                 return SearchResult("iryo", day, "not_checked",
                                     message=f"Iryo limita las consultas. Repite el comando a partir de las "
                                             f"{free.astimezone(MADRID) + timedelta(minutes=1):%H:%M}.")
-        result = iryo.search(browser, origin, destination, day, adults)
+        result = iryo.search(browser, origin, destination, day, adults + children)
+        if children:
+            for train in result.trains:
+                train.estimated = True
         if result.status == "blocked":
             quota.block()
         return result
@@ -124,11 +135,11 @@ def search(requests: list[Request], operators: list[str], progress=lambda text: 
         r = requests[index]
         origin, destination, day, window = r.leg(direction)
         key = iryo_key(index, direction)
-        copy = None if live else copies.find(origin, destination, day, window, r.cards)
+        copy = None if live else copies.find(origin, destination, day, window, r.cards, r.children)
         if copy and copy.fetched_at and (not fresh or cache.now() - datetime.fromisoformat(copy.fetched_at) < cache.VALID_FOR):
             result = copy
         else:
-            result = session.get(key, lambda: [iryo_ask(browser, origin, destination, day, r.adults)])[0]
+            result = session.get(key, lambda: [iryo_ask(browser, origin, destination, day, r.adults, r.children)])[0]
             if result.status not in ANSWERED and not live:
                 saved = copy or next(iter(cache.read(key) or []), None)
                 if saved:
@@ -137,7 +148,7 @@ def search(requests: list[Request], operators: list[str], progress=lambda text: 
         if result is not copy:
             result.trains = [t for t in result.trains if window.contains(t.leaves)]
             for train in result.trains:
-                discounts.estimate(train, r.cards, discounts.is_abroad(origin, destination))
+                discounts.estimate(train, r.cards, discounts.is_abroad(origin, destination), r.children)
             if result.status == "ok" and not result.trains:
                 result.status = "no_trains"
         found[index][direction].append(result)
@@ -146,7 +157,7 @@ def search(requests: list[Request], operators: list[str], progress=lambda text: 
     def iryo_key(index: int, direction: Direction) -> list:
         r = requests[index]
         a, b, day, _ = r.leg(direction)
-        return ["iryo", a.code, b.code, day.isoformat(), r.adults]
+        return ["iryo", a.code, b.code, day.isoformat(), r.adults, *([r.children] if r.children else [])]
 
     def iryo_age(job: tuple[int, Direction]) -> str:
         saved = cache.read(iryo_key(*job))
@@ -207,25 +218,27 @@ def _window(plan: Plan, direction: Direction) -> Window:
 
 def request_for(plan: Plan, days: Days, wanted: list[Direction] | None = None) -> Request:
     origin, destination = stations(plan)
+    kids = kids_of(plan)
     if wanted == ["back"]:
         return Request(destination, origin, parse_day(known(days["back"])), None, _window(plan, "back"), Window(),
-                       discounts.cards_of(plan))
+                       discounts.cards_of(plan), *kids)
     if wanted == ["out"]:
         return Request(origin, destination, parse_day(known(days["out"])), None, _window(plan, "out"), Window(),
-                       discounts.cards_of(plan))
+                       discounts.cards_of(plan), *kids)
     back = days["back"]
     return Request(origin, destination, parse_day(known(days["out"])), parse_day(back) if back else None,
                    _window(plan, "out"), _window(plan, "back") if plan["back"] else Window(),
-                   discounts.cards_of(plan))
+                   discounts.cards_of(plan), *kids)
 
 
 def new_plan(name: str, origin: Station, destination: Station, out: Rule, back: Rule | None,
              days: list[tuple[date, date | None]], people: list[str], cards: list[str | None], max_price: float | None,
-             prefer: str, operators: list[str], direct: bool = False) -> Plan:
+             prefer: str, operators: list[str], direct: bool = False, children: int = 0, babies: int = 0,
+             kid_people: list[str] | None = None) -> Plan:
     prefer = PREFERENCE_WORDS.get(normalise(prefer), prefer)
     if prefer not in PREFERENCES:
         raise UsageError(f"{prefer!r} no es una preferencia. Usa {', '.join(PREFERENCE_WORDS)}.")
-    return {
+    plan: Plan = {
         "version": 1, "name": name, "created": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "origin": origin.code, "destination": destination.code, "out": str(out), "back": str(back) if back else None,
         "people": people, "adults": len(cards), "cards": cards, "max_price_cents": round(max_price * 100) if max_price else None,
@@ -234,6 +247,9 @@ def new_plan(name: str, origin: Station, destination: Station, out: Rule, back: 
                    "trains": {"out": [], "back": []}, "checks": {"out": {}, "back": {}}, "bookings": []}
                   for n, (a, b) in enumerate(days, 1)],
     }
+    if children or babies:
+        plan.update({"children": children, "babies": babies, "kid_people": kid_people or []})
+    return plan
 
 
 def search_trips(plan: Plan, jobs: list[tuple[Days, list[Direction]]], operators: list[str],
@@ -470,7 +486,7 @@ def trip_number(plan: Plan, n: int) -> Trip:
 def above_limit(plan: Plan, trip: Trip | None, direction: Direction, train: Train) -> bool:
     limit = plan["max_price_cents"]
     return (limit is not None and direction not in (trip.get("no_limit", []) if trip else [])
-            and train.cents > limit * plan["adults"])
+            and train.cents > limit * (plan["adults"] + kids_of(plan)[0]))
 
 
 def pin(plan: Plan, trip: Trip, direction: Direction, service: str, no_limit: bool = False) -> None:

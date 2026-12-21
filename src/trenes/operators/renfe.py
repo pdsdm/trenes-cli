@@ -172,11 +172,20 @@ def transfers(doc: dict) -> int:
     return sum(any(not p.get("service_name") for p in o["travel_path"]) for o in doc["travel_options"])
 
 
-def fares_request(origin: Station, destination: Station, day: date, rows: list[dict], adults: int) -> dict:
+CHILD_AGE = 8
+
+
+def passengers(adults: int, children: int) -> list[dict]:
+    kinds = [{"type": "A"}] * adults + [{"type": "P", "age": CHILD_AGE}] * children
+    return [{"disability_type": "SD", **kind, "id": f"passenger_{n}", "travel_passes": [], "discount_cards": []}
+            for n, kind in enumerate(kinds, 1)]
+
+
+def fares_request(origin: Station, destination: Station, day: date, rows: list[dict], adults: int,
+                  children: int = 0) -> dict:
     return {
         "is_aftersales": False,
-        "passengers": [{"disability_type": "SD", "type": "A", "id": f"passenger_{n}", "travel_passes": [],
-                        "discount_cards": []} for n in range(1, adults + 1)],
+        "passengers": passengers(adults, children),
         "travels": [{
             "direction": "outbound", "origin": origin.code, "destination": destination.code,
             "excluded_product_types": ["DG", "BK"], "id": "travel_outbound", "departure": day.isoformat(),
@@ -251,14 +260,14 @@ def parse_fares(doc: dict, direction: str = "outbound") -> dict[str, dict]:
 
 
 def _new_shop(client: Client, origin: Station, destination: Station, day: date, adults: int,
-              window: Window) -> tuple[list[Train], int]:
+              window: Window, children: int = 0) -> tuple[list[Train], int]:
     doc = client.post(TIMETABLE_PATH, timetable_request(origin, destination, day))
     rows, hidden = parse_timetable(doc), transfers(doc)
     rows = [r for r in rows if window.contains(r["local"])]
     batches = [rows[i:i + FARE_BATCH] for i in range(0, len(rows), FARE_BATCH)]
     prices: dict[str, dict] = {}
     with ThreadPoolExecutor(3) as pool:
-        for answer in pool.map(lambda b: client.post(FARES_PATH, fares_request(origin, destination, day, b, adults)),
+        for answer in pool.map(lambda b: client.post(FARES_PATH, fares_request(origin, destination, day, b, adults, children)),
                             batches):
             prices.update(parse_fares(answer))
     if rows and not any(r["key"] in prices for r in rows):
@@ -277,14 +286,17 @@ def _new_shop(client: Client, origin: Station, destination: Station, day: date, 
 
 
 def search(client: Client, origin: Station, destination: Station, day: date, adults: int,
-           window: Window = Window()) -> SearchResult:
+           window: Window = Window(), children: int = 0) -> SearchResult:
     wait_turn()
     hidden = 0
     try:
         if day < FIRST_NEW_SHOP_DAY:
-            trains = [t for t in renfe_legacy.search(origin, destination, day, adults) if window.contains(t.leaves)]
+            trains = [t for t in renfe_legacy.search(origin, destination, day, adults + children)
+                      if window.contains(t.leaves)]
+            for train in trains:
+                train.estimated = bool(children)
         else:
-            trains, hidden = _new_shop(client, origin, destination, day, adults, window)
+            trains, hidden = _new_shop(client, origin, destination, day, adults, window, children)
     except TrenesError as err:
         return SearchResult("renfe", day, err.kind, message=err.message)
     now = datetime.now(timezone.utc)

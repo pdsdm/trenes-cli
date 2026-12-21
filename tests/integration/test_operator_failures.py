@@ -83,10 +83,10 @@ def test_renfe_changed_format_becomes_a_status(monkeypatch):
 
 
 def test_one_operator_fails_and_the_others_keep_their_trains(offline_clients, monkeypatch, train):
-    def renfe_ok(client, a, b, day, adults, window):
+    def renfe_ok(client, a, b, day, adults, window, *kids):
         return SearchResult("renfe", day, "ok", [train("renfe", day, "18:00", "21:00", 5000)])
 
-    def ouigo_blocked(client, a, b, day, back, cards):
+    def ouigo_blocked(client, a, b, day, back, cards, *kids):
         return [SearchResult("ouigo", day, "blocked", message="Ouigo ha rechazado la consulta (429).")]
 
     def iryo_crash(browser, a, b, day, adults):

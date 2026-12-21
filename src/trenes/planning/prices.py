@@ -86,8 +86,10 @@ def _not_asked(operator: str, origin: Station, destination: Station) -> Quote:
 
 def month_prices(origin: Station, destination: Station, days: list[date], window: Window, cards: list[str | None],
                  operators: list[str], direct: bool = False, progress=lambda text: None, fresh: bool = False,
-                 stats: cache.Stats | None = None, keep=lambda trains: None) -> list[DayPrice]:
-    requests = [planner.Request(origin, destination, day, None, window, Window(), cards) for day in days]
+                 stats: cache.Stats | None = None, keep=lambda trains: None, children: int = 0,
+                 babies: int = 0) -> list[DayPrice]:
+    requests = [planner.Request(origin, destination, day, None, window, Window(), cards, children, babies)
+                for day in days]
     found = planner.search(requests, operators, progress, fresh, stats, stop_when_blocked=True)
     keep([(origin.code, destination.code, t) for results in found for r in results["out"] for t in r.trains])
     rows = []

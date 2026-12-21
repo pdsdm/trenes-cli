@@ -44,7 +44,7 @@ def offers(package: dict) -> list[Offer] | None:
 
 
 def link(origin: Station, destination: Station, day: date, back: date | None, travellers: list[dict],
-         out_train: Train | None = None, back_train: Train | None = None) -> str:
+         out_train: Train | None = None, back_train: Train | None = None, children: int = 0, babies: int = 0) -> str:
     query = {"origin": origin.code_for("ouigo"), "destination": destination.code_for("ouigo"),
              "outboundDate": day.isoformat()}
     if back:
@@ -57,6 +57,8 @@ def link(origin: Station, destination: Station, day: date, back: date | None, tr
         if person.get("name") and person.get("surname"):
             query[f"passengers[{n}][first_name]"] = person["name"]
             query[f"passengers[{n}][last_name]"] = person["surname"]
+    for n, kind in enumerate("C" * children + "B" * babies, len(travellers)):
+        query[f"passengers[{n}][type]"] = kind
     for direction, train in (("outbound", out_train), ("inbound", back_train)):
         if train and train.service_id and train.cheapest:
             query[f"{direction}ServiceId"] = train.service_id
@@ -87,12 +89,13 @@ def browser() -> Browser:
 
 
 def search_request(origin: Station, destination: Station, day: date, back: date | None,
-                   cards: list[str | None]) -> dict:
+                   cards: list[str | None], children: int = 0, babies: int = 0) -> dict:
     codes = [CARDS[c].ouigo if c else None for c in cards]
     body = {
         "origin": origin.code_for("ouigo"), "destination": destination.code_for("ouigo"),
         "passengers": [{"type": "A", "disability_type": "NH",
-                        "discount_cards": [{"code": code, "serial_number": ""}] if code else []} for code in codes],
+                        "discount_cards": [{"code": code, "serial_number": ""}] if code else []} for code in codes]
+        + [{"type": kind, "disability_type": "NH", "discount_cards": []} for kind in "C" * children + "B" * babies],
         "outbound_date": day.isoformat(), "with_ttt": False,
     }
     if back:
@@ -183,22 +186,23 @@ class Client:
         return doc
 
     def search(self, origin: Station, destination: Station, day: date, back: date | None,
-               cards: list[str | None]) -> dict:
+               cards: list[str | None], children: int = 0, babies: int = 0) -> dict:
         if self._browser is None:
             try:
-                return self._ask(search_request(origin, destination, day, back, cards))
+                return self._ask(search_request(origin, destination, day, back, cards, children, babies))
             except ApiChangedError:
                 self._browser = browser()
-        return self._browser.fetch(link(origin, destination, day, back, [{"card": c} for c in cards]))
+        return self._browser.fetch(link(origin, destination, day, back, [{"card": c} for c in cards], None, None,
+                                        children, babies))
 
 
 def search(client: Client, origin: Station, destination: Station, day: date, back: date | None,
-           cards: list[str | None]) -> list[SearchResult]:
+           cards: list[str | None], children: int = 0, babies: int = 0) -> list[SearchResult]:
     days = [day] + ([back] if back else [])
     if not ouigo_serves(origin, destination):
         return [SearchResult("ouigo", d, "not_served", message="Ouigo no hace esta ruta.") for d in days]
     try:
-        doc = client.search(origin, destination, day, back, cards)
+        doc = client.search(origin, destination, day, back, cards, children, babies)
         lists = [parse(doc, "outbound")] + ([parse(doc, "inbound")] if back else [])
     except TrenesError as err:
         return [SearchResult("ouigo", d, err.kind, message=err.message) for d in days]

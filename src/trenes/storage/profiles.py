@@ -6,7 +6,7 @@ from trenes.core.plans import Plan
 from trenes.storage import store
 
 COPIED = ("origin", "destination", "out", "back", "people", "max_price_cents", "prefer", "operators", "direct",
-          "arrive_by", "flexible")
+          "arrive_by", "flexible", "children", "babies", "kid_people")
 SAME_WEEK = timedelta(days=3)
 
 

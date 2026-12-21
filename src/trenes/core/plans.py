@@ -64,12 +64,25 @@ class Plan(TypedDict):
     trips: list[Trip]
     created: NotRequired[str]
     cards: NotRequired[list[str | None]]
+    children: NotRequired[int]
+    babies: NotRequired[int]
+    kid_people: NotRequired[list[str]]
     direct: NotRequired[bool]
     arrive_by: NotRequired[str | None]
     flexible: NotRequired[FlexibleSearch]
     budget_cents: NotRequired[int | None]
     profile: NotRequired[str | None]
     watch: NotRequired[WatchSettings]
+
+
+def kids_of(plan: Plan) -> tuple[int, int]:
+    return plan.get("children", 0), plan.get("babies", 0)
+
+
+def with_kids(cards: list[str | None] | None, children: int, babies: int) -> list[str | None] | None:
+    if not (children or babies):
+        return cards
+    return [*(cards or []), *["niño"] * children, *["bebé"] * babies]
 
 
 def check_status(trip: Trip, direction: Direction, operator: str, missing: str = "not_checked") -> str:
@@ -90,6 +103,10 @@ def _is_day(value: object) -> bool:
         return isinstance(value, str) and date.fromisoformat(value).isoformat() == value
     except ValueError:
         return False
+
+
+def _is_number(value: object) -> bool:
+    return type(value) is int and value >= 0
 
 
 def _is_list(value: object, inside: Callable[[object], bool]) -> bool:
@@ -127,6 +144,11 @@ def _wrong_field(raw: dict[str, Any]) -> str | None:
             return name
     if "cards" in raw and not _is_list(raw["cards"], _is_optional_text):
         return "cards"
+    for name in ("children", "babies"):
+        if name in raw and not _is_number(raw[name]):
+            return name
+    if "kid_people" in raw and not _is_list(raw["kid_people"], _is_text):
+        return "kid_people"
     for index, trip in enumerate(raw["trips"], 1):
         for name, valid in TRIP_FIELDS.items():
             if name not in trip or not valid(trip[name]):

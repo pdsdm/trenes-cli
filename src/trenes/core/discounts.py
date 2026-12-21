@@ -80,13 +80,13 @@ def percent(card: str | None, train: Train, abroad: bool = False, each_cents: fl
     return 0
 
 
-def estimate(train: Train, cards: list[str | None], abroad: bool = False) -> None:
+def estimate(train: Train, cards: list[str | None], abroad: bool = False, children: int = 0) -> None:
     changed = False
     for fare in train.fares:
-        each = fare.total_cents / len(cards)
+        each = fare.total_cents / (len(cards) + children)
         rates = [percent(card, train, abroad, each) for card in cards]
         if any(rates):
-            fare.total_cents = sum(round(each * (100 - rate) / 100) for rate in rates)
+            fare.total_cents = sum(round(each * (100 - rate) / 100) for rate in rates) + round(each * children)
             changed = True
     train.estimated = train.estimated or changed
 

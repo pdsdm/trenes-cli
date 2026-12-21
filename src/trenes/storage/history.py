@@ -9,7 +9,7 @@ from statistics import median
 
 from trenes.core.errors import TrenesError, UsageError
 from trenes.core.models import OPERATORS, Train
-from trenes.core.plans import Direction, Plan
+from trenes.core.plans import Direction, Plan, kids_of, with_kids
 from trenes.core.schedule import MADRID
 from trenes.storage import store
 
@@ -138,7 +138,7 @@ def route_of(plan: Plan, direction: Direction) -> tuple[str, str]:
 def record_plan(plan: Plan, checked_at: datetime | None = None) -> int:
     return record([(*route_of(plan, direction), Train.from_dict(raw)) for trip in plan["trips"]
                    for direction in DIRECTIONS for raw in trip["trains"].get(direction, [])],
-                  plan["adults"], plan.get("cards"), checked_at)
+                  plan["adults"], with_kids(plan.get("cards"), *kids_of(plan)), checked_at)
 
 
 def record(trains: list[tuple[str, str, Train]], adults: int, cards: list[str | None] | None,
@@ -176,7 +176,7 @@ def changes(plan: Plan) -> list[Change]:
               for direction, key in booking["trains"].items()]
     if not wanted:
         return []
-    adults, mix = plan["adults"], _mix(plan["adults"], plan.get("cards"))
+    adults, mix = plan["adults"], _mix(plan["adults"], with_kids(plan.get("cards"), *kids_of(plan)))
     found = []
     with _open() as db:
         for number, direction, key in wanted:
