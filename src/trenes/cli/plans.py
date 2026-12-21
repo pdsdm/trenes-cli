@@ -194,11 +194,14 @@ def edit(name: PlanName, trip: TripNumber,
     emit(doc) if as_json else show_plan(doc)
 
 
-def refresh(name: PlanName, complete: Complete = False, as_json: Json = False) -> None:
+def refresh(name: PlanName, complete: Complete = False, as_json: Json = False, trip: OneTrip = None,
+            operators: Operators = None) -> None:
     """Busca otra vez los viajes sin comprar."""
+    chosen = operator_list(operators) if operators else None
     with store.lock():
         doc = store.load_plan(name)
-        planner.refresh(doc, [t for t in doc["trips"] if not t["skip"]], progress)
+        items = [planner.trip_number(doc, trip)] if trip else [t for t in doc["trips"] if not t["skip"]]
+        planner.refresh(doc, items, progress, operators=chosen)
         planner.save(doc)
         remember(doc)
     if complete:

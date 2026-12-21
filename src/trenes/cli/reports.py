@@ -13,12 +13,21 @@ from .common import Json, OneTrip, PlanName, emit, out
 from .display import label, price_text, print_ages, train_text
 
 
-def price_history(name: PlanName) -> None:
+def price_history(name: PlanName, trip: OneTrip = None, as_json: Json = False) -> None:
     """Muestra cómo han cambiado los precios del plan."""
     doc = store.load_plan(name)
     items = history.changes(doc)
+    if trip:
+        planner.trip_number(doc, trip)
+        items = [i for i in items if i.trip == trip]
     if not items:
         raise UsageError(f"Todavía no hay precios guardados. Ejecuta `trenes actualizar {name}`.")
+    if as_json:
+        return emit({"plan": doc["name"], "changes": [
+            {"trip": i.trip, "direction": i.direction, "train": i.key, "first_cents": i.first_cents,
+             "previous_cents": i.previous_cents, "current_cents": i.current_cents, "lowest_cents": i.lowest_cents,
+             "observations": i.observations, "first_seen": i.first_seen.isoformat(),
+             "last_seen": i.last_seen.isoformat(), "estimated": i.estimated} for i in items]})
     table = Table("#", "Tren", "Primero", "Ahora", "Mínimo", "Consultas", "Desde", box=box.SIMPLE_HEAD, pad_edge=False)
     for item in items:
         colour = "green" if item.current_cents < item.first_cents else "red" if item.current_cents > item.first_cents else "white"
