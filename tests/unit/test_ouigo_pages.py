@@ -95,3 +95,27 @@ def test_the_link_sends_the_card_number_of_each_discount():
               {"name": "Luis", "surname": "Prueba", "card": None, "card_number": "XX"}]
     url = ouigo_operator.link(madrid, valencia, date(2027, 2, 9), None, people)
     assert "passengers%5B0%5D%5Bserial_number%5D=FN-1" in url and "passengers%5B1%5D%5Bserial_number%5D" not in url
+
+
+KIDS = [("/es-ES/contacts", "contacts-kids"), ("/es-ES/options/outbound", "options-outbound"),
+        ("/es-ES/options/inbound", "options-inbound"), ("/es-ES/basket", "basket-kids"), ("/es-ES/payment", "payment")]
+KID = {"name": "Lucia", "surname": "Prueba Cinco", "group": "child", "birth": "02/04/2018"}
+BABY = {"name": "Mateo", "surname": "Prueba Seis", "group": "baby", "birth": "10/08/2025"}
+
+
+def test_children_and_babies_are_filled_in_their_own_forms():
+    order = Order([ANA], 3200, ["07:15", "16:53"], legs={"out": OUT, "back": BACK}, kids=[KID, BABY])
+    pages = shop(KIDS, order)
+    done, said = play(Ouigo, pages)
+    values = next(s for s in pages.scripts if "const values" in s)
+    assert done and '"passengers.children.0.firstName": "Lucia"' in values
+    assert '"passengers.children.0.birthdate": "02/04/2018"' in values
+    assert '"passengers.babies.0.birthdate": "10/08/2025"' in values
+    assert "El carrito está bien: 32,00 €." in " ".join(said).replace("\xa0", " ")
+
+
+def test_the_cart_must_show_the_children_too():
+    order = Order([ANA], 3200, [], kids=[KID, BABY])
+    assert travellers_problem("3 viajeros Ana Lucia Mateo", order) is None
+    assert "faltan estos viajeros: Mateo" in travellers_problem("3 viajeros Ana Lucia", order)
+    assert "tiene 1 viajeros" in travellers_problem("1 viajero Ana Lucia Mateo", order)

@@ -1,10 +1,10 @@
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Any, cast
 
 from trenes.checkout import Leg, Order
-from trenes.core import discounts
+from trenes.core import discounts, people
 from trenes.core.extras import LABELS, Quote
 from trenes.core.models import Fare, Train, euros, kids_text, known
 from trenes.core.plans import Booking, Direction, Plan, Trip
@@ -143,7 +143,8 @@ def kids_step(plan: Plan) -> list[str]:
 
 
 def can_guide(plan: Plan, trip: Trip, booking: Booking) -> bool:
-    if plan.get("children") or plan.get("babies"):
+    kids = plan.get("children", 0) + plan.get("babies", 0)
+    if kids and (booking["operator"] != "ouigo" or len(plan.get("kid_people", [])) != kids):
         return False
     if not plan["people"] or len(plan["people"]) != plan["adults"]:
         return False
@@ -154,6 +155,16 @@ def can_guide(plan: Plan, trip: Trip, booking: Booking) -> bool:
         return not any(t.changes for t in trains) and not any(discounts.cards_of(plan))
     return (booking["operator"] == "renfe" and not any(t.changes for t in trains)
             and all(t.leaves.date() >= renfe.FIRST_NEW_SHOP_DAY for t in trains))
+
+
+def kids_of(plan: Plan, saved: dict[str, dict], trains: Mapping[Direction, Train]) -> list[dict]:
+    day = min(t.leaves.astimezone(MADRID).date() for t in trains.values())
+    kids = []
+    for who in plan.get("kid_people", []):
+        person = saved[who]
+        kids.append({"name": person["name"], "surname": person["surname"], "group": people.group(person, day),
+                     "birth": date.fromisoformat(person["birth"]).strftime("%d/%m/%Y")})
+    return kids
 
 
 def renfe_cards(plan: Plan) -> list[str | None]:
@@ -179,7 +190,8 @@ def order(plan: Plan, trip: Trip, booking: Booking, seat: str | None = None) -> 
                  {d: c["extras"] for d, c in choice.items()},
                  any((card := discounts.CARDS.get(c or "")) and card.ouigo for c in cards), legs, seat,
                  renfe_card(plan) if booking["operator"] == "renfe" else None,
-                 renfe_cards(plan) if booking["operator"] == "renfe" else [])
+                 renfe_cards(plan) if booking["operator"] == "renfe" else [],
+                 kids_of(plan, people, trains) if booking["operator"] == "ouigo" else [])
 
 
 def link(plan: Plan, trip: Trip, booking: Booking, with_names: bool = True) -> tuple[str, list[str]]:

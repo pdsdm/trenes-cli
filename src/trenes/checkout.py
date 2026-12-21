@@ -139,6 +139,7 @@ class Order:
     seat: str | None = None
     card: str | None = None
     discounts: list[str | None] = field(default_factory=list)
+    kids: list[dict] = field(default_factory=list)
 
     def wants_seat(self, way: str) -> bool:
         return any("asiento" in e["covers"] for e in self.extras.get(way, []))
@@ -171,15 +172,16 @@ def date_problem(text: str, order: "Order") -> str | None:
 
 
 def travellers_problem(text: str, order: "Order") -> str | None:
-    wanted = len(order.travellers)
+    everyone = [*order.travellers, *order.kids]
+    wanted = len(everyone)
     plain = normalise(text)
     counts = {int(n) for n in TRAVELLER_COUNT.findall(plain)}
     if counts and counts != {wanted}:
         return f"El carrito tiene {'/'.join(map(str, sorted(counts)))} viajeros y tu plan {wanted}."
-    names = [normalise(person["name"]) for person in order.travellers]
+    names = [normalise(person["name"]) for person in everyone]
     shown = [name for name in names if name and re.search(rf"\b{re.escape(name)}\b", plain)]
     if shown and len(shown) < len(names):
-        absent = [person["name"] for person, name in zip(order.travellers, names) if name not in shown]
+        absent = [person["name"] for person, name in zip(everyone, names) if name not in shown]
         return f"En el carrito faltan estos viajeros: {', '.join(absent)}."
     return None
 
@@ -306,6 +308,11 @@ class Ouigo(Guide):
             values[f"passengers.adults.{n}.lastName"] = person["surname"]
             if person.get("phone"):
                 values[f"passengers.adults.{n}.phoneNumber"] = person["phone"]
+        for group, word in (("child", "children"), ("baby", "babies")):
+            for n, kid in enumerate(k for k in self.order.kids if k["group"] == group):
+                values[f"passengers.{word}.{n}.firstName"] = kid["name"]
+                values[f"passengers.{word}.{n}.lastName"] = kid["surname"]
+                values[f"passengers.{word}.{n}.birthdate"] = kid["birth"]
         self.page.ask("tick('passengers.adults.0.isCustomer', true); tick('terms.refusedCommercialInfos', true);")
         wrong = self.page.ask(f"""
             const values = {json.dumps(values)};
