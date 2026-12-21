@@ -1,10 +1,13 @@
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
+from typing import Any, cast
 
 from trenes.checkout import Leg, Order
 from trenes.core import discounts
 from trenes.core.extras import LABELS, Quote
-from trenes.core.models import Fare, Train, euros, kids_text
+from trenes.core.models import Fare, Train, euros, kids_text, known
+from trenes.core.plans import Booking, Direction, Plan, Trip
 from trenes.core.schedule import MADRID, parse_day
 from trenes.operators import iryo, ouigo, renfe
 from trenes.planning import planner
@@ -13,7 +16,7 @@ from trenes.storage import store
 STATES = ("planned", "opened", "paid", "failed", "unknown")
 
 
-def set_state(plan: dict, booking: dict, state: str, locator: str | None = None) -> None:
+def set_state(plan: Plan, booking: Booking, state: str, locator: str | None = None) -> None:
     booking["state"] = state
     booking["updated"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
     if locator or state != "paid":
@@ -21,7 +24,7 @@ def set_state(plan: dict, booking: dict, state: str, locator: str | None = None)
     planner.save(plan)
 
 
-def trains_of(trip: dict, booking: dict) -> dict[str, Train | None]:
+def trains_of(trip: Trip, booking: Booking) -> dict[Direction, Train | None]:
     return {d: planner.train_of(trip, d, key) for d, key in booking["trains"].items()}
 
 
@@ -31,12 +34,12 @@ IRYO_HOURS = 12
 @dataclass
 class Check:
     total_cents: int | None
-    trains: dict[str, Train]
+    trains: dict[Direction, Train]
     problem: str | None = None
     warning: str | None = None
 
 
-def _age(trains: dict[str, Train]) -> str | None:
+def _age(trains: Mapping[Direction, Train | None]) -> str | None:
     moments = [datetime.fromisoformat(t.fetched_at) for t in trains.values() if t and t.fetched_at]
     if not moments:
         return None
@@ -47,13 +50,14 @@ def _age(trains: dict[str, Train]) -> str | None:
     return f"{hours // 24} días" if hours >= 48 else f"{hours} horas"
 
 
-def age(trip: dict, booking: dict) -> str | None:
+def age(trip: Trip, booking: Booking) -> str | None:
     return _age(trains_of(trip, booking)) if booking["operator"] == "iryo" else None
 
 
-def check(plan: dict, trip: dict, booking: dict) -> Check:
+def check(plan: Plan, trip: Trip, booking: Booking) -> Check:
     trains = trains_of(trip, booking)
-    results = planner.search_trips(plan, [(trip, list(booking["trains"]))], [booking["operator"]], live=True)[0]
+    days: planner.Days = {"out": trip["out"], "back": trip["back"]}
+    results = planner.search_trips(plan, [(days, list(booking["trains"]))], [booking["operator"]], live=True)[0]
     for direction, key in booking["trains"].items():
         result = results[direction][0]
         if result.status not in ("ok", "no_trains"):
@@ -61,31 +65,32 @@ def check(plan: dict, trip: dict, booking: dict) -> Check:
                 continue
             return Check(None, {}, f"no se ha podido comprobar el precio. {result.message or result.status}")
         trains[direction] = next((t for t in result.trains if t.key == key), None)
-    if any(t is None or t.cheapest is None for t in trains.values()):
+    ready = {d: t for d, t in trains.items() if t is not None}
+    if len(ready) != len(trains) or any(t.cheapest is None for t in ready.values()):
         return Check(None, {}, "el tren está completo o ya no existe")
     now = datetime.now(timezone.utc)
-    if any(t.leaves <= now for t in trains.values()):
+    if any(t.leaves <= now for t in ready.values()):
         return Check(None, {}, "ese tren ya ha salido")
-    total = sum(t.cheapest.total_cents for t in trains.values())
-    for direction, train in trains.items():
+    total = sum(t.cents for t in ready.values())
+    for direction, train in ready.items():
         if reason := planner.rejection(plan, trip, direction, train):
-            return Check(total, trains, f"la {planner.DIRECTION_WORDS[direction]} {reason}")
+            return Check(total, ready, f"la {planner.DIRECTION_WORDS[direction]} {reason}")
         if planner.above_limit(plan, trip, direction, train):
-            return Check(total, trains, f"la {planner.DIRECTION_WORDS[direction]} cuesta ahora "
-                                        f"{euros(train.cheapest.total_cents)}, más que el máximo")
-    old = _age(trains) if booking["operator"] == "iryo" else None
+            return Check(total, ready, f"la {planner.DIRECTION_WORDS[direction]} cuesta ahora "
+                                      f"{euros(train.cents)}, más que el máximo")
+    old = _age(ready) if booking["operator"] == "iryo" else None
     warning = f"el precio de Iryo es de hace {old}" if old else None
-    return Check(total, trains, warning=warning)
+    return Check(total, ready, warning=warning)
 
 
-def accept(trip: dict, booking: dict, checked: Check) -> None:
+def accept(trip: Trip, booking: Booking, checked: Check) -> None:
     for direction, train in checked.trains.items():
         trip["trains"][direction] = [train.to_dict() if t["key"] == train.key else t for t in trip["trains"][direction]]
     booking["total_cents"] = checked.total_cents
     booking.pop("choice", None)
 
 
-def pick_fares(booking: dict, chosen: dict[str, Quote]) -> None:
+def pick_fares(booking: Booking, chosen: dict[Direction, Quote]) -> None:
     booking["total_cents"] = sum(q.total_cents for q in chosen.values())
     booking["choice"] = {d: {
         "fare": q.fare.name, "family": q.fare.family, "total_cents": q.fare.total_cents,
@@ -94,13 +99,13 @@ def pick_fares(booking: dict, chosen: dict[str, Quote]) -> None:
                    for p in q.picks]} for d, q in chosen.items()}
 
 
-def _with_choice(train: Train | None, choice: dict | None) -> Train | None:
+def _with_choice(train: Train | None, choice: dict[str, Any] | None) -> Train | None:
     if not train or not choice:
         return train
     return replace(train, fares=[Fare(choice["fare"], choice["total_cents"], choice["family"])])
 
 
-def choice_steps(booking: dict) -> list[str]:
+def choice_steps(booking: Booking) -> list[str]:
     steps = []
     for direction, choice in booking.get("choice", {}).items():
         added = [f"{e['name']}{' ×' + str(e['units']) if e['units'] > 1 else ''} ({euros(e['cents'])})"
@@ -115,11 +120,11 @@ def choice_steps(booking: dict) -> list[str]:
     return steps
 
 
-def _labels(extra: dict) -> str:
+def _labels(extra: dict[str, Any]) -> str:
     return ", ".join(LABELS[code] for code in extra["covers"])
 
 
-def card_steps(plan: dict, operator: str) -> list[str]:
+def card_steps(plan: Plan, operator: str) -> list[str]:
     steps = []
     abroad = operator == "renfe" and discounts.is_abroad(*planner.stations(plan))
     for n, code in enumerate(discounts.cards_of(plan)):
@@ -132,42 +137,43 @@ def card_steps(plan: dict, operator: str) -> list[str]:
     return steps
 
 
-def kids_step(plan: dict) -> list[str]:
+def kids_step(plan: Plan) -> list[str]:
     children, babies = plan.get("children", 0), plan.get("babies", 0)
     return [f"Añade {kids_text(children, babies)}."] if children or babies else []
 
 
-def can_guide(plan: dict, trip: dict, booking: dict) -> bool:
+def can_guide(plan: Plan, trip: Trip, booking: Booking) -> bool:
     if plan.get("children") or plan.get("babies"):
         return False
     if not plan["people"] or len(plan["people"]) != plan["adults"]:
         return False
     if booking["operator"] == "ouigo":
         return True
-    trains = list(trains_of(trip, booking).values())
+    trains = cast(list[Train], list(trains_of(trip, booking).values()))
     if booking["operator"] == "iryo":
         return len(trains) == 1 and not trains[0].changes and not any(discounts.cards_of(plan))
     return (booking["operator"] == "renfe" and not any(t.changes for t in trains)
             and all(t.leaves.date() >= renfe.FIRST_NEW_SHOP_DAY for t in trains))
 
 
-def renfe_cards(plan: dict) -> list[str | None]:
+def renfe_cards(plan: Plan) -> list[str | None]:
     abroad = discounts.is_abroad(*planner.stations(plan))
     return [None if card in discounts.FAMILY and abroad else card if card in discounts.FAMILY or card == "dorada"
             else None for card in discounts.cards_of(plan)]
 
 
-def renfe_card(plan: dict) -> str | None:
+def renfe_card(plan: Plan) -> str | None:
     return next((card for card in renfe_cards(plan) if card), None)
 
 
-def order(plan: dict, trip: dict, booking: dict, seat: str | None = None) -> Order:
+def order(plan: Plan, trip: Trip, booking: Booking, seat: str | None = None) -> Order:
     people = store.people()
     cards = discounts.cards_of(plan)
     trains = {d: t for d, t in trains_of(trip, booking).items() if t}
-    hours = {d: [f"{m.astimezone(MADRID):%H:%M}" for m in (t.leaves, t.arrives)] for d, t in trains.items()}
+    hours = {d: (f"{t.leaves.astimezone(MADRID):%H:%M}", f"{t.arrives.astimezone(MADRID):%H:%M}")
+             for d, t in trains.items()}
     choice = booking.get("choice", {})
-    legs = {d: Leg(t.service, t.leaves.date(), *hours[d], choice[d]["fare"] if d in choice else t.cheapest.name)
+    legs: dict[str, Leg] = {d: Leg(t.service, t.leaves.date(), *hours[d], choice[d]["fare"] if d in choice else known(t.cheapest).name)
             for d, t in trains.items()}
     return Order([people[p] for p in plan["people"]], booking["total_cents"], [h for pair in hours.values() for h in pair],
                  {d: c["extras"] for d, c in choice.items()},
@@ -176,7 +182,7 @@ def order(plan: dict, trip: dict, booking: dict, seat: str | None = None) -> Ord
                  renfe_cards(plan) if booking["operator"] == "renfe" else [])
 
 
-def link(plan: dict, trip: dict, booking: dict, with_names: bool = True) -> tuple[str, list[str]]:
+def link(plan: Plan, trip: Trip, booking: Booking, with_names: bool = True) -> tuple[str, list[str]]:
     origin, destination = planner.stations(plan)
     choice = booking.get("choice", {})
     trains = {d: _with_choice(t, choice.get(d)) for d, t in trains_of(trip, booking).items()}
@@ -184,8 +190,8 @@ def link(plan: dict, trip: dict, booking: dict, with_names: bool = True) -> tupl
     reverse = list(trains) == ["back"]
     if reverse:
         origin, destination = destination, origin
-    day = parse_day(trip["back"] if reverse else trip["out"])
-    back = parse_day(trip["back"]) if len(trains) == 2 else None
+    day = parse_day(known(trip["back"]) if reverse else trip["out"])
+    back = parse_day(known(trip["back"])) if len(trains) == 2 else None
     first = trains["back" if reverse else "out"]
     operator = booking["operator"]
     cards = card_steps(plan, operator)
