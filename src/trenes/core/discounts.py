@@ -25,6 +25,7 @@ ALIASES = {
     "tarjeta dorada": "dorada", "isic": "estudiante",
 }
 FAMILY = {"familia-general": 20, "familia-especial": 50}
+FLAT_INTERCITY_CENTS = 500
 NONE = ("ninguno", "ninguna", "no", "none")
 
 
@@ -54,7 +55,9 @@ def parse_list(text: str | None, adults: int | None) -> tuple[int, list[str | No
     return count, cards
 
 
-def _dorada(train: Train) -> int:
+def _dorada(train: Train, each_cents: float | None) -> int:
+    if each_cents == FLAT_INTERCITY_CENTS and train.kind.upper().strip() == "INTERCITY":
+        return 0
     weekend = train.leaves.weekday() >= 5
     rates = []
     for kind in train.kind.upper().split("+"):
@@ -69,22 +72,23 @@ def _dorada(train: Train) -> int:
     return min(rates)
 
 
-def percent(card: str | None, train: Train, abroad: bool = False) -> int:
+def percent(card: str | None, train: Train, abroad: bool = False, each_cents: float | None = None) -> int:
     if card in FAMILY:
         return 0 if abroad else FAMILY[card]
     if card == "dorada" and train.operator == "renfe":
-        return _dorada(train)
+        return _dorada(train, each_cents)
     return 0
 
 
 def estimate(train: Train, cards: list[str | None], abroad: bool = False) -> None:
-    rates = [percent(card, train, abroad) for card in cards]
-    if not any(rates):
-        return
+    changed = False
     for fare in train.fares:
         each = fare.total_cents / len(cards)
-        fare.total_cents = sum(round(each * (100 - rate) / 100) for rate in rates)
-    train.estimated = True
+        rates = [percent(card, train, abroad, each) for card in cards]
+        if any(rates):
+            fare.total_cents = sum(round(each * (100 - rate) / 100) for rate in rates)
+            changed = True
+    train.estimated = train.estimated or changed
 
 
 def is_abroad(*stations: Station) -> bool:

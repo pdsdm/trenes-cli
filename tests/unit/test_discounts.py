@@ -22,6 +22,16 @@ def test_discounts(train, cards, kind, day, cents):
     assert item.cheapest.total_cents == cents and item.estimated == (cents != 10000)
 
 
+@pytest.mark.parametrize("kind, cents, expected", [
+    ("INTERCITY", 500, 500), ("INTERCITY", 1000, 750), ("AVE", 500, 375),
+])
+def test_dorada_does_not_discount_the_flat_intercity_fare(train, kind, cents, expected):
+    item = train("renfe", DAY, "10:00", "13:00", cents)
+    item.kind = kind
+    discounts.estimate(item, ["dorada"])
+    assert item.cheapest.total_cents == expected and item.estimated == (expected != cents)
+
+
 def test_family_card_is_not_valid_abroad(train):
     item = train("renfe", DAY, "10:00", "13:00", 10000)
     discounts.estimate(item, ["familia-general"], discounts.is_abroad(BARCELONA, resolve("Marseille")))
