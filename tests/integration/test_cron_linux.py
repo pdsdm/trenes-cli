@@ -18,6 +18,7 @@ from datetime import date
 
 from trenes.core.models import Fare, SearchResult, Train
 from trenes.core.schedule import MADRID
+from trenes.monitoring import _process
 from trenes.planning import planner
 
 def fake(requests, operators, progress=None, fresh=True, stats=None, live=False):
@@ -38,6 +39,15 @@ def fake(requests, operators, progress=None, fresh=True, stats=None, live=False)
     return found
 
 planner.search = fake
+real_run = _process.run
+
+def run(args, stdin=None):
+    if args[0] == "notify-send":
+        import subprocess
+        return subprocess.CompletedProcess(args, 127, "", "notify-send: not found")
+    return real_run(args, stdin)
+
+_process.run = run
 import trenes.core.schedule as schedule
 schedule.today = lambda: date(2027, 1, 20)
 from trenes.cli import main
@@ -60,7 +70,6 @@ def write_program(path: Path, text: str) -> str:
     return str(path)
 
 
-@pytest.mark.skipif(Path(f"/run/user/{os.getuid()}/bus").exists(), reason="a desktop session is running")
 def test_cron_runs_with_no_terminal_and_records_a_failed_notification(market, opened, monkeypatch, tmp_path):
     bin_folder = tmp_path / "bin"
     bin_folder.mkdir()
