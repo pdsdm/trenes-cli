@@ -598,7 +598,8 @@ class Renfe(Guide):
         self.until("return press(button(/^Buscar billetes/));")
 
     def kinds(self) -> list[str]:
-        return ["A"] * (len(self.order.travellers) - 1)
+        codes = {"child": "P", "baby": "D"}
+        return ["A"] * (len(self.order.travellers) - 1) + [codes[kid["group"]] for kid in self.order.kids]
 
     def passengers(self) -> bool:
         kinds = self.kinds()
@@ -839,9 +840,9 @@ class Renfe(Guide):
             self.say("ATENCIÓN: el tren de la página no coincide con tu plan. Revísalo antes de pagar.")
         elif problem := travellers_problem(text, self.order):
             self.say(f"ATENCIÓN: {problem} Revísalo antes de pagar.")
-        elif isinstance(forms, int) and not isinstance(forms, bool) and forms and forms != len(self.order.travellers):
+        elif isinstance(forms, int) and not isinstance(forms, bool) and forms and forms != len(self.order.travellers) + len(self.order.kids):
             self.say(f"ATENCIÓN: la página pide los datos de {forms} viajeros y tu plan tiene "
-                     f"{len(self.order.travellers)}. Revísalo antes de pagar.")
+                     f"{len(self.order.travellers) + len(self.order.kids)}. Revísalo antes de pagar.")
         elif total is None or abs(total - self.order.total_cents) > (ROUNDING_CENTS if self.order.card else 0):
             self.say(f"ATENCIÓN: la página suma {euros(total)} y esperaba {euros(self.order.total_cents)}. "
                      "Revísalo antes de pagar.")
@@ -851,7 +852,34 @@ class Renfe(Guide):
         return False
 
     def travellers(self) -> bool:
-        return all(self.traveller(n, person) for n, person in enumerate(self.order.travellers))
+        return (all(self.traveller(n, person) for n, person in enumerate(self.order.travellers))
+                and all(self.kid(kid) for kid in self.order.kids))
+
+    def kid(self, kid: dict) -> bool:
+        first, second = surnames(kid["surname"])
+        values = {"name": kid["name"], "first-surname": first}
+        if second:
+            values["second-surname"] = second
+        self.until("""return press(shown().filter(
+            e => e.tagName === 'BUTTON' && e.id.startsWith('complete-'))[0]);""")
+        self.until("return !!pick('first-surname');")
+        wrong = self.ask(f"""return Object.entries({json.dumps(values)}).filter(([id, value]) => !put(id, value))
+            .map(([id]) => id);""")
+        if kid.get("document") and not wrong:
+            wrong = self.ask(f"""
+                const kind = put('document-type', {json.dumps(RENFE_DOCUMENTS[kid["document_type"]])});
+                await rest(300);
+                return kind && put('document-number', {json.dumps(kid["document"])}) ? [] : ['document-number'];""")
+        if wrong is None or wrong:
+            raise ApiChangedError("No he podido rellenar los datos del niño.")
+        self.until("return press(pick('traveller-data-submit-button'));")
+        if self.ask("await rest(1500); return !!pick('traveller-data-submit-button');"):
+            parent = self.order.travellers[0]
+            self.until(f"""return putPhone('phone-number', {json.dumps(parent["phone"])}) &&
+                put('email', {json.dumps(parent["email"])});""")
+            self.until("return press(pick('traveller-data-submit-button'));")
+        self.until("return !pick('traveller-data-submit-button');")
+        return True
 
     def traveller(self, n: int, person: dict) -> bool:
         first, second = surnames(person["surname"])

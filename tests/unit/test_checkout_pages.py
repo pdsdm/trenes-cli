@@ -256,3 +256,14 @@ def test_renfe_applies_the_golden_card_of_the_second_traveller_in_the_search_for
     assert done and "He añadido la Tarjeta Dorada de Luis." in said
     assert any("put('cardNumber', \"123456789\")" in script for script in pages.scripts)
     assert any("startsWith('footer-'))[1]" in script for script in pages.scripts)
+
+
+def test_renfe_adds_children_and_babies_and_fills_their_names():
+    pages = renfe()
+    pages.order.kids = [{"name": "Lola", "surname": "García de la Torre", "group": "child", "birth": "10/03/2018"},
+                        {"name": "Nico", "surname": "García", "group": "baby", "birth": "01/06/2025"}]
+    done, said = play(Renfe, pages)
+    assert done
+    assert any('["P","D"].every' in script.replace(" ", "") for script in pages.scripts)
+    assert any('"Lola"' in script and '"de la Torre"' in script for script in pages.scripts)
+    assert any('"Nico"' in script for script in pages.scripts)
