@@ -462,6 +462,13 @@ class BudgetScreen(ModalScreen[int | None]):
 
 
 class PlansScreen(BaseScreen):
+    BINDINGS = [Binding("n", "search", "Buscar"), Binding("slash", "search", show=False)]
+
+    def action_search(self) -> None:
+        from trenes import tui_search
+
+        tui_search.open_search(self.app)
+
     def compose(self) -> ComposeResult:
         yield Static("Planes guardados", classes="title")
         yield OpenTable("plans")
@@ -486,7 +493,7 @@ class PlansScreen(BaseScreen):
             rows.append((name, [Text(c) if isinstance(c, str) else c for c in cells]))
         self.query_one(Table).fill(["Plan", "Ruta", "Viajes", "Pagados"], rows)
         self.query_one(Table).display = bool(rows)
-        self.query_one("#empty", Static).update("" if rows else Text("No hay planes. Crea uno con `trenes plan`."))
+        self.query_one("#empty", Static).update("" if rows else Text("No hay planes. Pulsa n para buscar trenes y guardar uno."))
 
     @on(DataTable.RowSelected)
     def open(self, event: DataTable.RowSelected) -> None:

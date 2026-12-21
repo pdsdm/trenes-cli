@@ -355,3 +355,57 @@ async def test_difference_with_the_chosen_train(plan):
         assert "que el elegido" not in text(app, "#detail")
         await press(app, pilot, "up")
         assert "10,00\xa0€ más que el elegido" in text(app, "#detail")
+
+
+async def fill(app, pilot, **values):
+    for key, value in values.items():
+        app.screen.query_one(f"#in-{key}").value = value
+    await pilot.pause()
+
+
+@pytest.mark.asyncio
+async def test_search_saves_a_plan(market):
+    from trenes.tui_search import NameScreen, SearchScreen
+
+    app = PlanApp()
+    async with app.run_test(size=(100, 40)) as pilot:
+        await pilot.pause()
+        await pilot.press("n")
+        await pilot.pause()
+        assert isinstance(app.screen, SearchScreen)
+        await fill(app, pilot, origin="Madrid", destination="Barcelona", day="2027-02-05", adults="2")
+        await pilot.press("ctrl+r")
+        await settle(app, pilot)
+        table = app.screen.query_one("#out", Table)
+        assert table.row_count == 2 and not app.screen.query_one("#back", Table).display
+        await pilot.press("g")
+        await pilot.pause()
+        assert isinstance(app.screen, NameScreen)
+        await pilot.press("enter")
+        await pilot.pause()
+        assert isinstance(app.screen, PlanScreen)
+        saved = store.load_plan("MADRI-BARCE-2027-02-05")
+        assert saved["adults"] == 2 and len(saved["trips"]) == 1 and saved["trips"][0]["back"] is None
+
+
+@pytest.mark.asyncio
+async def test_search_round_trip_and_errors(market):
+    from trenes.tui_search import SearchScreen
+
+    app = PlanApp()
+    async with app.run_test(size=(100, 40)) as pilot:
+        await pilot.pause()
+        await pilot.press("n")
+        await pilot.pause()
+        await pilot.press("ctrl+r")
+        await pilot.pause()
+        assert "Escribe el origen" in app.status and app.failed
+        await fill(app, pilot, origin="Madrid", destination="Barcelona", day="2027-02-05", back="2027-02-07")
+        await pilot.press("ctrl+r")
+        await settle(app, pilot)
+        assert isinstance(app.screen, SearchScreen)
+        assert app.screen.query_one("#back", Table).display and app.screen.query_one("#back", Table).row_count == 2
+        await pilot.press("g")
+        await pilot.press("enter")
+        await pilot.pause()
+        assert store.load_plan("MADRI-BARCE-2027-02-05")["trips"][0]["back"] == "2027-02-07"
