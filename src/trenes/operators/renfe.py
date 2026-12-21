@@ -227,12 +227,13 @@ def offers(bundle: dict, legs: int) -> list[Offer] | None:
     return found
 
 
-def parse_fares(doc: dict) -> dict[str, dict]:
+def parse_fares(doc: dict, direction: str = "outbound") -> dict[str, dict]:
     out = {}
     try:
         offer = doc["data"]["offer"]
         families = {f["id"]: f.get("name") for f in offer.get("product_families") or []}
-        for route in offer["travels"][0]["routes"]:
+        travel = next(t for t in offer["travels"] if t["direction"] == direction)
+        for route in travel["routes"]:
             legs = route["legs"]
             fares = [Fare(families.get(b.get("product_family_id")) or str(b.get("product_family_id")),
                           round(b["price"] * 100), b.get("product_family_id"), offers(b, len(legs)))
@@ -242,7 +243,7 @@ def parse_fares(doc: dict) -> dict[str, dict]:
                               for leg in legs])
             out[key] = {"fares": sorted(fares, key=lambda f: f.total_cents), "kind": " + ".join(kinds),
                         "available": (route.get("bundle_availability") or {}).get("availability") is not False}
-    except SHAPE_ERRORS:
+    except (*SHAPE_ERRORS, StopIteration):
         raise ApiChangedError("Los precios de Renfe tienen un formato inesperado.") from None
     return out
 

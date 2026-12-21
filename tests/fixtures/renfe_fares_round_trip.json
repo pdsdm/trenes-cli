@@ -1,0 +1,82 @@
+{
+ "data": {
+  "offer": {
+   "product_families": [
+    {
+     "id": "SC_F_BASICO",
+     "name": "B\u00e1sico"
+    },
+    {
+     "id": "SC_F_ELIGE",
+     "name": "Elige"
+    }
+   ],
+   "travels": [
+    {
+     "direction": "inbound",
+     "routes": [
+      {
+       "bundle_availability": {
+        "availability": true,
+        "logical_availability": true
+       },
+       "legs": [
+        {
+         "service_name": "03082",
+         "service_type": {
+          "name": "AVE"
+         },
+         "departure_station": {
+          "departure_timestamp": "2027-02-07T08:00:00+0100"
+         }
+        }
+       ],
+       "bundles": [
+        {
+         "price": 54.78,
+         "product_family_id": "SC_F_ELIGE"
+        },
+        {
+         "price": 49.8,
+         "product_family_id": "SC_F_BASICO"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "direction": "outbound",
+     "routes": [
+      {
+       "bundle_availability": {
+        "availability": true,
+        "logical_availability": true
+       },
+       "legs": [
+        {
+         "service_name": "03063",
+         "service_type": {
+          "name": "AVE"
+         },
+         "departure_station": {
+          "departure_timestamp": "2027-02-05T06:27:00+0100"
+         }
+        }
+       ],
+       "bundles": [
+        {
+         "price": 41.08,
+         "product_family_id": "SC_F_ELIGE"
+        },
+        {
+         "price": 37.35,
+         "product_family_id": "SC_F_BASICO"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ }
+}

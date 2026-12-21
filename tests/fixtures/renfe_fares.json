@@ -479,7 +479,8 @@
                 }
               ]
             }
-          ]
+          ],
+          "direction": "outbound"
         }
       ]
     }

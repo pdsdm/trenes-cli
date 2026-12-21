@@ -4,7 +4,9 @@ from urllib.parse import parse_qs, urlsplit
 import httpx
 import pytest
 
+from trenes.core import discounts
 from trenes.core.errors import ApiChangedError, BlockedError
+from trenes.core.models import Fare, Train
 from trenes.core.schedule import Window
 from trenes.core.stations import resolve
 from trenes.operators import ouigo, renfe, renfe_legacy
@@ -83,3 +85,37 @@ def test_renfe_link_has_the_dates():
     url, steps = renfe.link(MADRID, BARCELONA, DAY)
     assert "return-date=2027-02-05" in url and "Solo ida" in steps[0]
     assert "return-date" not in renfe.link(MADRID, BARCELONA, date(2027, 1, 15))[0]
+
+
+def test_renfe_round_trip_answer_is_read_by_direction(fixture):
+    doc = fixture("renfe_fares_round_trip")
+    assert doc["data"]["offer"]["travels"][0]["direction"] == "inbound"
+    (outbound,) = renfe.parse_fares(doc).values()
+    (inbound,) = renfe.parse_fares(doc, "inbound").values()
+    assert [f.total_cents for f in outbound["fares"]] == [3735, 4108]
+    assert [f.total_cents for f in inbound["fares"]] == [4980, 5478]
+    assert "03082@2027-02-07T07:00" in renfe.parse_fares(doc, "inbound")
+    with pytest.raises(ApiChangedError):
+        renfe.parse_fares({"data": {"offer": {"travels": []}}})
+
+
+@pytest.mark.parametrize("card, live", [("dorada", 2801), ("familia-general", 2988), ("familia-especial", 1868)])
+def test_renfe_discount_estimate_matches_the_store(card, live):
+    train = Train("renfe", "03063", "AVE", "2027-02-05T06:27:00+01:00", "2027-02-05T09:00:00+01:00", "Madrid",
+                  "Barcelona", 0, True, [Fare("Básico", 3735)])
+    discounts.estimate(train, [card])
+    assert train.cheapest.total_cents == live
+
+
+def test_renfe_store_follows_the_day(monkeypatch):
+    calls = []
+    monkeypatch.setattr(renfe, "SEARCH_SPACING", 0)
+    monkeypatch.setattr(renfe_legacy, "search", lambda *args: calls.append(("legacy", args[2])) or [])
+    monkeypatch.setattr(renfe, "_new_shop", lambda client, o, d, day, a, w: calls.append(("new", day)) or ([], 0))
+    last, first = date(2027, 1, 24), date(2027, 1, 25)
+    for day in (last, first):
+        renfe.search(None, MADRID, BARCELONA, day, 1)
+    assert calls == [("legacy", last), ("new", first)]
+    assert renfe.same_shop(last, last) and renfe.same_shop(first, date(2027, 3, 1))
+    assert not renfe.same_shop(last, first)
+    assert "return-date" in renfe.link(MADRID, BARCELONA, last, first)[0]
