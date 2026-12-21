@@ -187,3 +187,14 @@ def test_iryo_sends_the_special_family_card_with_its_code():
     fill = next(s for s in page.scripts if "FAMSdiscountCardId" in s)
     assert '"ilsa-passenger-0-FAMSdiscountCardId": "55667788"' in fill
     assert '"label": "Principado de Asturias"' in fill
+
+
+def test_iryo_counts_the_kids_in_the_message_and_does_not_warn_about_the_estimate():
+    made = order()
+    made.kids = [{"name": "Nora", "surname": "Prueba Ejemplo", "group": "child", "birth": "15/03/2020"}]
+    made.total_cents = 3620
+    done, said = run(Page(FLOW), made)
+    assert done
+    assert "He rellenado los datos de los 2 viajeros y he aceptado las condiciones de Iryo." in said
+    assert any(s.startswith("El total de Iryo con niños es 36,45") for s in [x.replace("\xa0", " ") for x in said])
+    assert not any("ATENCIÓN" in s for s in said)

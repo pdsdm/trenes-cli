@@ -113,15 +113,15 @@ class Pages:
         return True
 
 
-def play(pages, travellers=(ANA,), cents=1810, legs=None, discounts=()):
+def play(pages, travellers=(ANA,), cents=1810, legs=None, discounts=(), kids=()):
     said, clock = [], iter(range(10**6))
-    order = Order(list(travellers), cents, [], legs=legs or {"out": LEG}, discounts=list(discounts))
+    order = Order(list(travellers), cents, [], legs=legs or {"out": LEG}, discounts=list(discounts), kids=list(kids))
     done = Iryo(pages, order, said.append, lambda seconds: None, lambda: next(clock)).run()
     return done, said
 
 
 def test_every_iryo_fixture_is_used():
-    used = {name for _, name in STEPS} | {"passengers-2", "picker-back", "seating-round", "payment-round", "passengers-family"}
+    used = {name for _, name in STEPS} | {"passengers-2", "picker-back", "seating-round", "payment-round", "passengers-family", "passengers-kids"}
     assert used == {path.stem for path in FOLDER.glob("*.html")}
 
 
@@ -161,6 +161,20 @@ def test_iryo_fills_the_family_card_and_the_region_of_each_traveller():
     assert '"ilsa-passenger-0-FAMdiscountCardId": "12345678"' in fill
     assert '"ilsa-passenger-0-birthDate": "01/01/1985"' in fill
     assert '"label": "Comunidad de Madrid"' in fill and f'"label": {json.dumps("Cataluña")}' in fill
+
+
+def test_iryo_fills_a_child_and_a_baby():
+    pages = Pages([*STEPS[:3], ("/es/booking/passengers", "passengers-kids"), *STEPS[4:]])
+    kids = [{"name": "Nora", "surname": "Prueba Ejemplo", "group": "child", "birth": "15/03/2020"},
+            {"name": "Bruno", "surname": "Prueba Ejemplo", "group": "baby", "birth": "01/06/2025",
+             "document_type": "dni", "document": "11223344B"}]
+    done, said = play(pages, kids=kids, cents=3620)
+    assert done and pages.problems == []
+    fill = next(script for script in pages.scripts if "ilsa-passenger-1-name" in script)
+    assert '"ilsa-passenger-1-birthDate": "15/03/2020"' in fill and '"ilsa-passenger-2-documentNumber": "11223344B"' in fill
+    assert '"id": "ilsa-passenger-1-documentType", "label": "Menor no documentado"' in fill
+    assert f'"id": "ilsa-passenger-2-documentType", "label": {json.dumps("NIF Español")}' in fill
+    assert not any("ATENCIÓN" in line for line in said)
 
 
 @pytest.mark.parametrize("step, old, new", [

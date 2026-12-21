@@ -1072,7 +1072,7 @@ class Iryo(Guide):
                 self.say(f"Escribe en Chrome el tipo y el número de documento de: {', '.join(without)}.")
             self.say("Revisa los datos y pulsa CONTINUAR en Chrome. Después sigo yo.")
             return
-        count = len(self.order.travellers)
+        count = len(self.order.travellers) + len(self.order.kids)
         self.say("He rellenado tus datos y he aceptado las condiciones de Iryo." if count == 1
                  else f"He rellenado los datos de los {count} viajeros y he aceptado las condiciones de Iryo.")
         for last in (False, True):

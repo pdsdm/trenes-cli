@@ -103,3 +103,10 @@ def test_iryo_link_carries_the_family_card_of_each_adult():
     special = iryo.link(a, b, date(2027, 2, 9), 1, None, ["familia-especial"])
     assert "%22code%22:%22FAMS%22" in special and "&discount=FAMS&" in special
     assert "&discount=%5B%5D" in iryo.link(a, b, date(2027, 2, 9), 1, None, [None])
+
+
+def test_iryo_link_adds_children_and_babies():
+    a, b = resolve("Madrid"), resolve("Valencia")
+    url = iryo.link(a, b, date(2027, 2, 9), 1, None, [None], 1, 1)
+    assert "%22type%22:%22CH%22" in url and "%22type%22:%22IN%22" in url and "passenger_3" in url
+    assert "%22CH%22" not in iryo.link(a, b, date(2027, 2, 9), 1)

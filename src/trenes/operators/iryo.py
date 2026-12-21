@@ -46,7 +46,7 @@ CARD_CODES = {"familia-general": "FAM", "familia-especial": "FAMS"}
 
 
 def link(origin: Station, destination: Station, day: date, adults: int = 1, back: date | None = None,
-         cards: Sequence[str | None] = ()) -> str:
+         cards: Sequence[str | None] = (), children: int = 0, babies: int = 0) -> str:
     def encode(value: object) -> str:
         return quote(json.dumps(value, separators=(",", ":")), safe=":,")
 
@@ -54,6 +54,8 @@ def link(origin: Station, destination: Station, day: date, adults: int = 1, back
     codes = [CARD_CODES.get(cards[n] or "") if n < len(cards) else None for n in range(adults)]
     passengers = [{"type": "AD", "discountCards": [{"code": code}] if code else [], "id": f"passenger_{n}"}
                   for n, code in enumerate(codes, 1)]
+    kids = ["CH"] * children + ["IN"] * babies
+    passengers += [{"type": kind, "discountCards": [], "id": f"passenger_{n}"} for n, kind in enumerate(kids, adults + 1)]
     first = next((code for code in codes if code), None)
     discount = f"{first}&applyAllPassengers=false" if first else "%5B%5D"
     travels = [{"origin": a, "destination": b, "direction": "outbound", "departure": day.isoformat()}]
