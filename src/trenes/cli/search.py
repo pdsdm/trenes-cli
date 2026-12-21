@@ -119,6 +119,7 @@ def search(origin: Origin, destination: Destination,
             r.trains = [t for t in r.trains if not t.changes]
     if as_json:
         emit({"origin": a.to_dict(), "destination": b.to_dict(), "adults": count, "cards": travellers,
+              "coverage": planner.coverage([r for results in found.values() for r in results]),
               "out": [r.to_dict() for r in found["out"]], "back": [r.to_dict() for r in found["back"]]})
     for direction, when in (("out", first), ("back", last)):
         if as_json or not when:
