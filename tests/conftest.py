@@ -23,6 +23,7 @@ def no_chrome(monkeypatch):
         raise UpstreamError("Los tests no abren Chrome.")
 
     monkeypatch.setattr(browser.Browser, "_start", refuse)
+    monkeypatch.setattr(browser.Session, "_start", refuse)
     monkeypatch.setattr(checkout.Window, "_open", lambda self, url: refuse(self))
 
 

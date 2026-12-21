@@ -5,11 +5,12 @@ import sys
 from datetime import date, datetime, time, timedelta, timezone
 from urllib.parse import quote
 
-from trenes.browser import Browser
+from trenes.browser import Session
 from trenes.core.errors import ApiChangedError, TrenesError, UsageError
 from trenes.core.models import Fare, Offer, SearchResult, Train
 from trenes.core.schedule import MADRID, MONTHS, day_text
 from trenes.core.stations import IRYO_CODES, Station, iryo_serves, names, normalise
+from trenes.storage import store
 
 BASE = "https://iryo.eu/es/booking/travels"
 CLIENT = "eyJjbGllbnRJZCI6ImIyYyIsImNoYW5uZWwiOiIiLCJpc1JlcXVlc3RQYXJhbSI6dHJ1ZX0%3D"
@@ -50,8 +51,14 @@ def link(origin: Station, destination: Station, day: date, adults: int = 1) -> s
             f"&tripIntention=forLeisure&passengerHSelected=false&client={CLIENT}")
 
 
-def browser() -> Browser:
-    return Browser("Iryo", API, spacing=0)
+def browser() -> Session:
+    return Session("Iryo", API, store.home() / "iryo-chrome")
+
+
+def request(origin: Station, destination: Station, day: date, adults: int) -> dict:
+    a, b = origin.code_for("iryo"), destination.code_for("iryo")
+    return {"passengers": [{"id": f"passenger_{n}", "type": "AD"} for n in range(1, adults + 1)],
+            "travels": [{"origin": a, "destination": b, "direction": "outbound", "departure": day.isoformat()}]}
 
 
 def parse(doc: dict, origin: Station, destination: Station) -> list[Train]:
@@ -82,11 +89,12 @@ def parse(doc: dict, origin: Station, destination: Station) -> list[Train]:
     return sorted(trains, key=lambda t: t.leaves)
 
 
-def search(browser: Browser, origin: Station, destination: Station, day: date, adults: int) -> SearchResult:
+def search(browser: Session, origin: Station, destination: Station, day: date, adults: int) -> SearchResult:
     if not iryo_serves(origin, destination):
         return SearchResult("iryo", day, "not_served", message="Iryo no hace esta ruta.")
     try:
-        trains = parse(browser.fetch(link(origin, destination, day, adults)), origin, destination)
+        answer = browser.fetch(link(origin, destination, day, adults), request(origin, destination, day, adults))
+        trains = parse(answer, origin, destination)
     except TrenesError as err:
         return SearchResult("iryo", day, err.kind, message=err.message)
     now = datetime.now(timezone.utc)

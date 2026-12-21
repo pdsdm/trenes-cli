@@ -1,8 +1,11 @@
 import asyncio
 import base64
 import json
+import sys
 import threading
 import time
+from contextlib import suppress
+from pathlib import Path
 
 from trenes.core.errors import ApiChangedError, BlockedError, TrenesError, UpstreamError
 
@@ -160,3 +163,140 @@ class Browser:
                 except Exception:
                     async with self._opening:
                         await self._drop(driver)
+
+
+HUMAN_SECONDS = 180
+CHECK_SECONDS = 3
+POLL = 0.2
+WINDOW_ARGS = ("--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding",
+               "--disable-background-timer-throttling")
+PAGE_HEADERS = ("user-agent", "referer", "accept-language", "content-length", "cookie", "host", "origin")
+HUMAN_CHECK = ("just a moment", "un momento")
+POST = """(async () => {
+  const answer = await fetch(%s, {method: 'POST', credentials: 'include', headers: %s, body: %s});
+  return JSON.stringify({status: answer.status, text: await answer.text()});
+})()"""
+
+
+class Session(Browser):
+    def __init__(self, name: str, api: str, profile: Path):
+        super().__init__(name, api, spacing=0)
+        self.profile = profile
+        self._tab = None
+        self._template: dict | None = None
+        self._asking = asyncio.Lock()
+        self._posts: dict = {}
+        self._answer = None
+        self._refused: list[int] = []
+        self._done = asyncio.Event()
+
+    async def _start(self):
+        if self._driver is not None:
+            return self._driver
+        import zendriver
+        from zendriver import cdp
+
+        self.profile.mkdir(parents=True, exist_ok=True, mode=0o700)
+        try:
+            self._driver = await zendriver.start(headless=False, user_data_dir=str(self.profile), lang="es-ES",
+                                                 browser_args=list(WINDOW_ARGS), browser_connection_timeout=START_POLL,
+                                                 browser_connection_max_tries=round(START_SECONDS / START_POLL))
+            self._tab = await self._driver.get("about:blank")
+            await self._tab.send(cdp.emulation.set_focus_emulation_enabled(True))
+            self._tab.add_handler(cdp.network.RequestWillBeSent, self._sent)
+            self._tab.add_handler(cdp.network.ResponseReceived, self._received)
+            self._tab.add_handler(cdp.network.LoadingFinished, self._finished)
+            await self._tab.send(cdp.network.enable())
+        except Exception:
+            raise UpstreamError(f"Para buscar en {self.name} hace falta Google Chrome. "
+                                "Chrome no ha arrancado.") from None
+        return self._driver
+
+    async def _sent(self, event) -> None:
+        if self.api in event.request.url and event.request.method == "POST":
+            self._posts[event.request_id] = event.request
+
+    async def _received(self, event) -> None:
+        if event.request_id in self._posts:
+            if event.response.status == 200:
+                self._answer = event.request_id
+            else:
+                self._refused.append(event.response.status)
+                self._done.set()
+
+    async def _finished(self, event) -> None:
+        if event.request_id == self._answer:
+            self._done.set()
+
+    def fetch(self, url: str, changes: dict | None = None) -> dict:
+        return self._run(self._ask(url, changes or {}))
+
+    async def _ask(self, url: str, changes: dict) -> dict:
+        async with self._asking:
+            try:
+                if self._template is not None:
+                    status, text = await self._post(changes)
+                    if status == 200:
+                        return json.loads(text)
+                    if status in (403, 429):
+                        raise BlockedError(f"{self.name} ha rechazado la consulta ({status}). "
+                                           "Espera antes de volver a intentarlo.")
+                    self._template = None
+                return await self._load(url)
+            except TrenesError:
+                raise
+            except ValueError:
+                raise ApiChangedError(f"La respuesta de {self.name} tiene un formato inesperado.") from None
+            except Exception as err:
+                raise UpstreamError(f"Ha fallado la página de {self.name} ({type(err).__name__}).") from None
+
+    async def _post(self, changes: dict) -> tuple[int, str]:
+        template = self._template or {}
+        body = json.dumps({**template["body"], **changes})
+        script = POST % (json.dumps(template["url"]), json.dumps(template["headers"]), json.dumps(body))
+        answer = json.loads(await asyncio.wait_for(self._tab.evaluate(script, await_promise=True), WAIT_SECONDS))
+        return answer["status"], answer["text"]
+
+    async def _load(self, url: str) -> dict:
+        from zendriver import cdp
+
+        await self._start()
+        self._posts, self._answer, self._refused = {}, None, []
+        self._done.clear()
+        await self._tab.send(cdp.page.navigate(url))
+        started, limit, warned = time.monotonic(), WAIT_SECONDS, False
+        while not self._done.is_set() and time.monotonic() - started < limit:
+            await asyncio.sleep(POLL)
+            if not warned and time.monotonic() - started > CHECK_SECONDS and await self._checking():
+                warned, limit = True, HUMAN_SECONDS
+                print(f"{self.name} pide comprobar que eres una persona. Marca la casilla en la ventana de Chrome.",
+                      file=sys.stderr, flush=True)
+                with suppress(Exception):
+                    await self._tab.bring_to_front()
+        if self._refused:
+            raise BlockedError(f"{self.name} ha rechazado la consulta ({self._refused[0]}). "
+                               "Espera antes de volver a intentarlo.")
+        if not self._done.is_set():
+            raise UpstreamError(f"{self.name} no ha respondido a tiempo.")
+        request = self._posts[self._answer]
+        body, encoded = await self._tab.send(cdp.network.get_response_body(self._answer))
+        answer = json.loads(base64.b64decode(body) if encoded else body)
+        self._template = {"url": request.url, "body": json.loads(request.post_data or "{}"),
+                          "headers": {k: v for k, v in dict(request.headers).items()
+                                      if k.lower() not in PAGE_HEADERS and not k.lower().startswith("sec-")}}
+        await self._hide()
+        return answer
+
+    async def _checking(self) -> bool:
+        with suppress(Exception):
+            title = await self._tab.evaluate("document.title")
+            return any(words in str(title).lower() for words in HUMAN_CHECK)
+        return False
+
+    async def _hide(self) -> None:
+        from zendriver import cdp
+
+        with suppress(Exception):
+            window, _ = await self._tab.send(cdp.browser.get_window_for_target(self._tab.target_id))
+            await self._tab.send(cdp.browser.set_window_bounds(
+                window, cdp.browser.Bounds(window_state=cdp.browser.WindowState.MINIMIZED)))
