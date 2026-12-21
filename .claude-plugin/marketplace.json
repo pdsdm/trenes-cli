@@ -1,0 +1,12 @@
+{
+  "name": "trenes-cli",
+  "description": "Trenes de España: Renfe, Ouigo e Iryo",
+  "owner": { "name": "pdsdm" },
+  "plugins": [
+    {
+      "name": "trenes",
+      "source": "./",
+      "description": "Skill y servidor MCP para buscar y preparar billetes de tren en España"
+    }
+  ]
+}

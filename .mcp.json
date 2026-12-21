@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "trenes": {
+      "command": "uvx",
+      "args": ["--from", "trenes[mcp] @ git+https://github.com/pdsdm/trenes-cli", "trenes", "mcp"]
+    }
+  }
+}

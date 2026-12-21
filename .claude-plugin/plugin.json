@@ -1,0 +1,11 @@
+{
+  "name": "trenes",
+  "displayName": "Trenes",
+  "version": "0.1.0",
+  "description": "Busca y prepara billetes de Renfe, Ouigo e Iryo: skill y servidor MCP",
+  "author": { "name": "pdsdm" },
+  "homepage": "https://github.com/pdsdm/trenes-cli",
+  "repository": "https://github.com/pdsdm/trenes-cli",
+  "license": "MIT",
+  "keywords": ["trains", "renfe", "ouigo", "iryo", "spain", "trenes"]
+}
