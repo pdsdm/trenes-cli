@@ -373,7 +373,7 @@ class PlanApp(App[None]):
         except TrenesError as error:
             self.say(error.message, True)
         except Exception as error:
-            self.say(f"No se han podido actualizar los precios: {error or type(error).__name__}", True)
+            self.say(f"No se han podido actualizar los precios: {type(error).__name__}: {error}", True)
         else:
             self.show_plan(plan)
             try:
