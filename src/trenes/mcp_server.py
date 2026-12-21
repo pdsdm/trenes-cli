@@ -9,20 +9,33 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
-from trenes.cli import alerts, alternatives, budget, fares, plans, reports, search
+from trenes.cli import (
+    alerts,
+    alternatives,
+    booking,
+    budget,
+    fares,
+    plans,
+    profiles,
+    reports,
+    search,
+)
 from trenes.cli.common import operator_list, party, route
+from trenes.core import discounts, people
 from trenes.core.errors import TrenesError, UsageError
 from trenes.core.models import known
 from trenes.core.plans import Plan
-from trenes.core.schedule import Rule, expand, month_range, parse_day
+from trenes.core.schedule import Rule, expand, month_range, parse_day, today
 from trenes.monitoring import scheduler
 from trenes.planning import planner
+from trenes.storage import profiles as saved_profiles
 from trenes.storage import store
 
 READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=True)
 LOCAL_READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True,
                                   open_world_hint=False)
 CHANGES = ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=False, open_world_hint=True)
+REFRESHES = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=True)
 SETS = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=False)
 
 INSTRUCTIONS = (
@@ -233,6 +246,91 @@ def start_purchase(name: str, trip: int | None = None, confirm: bool = False) ->
         return preview("start_purchase", arguments, **details)
     return {"preview": False, "applied": False, "command": command, **details,
             "note": "Nothing was opened. The user runs the command in a terminal and pays on the web of the operator."}
+
+
+@server.tool(annotations=REFRESHES)
+def refresh_plan(name: str, trip: int | None = None, operators: str | None = None) -> Any:
+    """Look up new prices for the unpaid trips of a plan, or for one trip, and save them in the plan. It needs no
+    confirm: it only updates prices and keeps paid trains and your choices of trains."""
+    return run(plans.refresh, name, False, True, trip, operators)
+
+
+@server.tool(annotations=LOCAL_READ_ONLY)
+def price_history(name: str, trip: int | None = None) -> Any:
+    """Show how the saved prices of the trains of a plan changed: first, previous, current and lowest price."""
+    return run(reports.price_history, name, trip, True)
+
+
+def booking_rows(doc: Plan, trip: int) -> list[dict]:
+    item = planner.trip_number(doc, trip)
+    return [{"operator": b["operator"], "legs": list(b["trains"]), "state": b["state"], "locator": b.get("locator"),
+             "total_cents": b["total_cents"]} for b in item["bookings"]]
+
+
+@server.tool(annotations=SETS)
+def mark_booking(name: str, trip: int, state: str, locator: str | None = None, operator: str | None = None,
+                 leg: str | None = None, confirm: bool = False) -> Any:
+    """Record by hand the result of a purchase the user made: state paid, failed or unknown. Add the locator code
+    when paid. With two purchases in a trip, give operator or leg (out or back). Without confirm it returns a
+    preview."""
+    arguments = given(name=name, trip=trip, state=state, locator=locator, operator=operator, leg=leg)
+    if confirm:
+        run(booking.mark, name, trip, state, operator, leg, locator)
+        return {"preview": False, "applied": True, "trip": trip, "bookings": booking_rows(store.load_plan(name), trip)}
+    try:
+        if state not in booking.STATE_INPUT:
+            raise UsageError("state is paid, failed or unknown.")
+        current = booking_rows(store.load_plan(name), trip)
+    except TrenesError as error:
+        raise failure(error) from error
+    return preview("mark_booking", arguments, current=current)
+
+
+@server.tool(annotations=LOCAL_READ_ONLY)
+def list_people() -> Any:
+    """List the saved travellers. Document numbers are masked: only the last 3 characters show."""
+    result = []
+    for alias, data in store.people().items():
+        card = discounts.CARDS.get(data.get("card") or "")
+        result.append({"alias": alias, "name": data.get("name"), "surname": data.get("surname"),
+                       "group": people.group(data, today()), "card": card.label if card else None,
+                       "document_type": data.get("document_type") if data.get("document") else None,
+                       "document": people.masked(data["document"]) if data.get("document") else None,
+                       "missing": [f.label.split(" (")[0].lower() for f in people.missing(data)]})
+    return result
+
+
+@server.tool(annotations=LOCAL_READ_ONLY)
+def list_profiles() -> Any:
+    """List the saved profiles: reusable plan settings for a route."""
+    return run(profiles.profile_list, True)
+
+
+@server.tool(annotations=REFRESHES)
+def use_profile(name: str, month: str | None = None, confirm: bool = False) -> Any:
+    """Create the plan of another month with the settings of a profile. Month: february or 2027-02; by default the
+    month after the last plan of the profile. It writes a file. Without confirm it returns a preview."""
+    arguments = given(name=name, month=month)
+    if confirm:
+        doc = run(profiles.profile_use, name, month, None, False, False, True)
+        return {"preview": False, "applied": True, "plan": doc}
+    try:
+        title, saved = saved_profiles.load(name)
+        chosen = month or saved_profiles.next_month(saved_profiles.plans_of(title, saved))
+        first = month_range(chosen)[0]
+    except TrenesError as error:
+        raise failure(error) from error
+    plan_name = f"{title}-{first:%Y-%m}"
+    return preview("use_profile", arguments, profile=saved, month=chosen, plan_name=plan_name,
+                   existing_plan=store.existing_plan(plan_name))
+
+
+@server.tool(annotations=SETS)
+def export_calendar(name: str, all: bool = False) -> Any:
+    """Write an .ics calendar file with the paid trains of a plan, or all trains with all. Returns the file path."""
+    target = store.home() / f"{store.load_plan(name)['name']}.ics"
+    run(plans.calendar_file, name, all, target)
+    return {"path": str(target)}
 
 
 def serve() -> None:

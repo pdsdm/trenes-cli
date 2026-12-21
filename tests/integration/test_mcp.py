@@ -20,8 +20,10 @@ from trenes.storage import store  # noqa: E402
 from .helpers import call, make_plan  # noqa: E402
 
 READ = ["search_stations", "search_trains", "list_plans", "show_plan", "monthly_prices", "compare_options",
-        "check_budget", "flexible_alternatives", "purchase_advice", "fares"]
-WRITE = ["create_plan", "edit_plan", "set_alerts", "start_purchase"]
+        "check_budget", "flexible_alternatives", "purchase_advice", "fares",
+        "price_history", "list_people", "list_profiles"]
+WRITE = ["create_plan", "edit_plan", "set_alerts", "start_purchase", "mark_booking"]
+APPLY = ["refresh_plan", "export_calendar", "use_profile"]
 
 
 def tools():
@@ -30,7 +32,7 @@ def tools():
 
 def test_tools_have_read_or_change_annotations():
     found = tools()
-    assert sorted(found) == sorted(READ + WRITE)
+    assert sorted(found) == sorted(READ + WRITE + APPLY)
     for name in READ:
         assert found[name].annotations.read_only_hint is True
     for name in WRITE:
@@ -158,3 +160,69 @@ def test_create_plan_keeps_children_and_babies(market):
                                   babies=1, confirm=True)
     assert made["plan"]["children"] == 1 and made["plan"]["babies"] == 1
 
+
+
+def test_refresh_plan_updates_prices(market):
+    make_plan()
+    market["back"] = 4321
+    done = mcp_server.refresh_plan("feb", 1)
+    assert done["name"] == "feb"
+    assert store.load_plan("feb")["trips"][0]["bookings"][-1]["total_cents"] != 0
+    assert mcp_server.refresh_plan("feb", operators="ouigo")["trips"]
+    with pytest.raises(ToolError):
+        mcp_server.refresh_plan("feb", operators="nada")
+    with pytest.raises(ToolError):
+        mcp_server.refresh_plan("feb", 99)
+
+
+def test_price_history(market):
+    make_plan()
+    found = mcp_server.price_history("feb")
+    assert found["plan"] == "feb" and found["changes"]
+    assert all(isinstance(c["current_cents"], int) for c in found["changes"])
+    assert found == json.loads(call("historial", "feb", "--json").output)
+    assert all(c["trip"] == 2 for c in mcp_server.price_history("feb", 2)["changes"])
+
+
+def test_mark_booking_needs_confirm(market):
+    make_plan()
+    before = copy.deepcopy(store.load_plan("feb"))
+    shown = mcp_server.mark_booking("feb", 1, "paid", "ABC123")
+    assert shown["preview"] is True and shown["current"]
+    assert store.load_plan("feb") == before
+    with pytest.raises(ToolError):
+        mcp_server.mark_booking("feb", 1, "maybe")
+    done = mcp_server.mark_booking("feb", 1, "paid", "ABC123", operator=None, leg="out", confirm=True)
+    assert done["applied"] is True
+    assert any(b["state"] == "paid" and b["locator"] == "ABC123" for b in done["bookings"])
+
+
+def test_list_people_masks_documents():
+    assert mcp_server.list_people() == []
+    store.save_people({"ana": {"name": "Ana", "surname": "Ruiz", "document_type": "dni", "document": "12345678Z"}})
+    found = mcp_server.list_people()
+    assert found[0]["alias"] == "ana" and found[0]["document"].endswith("78Z")
+    assert "12345678Z" not in json.dumps(found) and "•" in found[0]["document"]
+
+
+def test_profiles(market):
+    assert mcp_server.list_profiles() == {}
+    make_plan()
+    assert call("perfiles", "guardar", "casa", "feb").exit_code == 0
+    assert "casa" in mcp_server.list_profiles()
+    shown = mcp_server.use_profile("casa", "2027-03")
+    assert shown["preview"] is True and shown["plan_name"] == "casa-2027-03"
+    assert store.plan_names() == ["feb"]
+    done = mcp_server.use_profile("casa", "2027-03", confirm=True)
+    assert done["applied"] is True and "casa-2027-03" in store.plan_names()
+    with pytest.raises(ToolError):
+        mcp_server.use_profile("nada")
+
+
+def test_export_calendar(market, home):
+    make_plan()
+    with pytest.raises(ToolError):
+        mcp_server.export_calendar("feb")
+    done = mcp_server.export_calendar("feb", all=True)
+    assert done["path"] == str(home / "feb.ics")
+    assert "BEGIN:VCALENDAR" in (home / "feb.ics").read_text(encoding="utf-8")
