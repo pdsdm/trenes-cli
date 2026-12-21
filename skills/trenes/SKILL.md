@@ -61,5 +61,6 @@ Prices in JSON are in cents, for all travellers. `estimated: true` means that th
 ## MCP
 
 - If the MCP server `trenes` is available (`trenes mcp`, needs the `mcp` extra), use its tools in place of the commands. Read-only tools return the same JSON as `--json`, in cents.
-- `create_plan`, `edit_plan`, `set_alerts` and `start_purchase` return a preview until `confirm` is `true`. Show the preview to the user and ask first.
+- `create_plan`, `edit_plan`, `set_alerts`, `mark_booking`, `use_profile` and `start_purchase` return a preview until `confirm` is `true`. Show the preview to the user and ask first.
+- `refresh_plan` (new prices, optional `trip` and `operators`), `price_history`, `list_people` (documents masked), `list_profiles` and `export_calendar` (writes an .ics, returns its path) need no confirm.
 - `start_purchase` returns the `trenes comprar` command. It opens nothing. Tell the user to run it in a terminal.

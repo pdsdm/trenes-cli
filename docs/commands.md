@@ -60,7 +60,7 @@ trenes marcar feb --viaje 1 --estado pagado --localizador ABC123
 - `buscar` y `plan` guardan los precios de Renfe y Ouigo durante 15 minutos, igual que `precios`. Los de Iryo se guardan 12 horas. Si repites la misma búsqueda, la CLI usa esos precios y muestra la hora de la consulta. Con `--actualizar` consulta otra vez. `trenes actualizar`, `vigilar` y `comprar` siempre consultan otra vez. En Iryo, `actualizar` y `vigilar` usan el precio guardado si llegan al [límite](../README.md#límites).
 - `--tiempos` muestra el número de consultas y lo que tardan.
 - Los totales son para todos los viajeros.
-- `--json` funciona en `buscar`, `precios`, `plan`, `ver`, `editar`, `actualizar`, `aconsejar`, `planes`, `estaciones`, `comparar`, `optimizar`, `encontrar`, `cambios`, `perfiles lista` y `perfiles usar`. Los precios van en céntimos.
+- `--json` funciona en `buscar`, `precios`, `plan`, `ver`, `editar`, `actualizar`, `historial`, `aconsejar`, `planes`, `estaciones`, `comparar`, `optimizar`, `encontrar`, `cambios`, `perfiles lista` y `perfiles usar`. Los precios van en céntimos.
 
 ## Presupuesto, avisos y calendario
 
@@ -227,6 +227,9 @@ Las herramientas de consulta no cambian nada y devuelven el mismo JSON que `--js
 | `flexible_alternatives` | `trenes cambios` sin `--aplicar` |
 | `purchase_advice` | `trenes aconsejar` |
 | `fares` | `trenes tarifas`, en texto |
+| `price_history` | `trenes historial --json` |
+| `list_people` | `trenes personas lista`. Los documentos salen tapados |
+| `list_profiles` | `trenes perfiles lista --json` |
 
 Las herramientas que cambian algo piden `confirm: true`. Sin él devuelven una vista previa y no cambian nada.
 
@@ -235,6 +238,15 @@ Las herramientas que cambian algo piden `confirm: true`. Sin él devuelven una v
 | `create_plan` | Crea un plan, o lo reemplaza con `replace` |
 | `edit_plan` | Salta un viaje o elige otro tren |
 | `set_alerts` | Instala o quita las consultas periódicas y sus objetivos |
+| `mark_booking` | Apunta el resultado de una compra, como `trenes marcar` |
+| `use_profile` | Crea el plan de otro mes con un perfil |
 | `start_purchase` | Devuelve el comando `trenes comprar`. No abre Chrome ni ninguna web |
+
+Estas herramientas no piden `confirm`:
+
+| Herramienta | Efecto |
+|---|---|
+| `refresh_plan` | Actualiza los precios de los viajes sin pagar, como `trenes actualizar` |
+| `export_calendar` | Crea el archivo `.ics` en la carpeta de datos y devuelve su ruta |
 
 El usuario ejecuta el comando de `start_purchase` en una terminal y paga en la web del operador.
