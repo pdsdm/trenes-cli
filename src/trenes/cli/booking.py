@@ -79,7 +79,10 @@ def buy(name: PlanName, trip: OneTrip = None,
         if not yes and not confirm(
                 f"¿Abrir {len(work)} compra{'s' * (len(work) != 1)} por {euros(amount, guess)}? Pagas en cada web"):
             return
-        for item in dict((t["n"], t) for t, _ in work).values():
+        queue = list(dict((t["n"], t) for t, _ in work).values())
+        for position, item in enumerate(queue, 1):
+            if len(queue) > 1:
+                out.print(f"\n[bold]Viaje {item['n']}: {position} de {len(queue)}[/bold]")
             buy_trip(doc, item, [bk for t, bk in work if t is item], no_wait, wants, not link_only, seat)
             if no_wait:
                 return
@@ -87,7 +90,7 @@ def buy(name: PlanName, trip: OneTrip = None,
 
 
 def buy_trip(doc: Plan, item: Trip, bookings: list[Booking], no_wait: bool,
-             wants: extras.Wants | None = None, guided: bool = True, seat: str | None = None) -> None:
+             wants: extras.Wants | None = None, guided: bool = True, seat: str | None = None) -> str | None:
     advice = f"Ejecuta `trenes actualizar {doc['name']}`."
     for booking in bookings if len(bookings) > 1 else []:
         if problem := purchase.check(doc, item, booking).problem:
@@ -95,14 +98,16 @@ def buy_trip(doc: Plan, item: Trip, bookings: list[Booking], no_wait: bool,
             if no_wait:
                 raise UsageError(text)
             err.print(escape(text))
-            return
+            return None
+    state = None
     for index, booking in enumerate(bookings):
         state = run_booking(doc, item, booking, no_wait, advice, wants, guided, seat)
-        if no_wait or state == "unknown":
-            return
+        if no_wait or state in ("unknown", "planned"):
+            return state
         if state != "paid" and index + 1 < len(bookings) and not confirm(
                 f"Viaje {item['n']}: falta una parte. ¿Abrir la otra compra de este viaje?"):
-            return
+            return state
+    return state
 
 
 def run_booking(doc: Plan, item: Trip, booking: Booking, no_wait: bool, advice: str,
@@ -211,9 +216,12 @@ def finish(doc: Plan, item: Trip, booking: Booking, url: str, steps: list[str], 
         out.print(f"Después de pagar, ejecuta `trenes marcar {doc['name']} --viaje {item['n']} --estado pagado`.")
         return "opened"
     answer = ""
-    while answer not in ("p", "n", "d"):
-        answer = typer.prompt("Resultado: [p]agado, [n]o pagado, [d]udoso").strip().lower()[:1]
-    if answer == "p":
+    while answer not in ("p", "n", "d", "s"):
+        answer = typer.prompt("Resultado: [p]agado, [n]o pagado, [d]udoso, [s]altar este viaje").strip().lower()[:1]
+    if answer == "s":
+        purchase.set_state(doc, booking, "planned")
+        out.print("Viaje saltado. Sigue pendiente.")
+    elif answer == "p":
         locator = typer.prompt("Localizador", default="", show_default=False).strip()[:20]
         purchase.set_state(doc, booking, "paid", locator or None)
     else:

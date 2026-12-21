@@ -140,3 +140,16 @@ def test_renfe_is_guided_for_two_travellers(guided):
     assert "Renfe pide el documento de Luis" in flat(result)
     (order,) = guided["orders"]
     assert [p["name"] for p in order.travellers] == ["Ana", "Luis"] and order.discounts == [None, None]
+
+
+def test_comprar_walks_every_trip_and_waits_after_each(guided):
+    call("personas", "completar", "ana", "--email", "ana@example.com", "--telefono", "600000000")
+    count = len(store.load_plan("feb")["trips"])
+    assert count >= 3
+    result = call("comprar", "feb", input="s\ns\np\nABC\nd\np\n\n")
+    states = [t["bookings"][0]["state"] for t in store.load_plan("feb")["trips"]]
+    assert states == ["planned", "paid", "unknown", "paid"]
+    assert len(guided["orders"]) == 4 and "Viaje 1: 1 de 4" in flat(result) and "Viaje saltado" in flat(result)
+    assert guided["closed"] == 4
+    again = call("comprar", "feb", input="s\nn\n")
+    assert "Comprueba antes estos viajes: 3" in flat(again)
