@@ -154,7 +154,7 @@ def total_of(text: str) -> int | None:
 
 MONTH_WORDS = "|".join(month[:3] for month in MONTHS)
 DATE_SEEN = re.compile(rf"\b\d{{1,2}} (?:de )?(?:{MONTH_WORDS})|\b\d{{1,2}} \d{{1,2}} \d{{4}}\b")
-TRAVELLER_COUNT = re.compile(r"\b(\d+) (?:adultos?|viajeros?|pasajeros?)\b")
+TRAVELLER_COUNT = re.compile(r"\b(\d+) (?:adultos?|viajeros?(?! no\d)|pasajeros?)\b")
 
 
 def date_problem(text: str, order: "Order") -> str | None:
