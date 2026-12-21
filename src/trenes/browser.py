@@ -7,8 +7,15 @@ import time
 from contextlib import suppress
 from functools import cache
 from pathlib import Path
+from typing import TYPE_CHECKING, cast
 
 from trenes.core.errors import ApiChangedError, BlockedError, TrenesError, UpstreamError
+from trenes.core.models import known
+
+if TYPE_CHECKING:
+    from zendriver import Browser as Driver
+    from zendriver import Tab
+    from zendriver.cdp.network import RequestId
 
 WAIT_SECONDS = 25
 SPACING = 2.0
@@ -31,13 +38,13 @@ class Browser:
         self.name = name
         self.api = api
         self.spacing = spacing
-        self._loop = None
-        self._thread = None
-        self._driver = None
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._thread: threading.Thread | None = None
+        self._driver: Driver | None = None
         self._last = 0.0
         self._guard = threading.Lock()
         self._opening = asyncio.Lock()
-        self._fetches: set[asyncio.Task] = set()
+        self._fetches: set[asyncio.Task[object]] = set()
 
     def __enter__(self) -> "Browser":
         return self
@@ -52,7 +59,8 @@ class Browser:
                 pass
             self._driver = None
         self._loop.call_soon_threadsafe(self._loop.stop)
-        self._thread.join()
+        if self._thread is not None:
+            self._thread.join()
         self._loop.close()
         self._loop = None
 
@@ -82,7 +90,7 @@ class Browser:
                                 f"Chrome no ha arrancado ({type(err).__name__}).") from None
         return self._driver
 
-    async def _drop(self, driver) -> None:
+    async def _drop(self, driver: "Driver | None") -> None:
         if driver is None or self._driver is not driver:
             return
         self._driver = None
@@ -114,7 +122,7 @@ class Browser:
     async def _fetch(self, url: str) -> dict:
         from zendriver import cdp
 
-        task = asyncio.current_task()
+        task = known(asyncio.current_task())
         self._fetches.add(task)
         task.add_done_callback(self._fetches.discard)
         driver, tab, posts, answers, refused = None, None, set(), [], []
@@ -192,13 +200,19 @@ class Session(Browser):
     def __init__(self, name: str, api: str, profile: Path):
         super().__init__(name, api, spacing=0)
         self.profile = profile
-        self._tab = None
+        self._tab: Tab | None = None
         self._template: dict | None = None
         self._asking = asyncio.Lock()
         self._posts: dict = {}
-        self._answer = None
+        self._answer: RequestId | None = None
         self._refused: list[int] = []
         self._done = asyncio.Event()
+
+    @property
+    def tab(self) -> "Tab":
+        if self._tab is None:
+            raise AttributeError("No hay pestaña abierta.")
+        return self._tab
 
     async def _start(self):
         if self._driver is not None:
@@ -212,11 +226,11 @@ class Session(Browser):
                                                  browser_args=list(WINDOW_ARGS), browser_connection_timeout=START_POLL,
                                                  browser_connection_max_tries=round(START_SECONDS / START_POLL))
             self._tab = await self._driver.get("about:blank")
-            await self._tab.send(cdp.emulation.set_focus_emulation_enabled(True))
+            await self.tab.send(cdp.emulation.set_focus_emulation_enabled(True))
             self._tab.add_handler(cdp.network.RequestWillBeSent, self._sent)
             self._tab.add_handler(cdp.network.ResponseReceived, self._received)
             self._tab.add_handler(cdp.network.LoadingFinished, self._finished)
-            await self._tab.send(cdp.network.enable())
+            await self.tab.send(cdp.network.enable())
         except Exception as err:
             raise UpstreamError(f"Para buscar en {self.name} hace falta Google Chrome. "
                                 f"Chrome no ha arrancado ({type(err).__name__}). "
@@ -265,7 +279,7 @@ class Session(Browser):
         template = self._template or {}
         body = json.dumps({**template["body"], **changes})
         script = POST % (json.dumps(template["url"]), json.dumps(template["headers"]), json.dumps(body))
-        answer = json.loads(await asyncio.wait_for(self._tab.evaluate(script, await_promise=True), WAIT_SECONDS))
+        answer = json.loads(cast(str, await asyncio.wait_for(self.tab.evaluate(script, await_promise=True), WAIT_SECONDS)))
         return answer["status"], answer["text"]
 
     async def _load(self, url: str) -> dict:
@@ -274,7 +288,7 @@ class Session(Browser):
         await self._start()
         self._posts, self._answer, self._refused = {}, None, []
         self._done.clear()
-        await self._tab.send(cdp.page.navigate(url))
+        await self.tab.send(cdp.page.navigate(url))
         started, limit, warned = time.monotonic(), WAIT_SECONDS, False
         while not self._done.is_set() and time.monotonic() - started < limit:
             await asyncio.sleep(POLL)
@@ -283,14 +297,14 @@ class Session(Browser):
                 print(f"{self.name} pide comprobar que eres una persona. Marca la casilla en la ventana de Chrome.",
                       file=sys.stderr, flush=True)
                 with suppress(*browser_errors()):
-                    await self._tab.bring_to_front()
+                    await self.tab.bring_to_front()
         if self._refused:
             raise BlockedError(f"{self.name} ha rechazado la consulta ({self._refused[0]}). "
                                "Espera antes de volver a intentarlo.")
         if not self._done.is_set():
             raise UpstreamError(f"{self.name} no ha respondido a tiempo.")
         request = self._posts[self._answer]
-        body, encoded = await self._tab.send(cdp.network.get_response_body(self._answer))
+        body, encoded = await self.tab.send(cdp.network.get_response_body(known(self._answer)))
         answer = json.loads(base64.b64decode(body) if encoded else body)
         self._template = {"url": request.url, "body": json.loads(request.post_data or "{}"),
                           "headers": {k: v for k, v in dict(request.headers).items()
@@ -300,7 +314,7 @@ class Session(Browser):
 
     async def _checking(self) -> bool:
         with suppress(*browser_errors()):
-            title = await self._tab.evaluate("document.title")
+            title = await self.tab.evaluate("document.title")
             return any(words in str(title).lower() for words in HUMAN_CHECK)
         return False
 
@@ -308,6 +322,6 @@ class Session(Browser):
         from zendriver import cdp
 
         with suppress(*browser_errors()):
-            window, _ = await self._tab.send(cdp.browser.get_window_for_target(self._tab.target_id))
-            await self._tab.send(cdp.browser.set_window_bounds(
+            window, _ = await self.tab.send(cdp.browser.get_window_for_target(self.tab.target_id))
+            await self.tab.send(cdp.browser.set_window_bounds(
                 window, cdp.browser.Bounds(window_state=cdp.browser.WindowState.MINIMIZED)))

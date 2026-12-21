@@ -12,6 +12,7 @@ from mcp.types import ToolAnnotations
 from trenes.cli import alerts, alternatives, budget, fares, plans, reports, search
 from trenes.cli.common import operator_list, party, route
 from trenes.core.errors import TrenesError, UsageError
+from trenes.core.models import known
 from trenes.core.plans import Plan
 from trenes.core.schedule import Rule, expand, month_range, parse_day
 from trenes.monitoring import scheduler
@@ -157,7 +158,7 @@ def create_plan(origin: str, destination: str, outbound: str, inbound: str | Non
         if bool(month) == bool(start and end):
             raise UsageError("Usa --mes, o --desde y --hasta juntos.")
         a, b = route(origin, destination)
-        first, last = month_range(month) if month else (parse_day(start), parse_day(end))
+        first, last = month_range(month) if month else (parse_day(known(start)), parse_day(known(end)))
         days = expand(Rule.parse(outbound), Rule.parse(inbound) if inbound else None, first, last)
         party(people, adults, cards, children, babies, [d for pair in days for d in pair if d])
         operator_list(operators)

@@ -6,7 +6,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from trenes.browser import browser_errors
 from trenes.core.errors import ApiChangedError, TrenesError, UpstreamError
@@ -14,6 +14,10 @@ from trenes.core.models import euros
 from trenes.core.schedule import MONTHS
 from trenes.core.stations import normalise
 from trenes.storage import store
+
+if TYPE_CHECKING:
+    from zendriver import Browser as Driver
+    from zendriver import Tab
 
 POLL_SECONDS = 0.5
 PAGE_SECONDS = 20
@@ -58,14 +62,20 @@ class Window:
     def __init__(self, headless: bool = False, profile: str = "chrome"):
         self._headless = headless
         self._profile = profile
-        self._driver = None
-        self._tab = None
+        self._driver: Driver | None = None
+        self._tab: Tab | None = None
         self._loop = asyncio.new_event_loop()
         self._thread = threading.Thread(target=self._loop.run_forever, daemon=True)
         self._thread.start()
 
     def _run(self, job, seconds: float):
         return asyncio.run_coroutine_threadsafe(asyncio.wait_for(job, seconds), self._loop).result()
+
+    @property
+    def tab(self) -> "Tab":
+        if self._tab is None:
+            raise AttributeError("No hay pestaña abierta.")
+        return self._tab
 
     async def _open(self, url: str) -> None:
         import zendriver
@@ -89,7 +99,7 @@ class Window:
         code = f"(async () => {{ {HELPERS}\n{script} }})().then(value => JSON.stringify(value ?? null))"
         for last in (False, True):
             try:
-                answer = self._run(self._tab.evaluate(code, await_promise=True), ANSWER_SECONDS)
+                answer = self._run(self.tab.evaluate(code, await_promise=True), ANSWER_SECONDS)
                 return json.loads(answer) if isinstance(answer, str) else None
             except browser_errors():
                 if last:
