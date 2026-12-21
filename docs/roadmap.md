@@ -4,17 +4,18 @@ La [guía de comandos](commands.md) recoge las funciones disponibles. Estas prop
 
 ## Fiabilidad
 
-- Verificar los precios y los descuentos de cada operador antes de retirar la integración antigua de Renfe.
-- Probar la compra guiada con ida y vuelta, varios viajeros y descuentos en Ouigo, Renfe e Iryo.
-- Añadir niños y bebés a las personas, las búsquedas, los planes y los precios.
+- Probar en la web real la compra guiada con ida y vuelta, varios viajeros y descuentos en Ouigo, Renfe e Iryo, hasta la página de pago.
+- Confirmar los precios de niños y bebés en Iryo, que hoy son una estimación.
+- Verificar los precios y los descuentos de Renfe en su tienda nueva y retirar la integración antigua después del 25 de enero de 2027.
 
 ## Distribución y mantenimiento
 
 - Publicar en PyPI. El paquete y el flujo de publicación están listos.
 - Leer las condiciones de uso de Iryo y registrarlas, como las de Renfe y Ouigo.
-- Ampliar las pruebas con respuestas anonimizadas de los operadores.
-- Ampliar las comprobaciones de tipos a la terminal, la interfaz interactiva y los operadores.
+- Sustituir las páginas de prueba de la compra por páginas reales anonimizadas.
 
 ## Funciones por explorar
 
+- Elegir ventana o pasillo automáticamente en Ouigo.
+- Añadir asistencia, discapacidad y carné joven a la ficha de cada persona.
 - Permitir la revisión de planes e historial desde una interfaz web local.
