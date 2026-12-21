@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from trenes.checkout import Leg, Order
 from trenes.core import discounts
 from trenes.core.extras import LABELS, Quote
-from trenes.core.models import Fare, Train, euros
+from trenes.core.models import Fare, Train, euros, kids_text
 from trenes.core.schedule import MADRID, parse_day
 from trenes.operators import iryo, ouigo, renfe
 from trenes.planning import planner
@@ -132,7 +132,14 @@ def card_steps(plan: dict, operator: str) -> list[str]:
     return steps
 
 
+def kids_step(plan: dict) -> list[str]:
+    children, babies = plan.get("children", 0), plan.get("babies", 0)
+    return [f"Añade {kids_text(children, babies)}."] if children or babies else []
+
+
 def can_guide(plan: dict, trip: dict, booking: dict) -> bool:
+    if plan.get("children") or plan.get("babies"):
+        return False
     if not plan["people"] or len(plan["people"]) != plan["adults"]:
         return False
     if booking["operator"] == "ouigo":
@@ -187,11 +194,14 @@ def link(plan: dict, trip: dict, booking: dict, with_names: bool = True) -> tupl
         names = [people.get(p, {}) for p in plan["people"]] if with_names else []
         names += [{}] * (plan["adults"] - len(names))
         travellers = [{**person, "card": card} for person, card in zip(names, discounts.cards_of(plan))]
-        url = ouigo.link(origin, destination, day, back, travellers, first, trains.get("back") if back else None)
-        return url, ["El enlace ya elige los trenes y la tarifa.", *extra, *cards, "Revisa la página antes de pagar."]
+        url = ouigo.link(origin, destination, day, back, travellers, first, trains.get("back") if back else None,
+                         plan.get("children", 0), plan.get("babies", 0))
+        return url, ["El enlace ya elige los trenes y la tarifa.", *extra, *cards, *kids_step(plan),
+                     "Revisa la página antes de pagar."]
     if operator == "iryo":
-        return iryo.link(origin, destination, day, plan["adults"]), [*cards, "Comprueba el precio y elige el tren en la página.", *extra]
+        return iryo.link(origin, destination, day, plan["adults"]), [
+            *cards, *kids_step(plan), "Comprueba el precio y elige el tren en la página.", *extra]
     url, steps = renfe.link(origin, destination, day, back)
     if plan["adults"] > 1:
         steps.append(f"Pon {plan['adults']} personas.")
-    return url, [*steps, *cards, "Pulsa «Buscar billetes» y elige el tren.", *extra]
+    return url, [*steps, *cards, *kids_step(plan), "Pulsa «Buscar billetes» y elige el tren.", *extra]
