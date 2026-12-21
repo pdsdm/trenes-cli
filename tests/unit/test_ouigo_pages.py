@@ -129,7 +129,17 @@ SEAT_FLOW = [("/es-ES/seat-map/outbound/0", "seat-map-standard"), ("/es-ES/baske
 
 
 class Seats(Real):
-    picked = []
+    def __init__(self, steps, folder, advance, edits=()):
+        self.picked, self.coach = [], None
+        super().__init__(steps, folder, advance, edits)
+
+    def load(self):
+        name = self.steps[self.index][1]
+        folder = "ouigo/seats" if name.startswith("seats/") else REAL
+        html = (PAGES / folder / f"{name.removeprefix('seats/')}.html").read_text()
+        for old, new in self.edits.get(name, []):
+            html = html.replace(old, new)
+        return Tree(html)
 
     def ask(self, script):
         if "const xl = " in script:
@@ -137,12 +147,13 @@ class Seats(Real):
             return [i["data-testid"] for i in self.dom.items if i.get("data-testid", "").startswith("e2e_carriage-")
                     and ("XL" in i["text"]) == wanted and i["data-testid"] != "e2e_carriage-4"]
         if "const kind = " in script:
-            kind, letters = re.search(r'kind = "(\w+)", letters = "(\w+)"', script).groups()
-            seats = [i["data-testid"] for i in self.dom.items if i.get("data-testid", "").startswith(f"e2e_ES_{kind}-seat-")
-                     and i["data-testid"][-1] in letters]
-            if seats and not self.picked:
-                self.picked.append(seats[0])
-            return [[len(self.picked), 1], bool(seats)]
+            return self.state(script)
+        if "press(byId('e2e_ES" in script:
+            seat = re.search(r"press\(byId\('(e2e_ES_[^']+)'\)\)", script).group(1)
+            if seat not in self.free():
+                return False
+            self.picked.append(seat)
+            return True
         if "e2e_submit-button" in script and "press(" in script:
             if not self.picked:
                 return False
@@ -152,26 +163,84 @@ class Seats(Real):
             return True
         return super().ask(script)
 
+    def state(self, script):
+        kind, coach = re.search(r'kind = "(\w+)", coach = "([^"]*)"', script).groups()
+        if coach:
+            self.coach = coach
+        total = int(re.search(r"\d+ de (\d+) seleccionados", " ".join(self.dom.words)).group(1))
+        return [[len(self.picked), total], self.free()]
 
-def seat_shop(seat, extra, page="seat-map-standard"):
-    flow = [(SEAT_FLOW[0][0], page), SEAT_FLOW[1]]
-    pages = Seats(flow, REAL, ADVANCE)
-    pages.picked = []
-    pages.order = Order([ANA], 1800, ["07:15"], {"out": [extra]}, legs={"out": OUT}, seat=seat)
+    def free(self):
+        active = self.coach or next(i["data-testid"] for i in self.dom.items if i.get("data-testid", "").startswith("e2e_carriage-"))
+        return [i["data-testid"] for i in self.dom.items
+                if i.get("data-testid", "").startswith("e2e_ES_") and "disabled" not in i
+                and i.get("data-coach", active) == active and i["data-testid"] not in self.picked]
+
+
+def seat_pages(seat, extra, page="seat-map-standard", travellers=(ANA,), edits=()):
+    flow = [("/es-ES/seat-map/outbound/0", page), ("/es-ES/basket", "basket")]
+    pages = Seats(flow, REAL, ADVANCE, edits)
+    pages.order = Order(list(travellers), 1800, ["07:15"], {"out": [extra]}, legs={"out": OUT}, seat=seat)
     return pages
+
+
+TOGETHER = {"seats/standard-two-coaches": [("0 de 1 seleccionados", "0 de 2 seleccionados")]}
+TOGETHER_APART = {"seats/apart": [("0 de 1 seleccionados", "0 de 2 seleccionados")]}
 
 
 @pytest.mark.parametrize("seat, extra, page, letters", [
     ("ventana", SEAT_EXTRA, "seat-map-standard", "AE"), ("pasillo", SEAT_EXTRA, "seat-map-standard", "BD"),
     ("ventana", XL_EXTRA, "seat-map-xl", "AE"), ("pasillo", XL_EXTRA, "seat-map-xl", "D")])
 def test_the_seat_has_the_wanted_place(seat, extra, page, letters):
-    pages = seat_shop(seat, extra, page)
+    pages = seat_pages(seat, extra, page)
     done, said = play(Ouigo, pages)
     assert pages.picked and pages.picked[0][-1] in letters
     assert f"He elegido un asiento de {seat}." in said and pages.path == "/es-ES/basket"
 
 
+def test_a_window_seat_is_the_first_free_one_of_the_coach():
+    pages = seat_pages("ventana", SEAT_EXTRA, "seats/standard-two-coaches")
+    done, said = play(Ouigo, pages)
+    assert pages.picked == ["e2e_ES_STANDARD-seat-1A"] and pages.path == "/es-ES/basket"
+    assert "He elegido un asiento de ventana." in said
+
+
+def test_an_aisle_seat_moves_to_the_next_coach_when_this_one_is_full():
+    pages = seat_pages("pasillo", SEAT_EXTRA, "seats/standard-two-coaches")
+    done, said = play(Ouigo, pages)
+    assert pages.picked == ["e2e_ES_STANDARD-seat-3B"] and pages.coach == "e2e_carriage-6"
+
+
+def test_two_travellers_sit_together_in_one_row_and_coach():
+    pages = seat_pages("ventana", SEAT_EXTRA, "seats/standard-two-coaches", travellers=(ANA, LUIS), edits=TOGETHER)
+    done, said = play(Ouigo, pages)
+    assert pages.picked == ["e2e_ES_STANDARD-seat-4A", "e2e_ES_STANDARD-seat-4B"]
+    assert pages.coach == "e2e_carriage-6" and pages.path == "/es-ES/basket"
+
+
+def test_two_travellers_in_aisle_seats_sit_together():
+    pages = seat_pages("pasillo", SEAT_EXTRA, "seats/standard-two-coaches", travellers=(ANA, LUIS), edits=TOGETHER)
+    done, said = play(Ouigo, pages)
+    assert pages.picked == ["e2e_ES_STANDARD-seat-3B", "e2e_ES_STANDARD-seat-3C"]
+
+
+def test_two_travellers_without_adjacent_seats_are_left_to_the_user():
+    pages = seat_pages("ventana", SEAT_EXTRA, "seats/apart", travellers=(ANA, LUIS), edits=TOGETHER_APART)
+    done, said = play(Ouigo, pages)
+    assert pages.picked == [] and pages.path == "/es-ES/seat-map/outbound/0"
+    assert "No encuentro asientos de ventana juntos en un mismo coche." in said[0]
+    assert "Elige los asientos en Chrome" in said[0]
+
+
+def test_no_free_seat_leaves_the_seat_to_the_user():
+    pages = seat_pages("pasillo", SEAT_EXTRA, "seats/full")
+    done, said = play(Ouigo, pages)
+    assert pages.picked == [] and pages.path == "/es-ES/seat-map/outbound/0"
+    assert said[0] == "No encuentro un asiento de pasillo libre."
+    assert "Elige el asiento en Chrome" in said[1]
+
+
 def test_without_a_place_the_user_chooses_the_seat():
-    pages = seat_shop(None, SEAT_EXTRA)
+    pages = seat_pages(None, SEAT_EXTRA)
     done, said = play(Ouigo, pages)
     assert pages.picked == [] and any("Elige el asiento en Chrome" in line for line in said)

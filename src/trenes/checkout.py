@@ -261,7 +261,26 @@ class Guide:
 OUIGO_DOCUMENTS = {"dni": "DNI español", "nie": "NIE"}
 OUIGO_REGIONS = {"Comunidad Valenciana": "Valencia", "Baleares": "Islas Baleares"}
 OUIGO_SEATS = {"STANDARD": {"ventana": "AE", "pasillo": "BD"}, "XL": {"ventana": "AE", "pasillo": "D"}}
+OUIGO_ROWS = {"STANDARD": ("ABCDE",), "XL": ("A", "DE")}
 OUIGO_FAMILIES = {"esencial": "OUIGO_ESSENTIAL", "plus": "OUIGO_PLUS", "full": "OUIGO_FULL"}
+
+
+def together(kind: str, free: list[str], need: int, letters: str) -> list[str] | None:
+    seats = {}
+    for seat in free:
+        found = re.search(r"-seat-(\d+)([A-Z])$", seat)
+        if found:
+            seats[found.group(1), found.group(2)] = seat
+    for row in sorted({row for row, _ in seats}, key=int):
+        for segment in OUIGO_ROWS[kind]:
+            for start in range(len(segment) - need + 1):
+                run = segment[start:start + need]
+                if any(letter in letters for letter in run) and all((row, letter) in seats for letter in run):
+                    return [seats[row, letter] for letter in run]
+    return None
+OUIGO_CONTACT_FIELDS = ("customer.firstName", "customer.lastName", "customer.email", "customer.confirmEmail",
+                        "customer.phoneNumber")
+OUIGO_CONTACT_SUBMIT = "e2e_contact-form_submit-button"
 
 
 class Ouigo(Guide):
@@ -299,7 +318,7 @@ class Ouigo(Guide):
         self.say(f"He elegido la tarifa {leg.fare if leg else ''}.")
 
     def contacts(self) -> None:
-        self.wait("return !!byName('customer.firstName') && !!byId('e2e_contact-form_submit-button');")
+        self.wait(f"return !!byName('{OUIGO_CONTACT_FIELDS[0]}') && !!byId('{OUIGO_CONTACT_SUBMIT}');")
         first = self.order.travellers[0]
         values = {"customer.firstName": first["name"], "customer.lastName": first["surname"],
                   "customer.email": first["email"], "customer.confirmEmail": first["email"],
@@ -432,38 +451,46 @@ class Ouigo(Guide):
             self.wait("return press(byId('e2e_submit-button'));")
             return
         names = [e["name"] for e in extras]
+        if letters and len(self.order.travellers) + len(self.order.kids) > 1:
+            self.say(f"No encuentro asientos de {self.order.seat} juntos en un mismo coche. "
+                     f"Elige los asientos en Chrome ({', '.join(names)}) y confirma. Después sigo yo.")
+            return
+        if letters:
+            self.say(f"No encuentro un asiento de {self.order.seat} libre.")
         self.say(f"Elige el asiento en Chrome ({', '.join(names)}) y confirma. Después sigo yo.")
 
     def pick_seats(self, kind: str, letters: str) -> bool:
         self.wait("return !!document.querySelector('[data-testid^=\"e2e_carriage-\"]');")
-        coaches =self.page.ask(f"""
+        coaches = self.page.ask(f"""
             const xl = {json.dumps(kind == "XL")};
             return [...document.querySelectorAll('[data-testid^="e2e_carriage-"]')]
               .filter(e => /XL/.test(e.innerText) === xl && !/BAR/.test(e.getAttribute('aria-label') || ''))
               .map(e => e.dataset.testid);""") or []
         for coach in ["", *coaches]:
-            for _ in range(10):
-                state = self.page.ask(f"""
-                    const kind = {json.dumps(kind)}, letters = {json.dumps(letters)}, coach = {json.dumps(coach)};
-                    const rest = ms => new Promise(done => setTimeout(done, ms));
-                    const count = () => {{
-                      const found = document.body.innerText.match(/(\\d+) de (\\d+) seleccionados/);
-                      return found ? [Number(found[1]), Number(found[2])] : [0, 0];
-                    }};
-                    if (coach) {{ press(byId(coach)); await rest(1000); }}
-                    const seat = [...document.querySelectorAll(`[data-testid^="e2e_ES_${{kind}}-seat-"]`)].find(e =>
-                      !e.disabled && e.getAttribute('aria-disabled') !== 'true' && e.getAttribute('aria-pressed') !== 'true'
-                      && letters.includes(e.dataset.testid.slice(-1)));
-                    const before = count()[0];
-                    if (seat && before < count()[1]) {{ seat.click(); await rest(1500); }}
-                    return [count(), !!seat];""") or [[0, 0], False]
-                (chosen, total), found = state
-                if total and chosen >= total:
-                    return True
-                if not found:
-                    break
-                coach = ""
+            chosen, total, free = self.seat_state(kind, coach)
+            if total and chosen >= total:
+                return True
+            group = together(kind, free, total - chosen, letters) if total else None
+            if group is None:
+                continue
+            for seat in group:
+                self.page.ask(f"await new Promise(done => setTimeout(done, 1500)); return press(byId('{seat}'));")
+            chosen, total, _ = self.seat_state(kind, "")
+            return bool(total) and chosen >= total
         return False
+
+    def seat_state(self, kind: str, coach: str) -> tuple[int, int, list[str]]:
+        state = self.page.ask(f"""
+            const kind = {json.dumps(kind)}, coach = {json.dumps(coach)};
+            const rest = ms => new Promise(done => setTimeout(done, ms));
+            if (coach) {{ press(byId(coach)); await rest(1000); }}
+            const found = document.body.innerText.match(/(\\d+) de (\\d+) seleccionados/);
+            const free = [...document.querySelectorAll(`[data-testid^="e2e_ES_${{kind}}-seat-"]`)]
+              .filter(e => !e.disabled && e.getAttribute('aria-disabled') !== 'true' && e.getAttribute('aria-pressed') !== 'true')
+              .map(e => e.dataset.testid);
+            return [found ? [Number(found[1]), Number(found[2])] : [0, 0], free];""") or [[0, 0], []]
+        (chosen, total), free = state
+        return chosen, total, free
 
     def basket(self) -> None:
         self.wait("return !!byId('e2e_validate-button');")
@@ -534,6 +561,9 @@ ROUNDING_CENTS = 100
 RENFE_DOCUMENTS = {"dni": "0021", "pasaporte": "0022", "nie": "0023"}
 SEATS = {"ventana": "AD", "pasillo": "BC"}
 PARTICLES = ("de", "del", "la", "las", "los", "y", "i")
+RENFE_DEPARTURE = "radio-departure"
+RENFE_SEARCH_BUTTON = "Buscar billetes"
+RENFE_DISCOUNT_FOOTER = "footer-"
 
 
 def surnames(text: str) -> tuple[str, str]:
@@ -587,8 +617,8 @@ class Renfe(Guide):
         if self.round_trip:
             self.until("return !!button(/^Buscar billetes/);")
         else:
-            self.until("return !!pick('radio-departure') && !!button(/^Buscar billetes/);")
-            self.ask("press(pick('radio-departure'));")
+            self.until(f"return !!pick('{RENFE_DEPARTURE}') && !!button(/^Buscar billetes/);")
+            self.ask(f"press(pick('{RENFE_DEPARTURE}'));")
         self.sleep(1)
         if self.kinds() and not self.passengers():
             return
