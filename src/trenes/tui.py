@@ -4,6 +4,7 @@ import re
 import time
 from collections.abc import Callable
 from datetime import date
+from typing import Any, cast
 
 from rich.text import Text
 from textual import on, work
@@ -17,7 +18,7 @@ from textual.widgets import DataTable, Footer, Input, Static
 from trenes import purchase
 from trenes.core import discounts
 from trenes.core.errors import TrenesError, UsageError
-from trenes.core.models import Train, euros, travellers_text, useful
+from trenes.core.models import Train, euros, known, travellers_text, useful
 from trenes.core.plans import Direction, Plan, Trip, kids_of
 from trenes.core.schedule import day_text, parse_day
 from trenes.core.stations import short_name, title_name
@@ -60,19 +61,21 @@ def change(name: str, created: str | None, n: int, action: Callable[[Plan, Trip]
     return plan
 
 
-def choices(trip: Trip) -> dict:
-    return copy.deepcopy({**{k: trip[k] for k in CHOICES if k in trip}, "free": planner.free_directions(trip)})
+def choices(trip: Trip) -> dict[str, Any]:
+    loose = cast(dict[str, Any], trip)
+    return copy.deepcopy({**{k: loose[k] for k in CHOICES if k in loose}, "free": planner.free_directions(trip)})
 
 
-def restore(plan: Plan, trip: Trip, before: dict, after: dict) -> None:
+def restore(plan: Plan, trip: Trip, before: dict[str, Any], after: dict[str, Any]) -> None:
+    loose = cast(dict[str, Any], trip)
     now = choices(trip)
     if now["free"] != after["free"]:
         raise UsageError(f"No puedo deshacer el cambio del viaje {trip['n']}: ya tiene una compra abierta o pagada.")
     if now != after:
         raise UsageError(f"No puedo deshacer el cambio del viaje {trip['n']}: otro comando lo ha cambiado después.")
     for key in CHOICES:
-        trip.pop(key, None)
-    trip.update({k: copy.deepcopy(v) for k, v in before.items() if k != "free"})
+        loose.pop(key, None)
+    loose.update({k: copy.deepcopy(v) for k, v in before.items() if k != "free"})
     if any(before.get(k) != after.get(k) for k in CHOICES if k != "skip"):
         planner.choose(plan, trip)
 
@@ -94,7 +97,8 @@ def merge_prices(fresh: Plan, trips: list[Trip]) -> Plan:
         for new in trips:
             trip = planner.trip_number(plan, new["n"])
             for direction in planner.free_directions(trip):
-                if new["checks"][direction].get("iryo", {}).get("status") != "not_checked":
+                checked = new["checks"][direction].get("iryo")
+                if (checked["status"] if checked else None) != "not_checked":
                     trip["trains"][direction] = new["trains"][direction]
                     trip["checks"][direction] = new["checks"][direction]
                     continue
@@ -111,7 +115,7 @@ def fetch_prices(name: str, created: str | None, progress: Callable[[str], None]
     with store.lock():
         plan = copy.deepcopy(current(name, created))
     today = parse_day("today").isoformat()
-    trips = [t for t in plan["trips"] if not t["skip"] and any(t[d] >= today for d in planner.free_directions(t))]
+    trips = [t for t in plan["trips"] if not t["skip"] and any(known(t[d]) >= today for d in planner.free_directions(t))]
     if not trips:
         raise UsageError("No hay viajes sin comprar para actualizar.")
     planner.refresh(plan, trips, progress)
@@ -166,7 +170,7 @@ def state_text(trip: Trip) -> Text:
 
 def upcoming(trip: Trip) -> bool:
     today = parse_day("today").isoformat()
-    return any(trip[d] >= today for d in planner.free_directions(trip))
+    return any(known(trip[d]) >= today for d in planner.free_directions(trip))
 
 
 def attention(plan: Plan, trip: Trip) -> list[str]:
@@ -186,13 +190,14 @@ def attention(plan: Plan, trip: Trip) -> list[str]:
     return found
 
 
-def cheaper(plan: Plan, trip: Trip) -> tuple[int, dict] | None:
+def cheaper(plan: Plan, trip: Trip) -> tuple[int, Trip] | None:
     if trip["skip"] or not upcoming(trip) or not planner.is_complete(trip):
         return None
     other = copy.deepcopy(trip)
-    other.update(pins={}, no_limit=[])
+    other["pins"] = {}
+    other["no_limit"] = []
     planner.choose({**plan, "prefer": "price"}, other)
-    saving = planner.total(trip) - (planner.total(other) or 0)
+    saving = known(planner.total(trip)) - (planner.total(other) or 0)
     return (saving, other) if saving > 0 and planner.is_complete(other) else None
 
 
@@ -251,6 +256,10 @@ class Table(DataTable):
         return self.ordered_rows[self.cursor_row].key.value if self.is_valid_row_index(self.cursor_row) else None
 
 
+def direction_of(table: DataTable) -> Direction:
+    return "back" if table.id == "back" else "out"
+
+
 class OpenTable(Table):
     BINDINGS = [Binding("enter", "select_cursor", "Abrir")]
 
@@ -279,11 +288,15 @@ class PlanApp(App[None]):
     def __init__(self, plan_name: str | None = None):
         super().__init__()
         self.plan_name = plan_name
-        self.plan: Plan | None = None
+        self.opened: Plan | None = None
         self.refreshing: str | None = None
         self.leaving = False
         self.status, self.failed = "", False
-        self.undoable: list[tuple[str, str | None, int, dict, dict]] = []
+        self.undoable: list[tuple[str, str | None, int, dict[str, Any], dict[str, Any]]] = []
+
+    @property
+    def plan(self) -> Plan:
+        return known(self.opened)
 
     def on_mount(self) -> None:
         self.push_screen(PlansScreen())
@@ -292,7 +305,7 @@ class PlanApp(App[None]):
 
     def open_plan(self, name: str) -> None:
         try:
-            self.plan = store.load_plan(name)
+            self.opened = store.load_plan(name)
         except TrenesError as error:
             return self.say(error.message, True)
         self.say("")
@@ -305,14 +318,15 @@ class PlanApp(App[None]):
                 screen.show_status()
 
     def show_plan(self, plan: Plan) -> None:
-        if self.plan and self.plan["name"] == plan["name"]:
-            self.plan = plan
+        if self.opened and self.opened["name"] == plan["name"]:
+            self.opened = plan
             for screen in self.screen_stack:
                 if isinstance(screen, BaseScreen) and screen.is_mounted:
                     screen.draw()
 
-    def edit(self, n: int, action: Callable[[Plan, Trip], None], done: Callable[[dict], str]) -> None:
-        name, created, before = self.plan["name"], self.plan.get("created"), {}
+    def edit(self, n: int, action: Callable[[Plan, Trip], None], done: Callable[[Trip], str]) -> None:
+        name, created = self.plan["name"], self.plan.get("created")
+        before: dict[str, Any] = {}
 
         def recorded(plan: Plan, trip: Trip) -> None:
             before.update(choices(trip))
@@ -476,7 +490,7 @@ class PlansScreen(BaseScreen):
 
     @on(DataTable.RowSelected)
     def open(self, event: DataTable.RowSelected) -> None:
-        self.app.open_plan(event.row_key.value)
+        self.app.open_plan(known(event.row_key.value))
 
 
 class PlanScreen(BaseScreen):
@@ -494,7 +508,7 @@ class PlanScreen(BaseScreen):
         yield Footer()
 
     def train_cell(self, trip: Trip, direction: Direction, train: Train | None, wide: bool) -> Text:
-        day = date.fromisoformat(trip[direction])
+        day = date.fromisoformat(known(trip[direction]))
         cell = Text(f"{f'{day.day} {day_text(day).split()[2]}':<7}")
         train = train or planner.best_single(self.app.plan, trip, direction)
         if not train:
@@ -513,10 +527,10 @@ class PlanScreen(BaseScreen):
     def draw(self) -> None:
         plan, wide = self.app.plan, self.app.size.width >= WIDE
         round_trip = any(t["back"] for t in plan["trips"])
-        ways = ("out", "back") if round_trip else ("out",)
+        ways: tuple[Direction, ...] = ("out", "back") if round_trip else ("out",)
         columns = ["#"]
         for d in ways:
-            weekdays = {day_text(date.fromisoformat(t[d])).split()[0] for t in plan["trips"] if t[d]}
+            weekdays = {day_text(date.fromisoformat(known(t[d]))).split()[0] for t in plan["trips"] if t[d]}
             columns.append(planner.DIRECTION_WORDS[d].capitalize()
                            + (f" ({weekdays.pop()})" if len(weekdays) == 1 else ""))
         rows = []
@@ -558,7 +572,7 @@ class PlanScreen(BaseScreen):
         chosen, lines = chosen_trains(trip), []
         for d in planner.directions(trip):
             train = chosen.get(d) or planner.best_single(plan, trip, d)
-            line = Text(f"{planner.DIRECTION_WORDS[d].capitalize():<7}{day_text(date.fromisoformat(trip[d]))}  ")
+            line = Text(f"{planner.DIRECTION_WORDS[d].capitalize():<7}{day_text(date.fromisoformat(known(trip[d])))}  ")
             if train:
                 line.append(f"{train_times(train)} ").append_text(train_name(train))
                 line.append(f" {changes_text(train)} {train_price(train)}")
@@ -588,7 +602,7 @@ class PlanScreen(BaseScreen):
     def open(self, event: DataTable.RowSelected) -> None:
         if not self.app.refreshing:
             self.app.say("")
-        self.app.push_screen(TrainsScreen(int(event.row_key.value)))
+        self.app.push_screen(TrainsScreen(int(known(event.row_key.value))))
 
     def action_skip(self) -> None:
         if selected := self.query_one(Table).selected:
@@ -667,7 +681,7 @@ class TrainsScreen(BaseScreen):
             current_key = train.key if (train := chosen.get(direction)) else pin
             trains = self.trains(direction, current_key)
             priced = [t for t in trains if t.cheapest]
-            low = min((t.cheapest.total_cents for t in priced), default=None)
+            low = min((t.cents for t in priced), default=None)
             quick = min((t.minutes for t in priced), default=None)
             rows = []
             for t in trains:
@@ -692,7 +706,7 @@ class TrainsScreen(BaseScreen):
                 rows.append((t.key, cells))
             table = self.query_one(f"#{direction}", Table)
             table.fill(["", "Horario", "Dura", "Tren", "Precio", ""], rows, None if self.started else current_key)
-            day = day_text(date.fromisoformat(trip[direction]), True)
+            day = day_text(date.fromisoformat(known(trip[direction])), True)
             heading = f"{planner.DIRECTION_WORDS[direction].capitalize()}, {day}"
             why = planner.problem(self.app.plan, trip, direction)
             if why and pin:
@@ -705,14 +719,14 @@ class TrainsScreen(BaseScreen):
     @on(DataTable.RowHighlighted)
     def draw_detail(self) -> None:
         table = self.active
-        train = planner.train_of(self.trip, table.id, table.selected) if table.selected else None
+        train = planner.train_of(self.trip, direction_of(table), table.selected) if table.selected else None
         text = Text("Sin trenes.")
         if train:
             text = train_name(train).append(f", {short_name(train.origin)} → {short_name(train.destination)}, "
                                             f"{duration(train)}, {changes_text(train)}\n{train_price(train)}")
             if train.cheapest:
                 text.append(f" en total, tarifa {train.cheapest.name}")
-                now = chosen_trains(self.trip).get(table.id)
+                now = chosen_trains(self.trip).get(direction_of(table))
                 if now and now.cheapest and now.key != train.key:
                     gap = train.cheapest.total_cents - now.cheapest.total_cents
                     text.append(f". {f'{euros(abs(gap))} {"más" if gap > 0 else "menos"}' if gap else 'Cuesta igual'} "
@@ -752,17 +766,17 @@ class TrainsScreen(BaseScreen):
 
     @on(DataTable.RowSelected)
     def choose(self, event: DataTable.RowSelected) -> None:
-        self.pin(event.data_table.id, event.row_key.value)
+        self.pin(direction_of(event.data_table), known(event.row_key.value))
 
     def action_over_limit(self) -> None:
         if selected := self.active.selected:
-            self.pin(self.active.id, selected, True)
+            self.pin(direction_of(self.active), selected, True)
 
     def action_undo(self) -> None:
         self.app.undo()
 
     def action_auto(self) -> None:
-        self.pin(self.active.id, "auto")
+        self.pin(direction_of(self.active), "auto")
 
     def action_refresh(self) -> None:
         self.app.refresh_prices()

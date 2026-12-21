@@ -41,6 +41,6 @@ uv run pytest -q
 uv build
 ```
 
-Las pruebas unitarias cubren reglas y transformaciones aisladas. Las de integración ejercitan varios módulos juntos, incluidos los comandos y las pantallas. [conftest.py](../tests/conftest.py) usa una carpeta temporal como `TRENES_HOME` y bloquea el arranque de Chrome durante las pruebas. Las respuestas de ejemplo están en `tests/fixtures/`.
+`uv run mypy` comprueba los tipos de todo `src/trenes`. Las pruebas unitarias cubren reglas y transformaciones aisladas. Las de integración ejercitan varios módulos juntos, incluidos los comandos y las pantallas. [conftest.py](../tests/conftest.py) usa una carpeta temporal como `TRENES_HOME` y bloquea el arranque de Chrome durante las pruebas. Las respuestas de ejemplo están en `tests/fixtures/`.
 
 Al añadir un comando, registra sus alias en `cli/application.py`, prueba su salida desde `tests/integration/` y actualiza la [referencia](commands.md). Si cambia cómo debe usarlo un agente, revisa también [la guía para agentes](../skills/trenes/SKILL.md).
