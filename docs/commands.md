@@ -189,6 +189,8 @@ En Renfe, la compra guiada funciona desde el 25 de enero de 2027, con un adulto 
 - Mascota, bicicleta y comida se añaden en Chrome. La CLI te dice cuáles y espera.
 - Si el tren, el total y los datos están bien, la CLI acepta las condiciones de Renfe y pulsa «Pagar con Tarjeta», que abre la pasarela de pago. Tú escribes la tarjeta y pagas. Si falta algo, o si has iniciado sesión en Renfe, ese botón lo pulsas tú.
 
+En Iryo, la compra guiada funciona con un adulto, en un tren directo de solo ida y sin descuento. Usa la ventana de Chrome de Iryo. Si Iryo pide comprobar que eres una persona, marcas tú la casilla. La CLI elige el tren y la tarifa, pulsa CONTINUAR sin extras, rellena el comprador con tu DNI, lo marca como viajero, comprueba el total, acepta las condiciones de Iryo y continúa. En Asientos no elige asiento, porque Iryo da uno gratis. Se para en Pago: eliges cómo pagar y pagas tú. Con NIE o sin documento guardado, escribes el documento tú. Si has pedido extras, los añades tú. Está probado en la web hasta la página de Pasajeros.
+
 La compra guiada crea una reserva temporal en la web del operador. Úsala solo si quieres comprar.
 
 Si un viaje necesita dos compras, la CLI comprueba las dos antes de abrir la primera. Usa `trenes marcar PLAN --viaje 1 --tramo ida --estado pagado` para apuntar una sola.

@@ -45,7 +45,7 @@ trenes personas añadir ana --nombre Ana --apellidos "García López" --descuent
 trenes personas completar ana
 ```
 
-`completar` pregunta el email, el teléfono, la fecha de nacimiento, el documento y el carné de descuento. Son opcionales. La compra guiada de Ouigo usa el email y el teléfono. La de Renfe usa también el documento. Con familia numerosa, las dos usan el documento, la comunidad y el número del carné.
+`completar` pregunta el email, el teléfono, la fecha de nacimiento, el documento y el carné de descuento. Son opcionales. La compra guiada de Ouigo usa el email y el teléfono. Las de Renfe e Iryo usan también el documento. Con familia numerosa, las dos usan el documento, la comunidad y el número del carné.
 
 Crea un plan para el mes y ábrelo para cambiar trenes con el teclado:
 
@@ -84,7 +84,7 @@ Consulta la [referencia completa](docs/commands.md) o ejecuta `trenes COMANDO --
 
 ## Comprar
 
-`trenes comprar feb` vuelve a comprobar los precios, pregunta qué extras necesitas y abre la web del operador. En Ouigo y en la web nueva de Renfe, si el plan usa personas guardadas, rellena la web y se para en el pago. Tú confirmas la compra y pagas allí. La CLI no guarda datos bancarios. Abrir el enlace completo de Ouigo puede crear una reserva temporal.
+`trenes comprar feb` vuelve a comprobar los precios, pregunta qué extras necesitas y abre la web del operador. En Ouigo, Iryo y la web nueva de Renfe, si el plan usa personas guardadas, rellena la web y se para en el pago. Tú confirmas la compra y pagas allí. La CLI no guarda datos bancarios. Abrir el enlace completo de Ouigo puede crear una reserva temporal.
 
 Consulta [cómo registrar una compra](docs/commands.md#comprar), los [descuentos](docs/commands.md#descuentos) y las [particularidades de cada operador](docs/commands.md#operadores).
 
