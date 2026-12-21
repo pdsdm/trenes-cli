@@ -128,6 +128,28 @@ def test_iryo_round_trip_is_one_guided_purchase(guided, market):
     assert guided["urls"][0].count("%22direction%22") == 2 and guided["opened"] == []
 
 
+def test_iryo_is_guided_with_saved_children_and_babies(guided, market):
+    call("personas", "añadir", "nina", "--nombre", "Lucía", "--apellidos", "Dos", "--nacimiento", "02/04/2018", "--descuento", "ninguno")
+    call("personas", "añadir", "beb", "--nombre", "Mateo", "--apellidos", "Dos", "--nacimiento", "10/08/2025", "--descuento", "ninguno")
+    market["iryo"] = True
+    call("plan", "Madrid", "Barcelona", "--ida", "vie", "--mes", "febrero", "--nombre", "feb", "--operadores", "iryo",
+         "--para", "ana,nina,beb", "--reemplazar")
+    call("comprar", "feb", "--viaje", "1", input="s\nana@example.com\n600000000\ndni\n00000000T\nn\n")
+    (order,) = guided["orders"]
+    assert [(k["name"], k["group"], k["birth"]) for k in order.kids] == [
+        ("Lucía", "child", "02/04/2018"), ("Mateo", "baby", "10/08/2025")]
+    url = guided["urls"][0]
+    assert "%22type%22:%22CH%22" in url and "%22type%22:%22IN%22" in url and guided["opened"] == []
+
+
+def test_iryo_children_without_saved_data_open_the_link_with_the_children(guided, market):
+    market["iryo"] = True
+    call("plan", "Madrid", "Barcelona", "--ida", "vie", "--mes", "febrero", "--nombre", "feb", "--operadores", "iryo",
+         "--adultos", "1", "--ninos", "1", "--reemplazar")
+    call("comprar", "feb", "--viaje", "1", input="s\nn\n")
+    assert guided["orders"] == [] and len(guided["opened"]) == 1 and "%22type%22:%22CH%22" in guided["opened"][0]
+
+
 def test_iryo_with_a_family_discount_is_guided(guided, market):
     call("personas", "añadir", "ana", "--nombre", "Ana", "--apellidos", "Dos", "--descuento", "familia-general")
     iryo_plan(market)
@@ -165,6 +187,16 @@ def test_renfe_is_guided_for_two_travellers(guided):
     assert "Renfe pide el documento de Luis" in flat(result)
     (order,) = guided["orders"]
     assert [p["name"] for p in order.travellers] == ["Ana", "Luis"] and order.discounts == [None, None]
+
+
+def test_renfe_asks_for_the_discount_data_of_the_second_traveller(guided):
+    call("personas", "añadir", "luis", "--nombre", "Luis", "--apellidos", "Tres", "--descuento", "familia-general")
+    renfe_plan("--para", "ana,luis")
+    result = call("comprar", "feb", "--viaje", "1",
+                  input="s\n1/3/1990\nMadrid\nFN-9\ndni\n00000000T\nana@example.com\n600000000\ndni\n00000001R\nn\n")
+    assert "Renfe pide los datos del descuento de Luis" in flat(result)
+    (order,) = guided["orders"]
+    assert order.discounts == [None, "familia-general"] and order.travellers[1]["card_number"] == "FN-9"
 
 
 def test_comprar_walks_every_trip_and_waits_after_each(guided):

@@ -196,6 +196,13 @@ def contact_ready(doc: Plan, operator: str) -> bool:
                 out.print(f"Iryo pide los datos de familia numerosa de {escape(data[other]['name'])}.")
                 data[other] = ask_missing(data[other], family)
                 store.save_people(data)
+    if operator == "renfe":
+        for other, card in list(zip(doc["people"], purchase.renfe_cards(doc)))[1:]:
+            fields = ("birth", "region", "card_number") if card in discounts.FAMILY else ("card_number",) if card else ()
+            if fields and any(f.key in fields for f in people.missing(data[other])):
+                out.print(f"Renfe pide los datos del descuento de {escape(data[other]['name'])}.")
+                data[other] = ask_missing(data[other], fields)
+                store.save_people(data)
     if operator in ("renfe", "iryo"):
         for other in doc["people"][1:]:
             needed = ("document_type", "document")
@@ -207,6 +214,9 @@ def contact_ready(doc: Plan, operator: str) -> bool:
     if operator == "renfe" and purchase.renfe_cards(doc)[0] in discounts.FAMILY:
         keys += "birth", "region", "card_number"
         what = "el email, el teléfono, el documento y los datos de familia numerosa"
+    elif operator == "renfe" and purchase.renfe_cards(doc)[0] == "dorada":
+        keys += ("card_number",)
+        what = "el email, el teléfono, el documento y el número de la Tarjeta Dorada"
     if any(field.key in keys for field in people.missing(data[person])):
         out.print(f"{operator.capitalize()} pide {what} de {escape(data[person]['name'])}.")
         data[person] = ask_missing(data[person], keys)

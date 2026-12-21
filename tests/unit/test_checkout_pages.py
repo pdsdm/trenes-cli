@@ -246,3 +246,13 @@ def test_renfe_adds_the_other_adults_in_the_search_form():
     assert any("pick('persona-button')" in script for script in pages.scripts)
     assert any("pick('addPersonsSidebarButton')" in script for script in pages.scripts)
     assert any('["A"].every' in script for script in pages.scripts)
+
+
+def test_renfe_applies_the_golden_card_of_the_second_traveller_in_the_search_form():
+    pages = renfe()
+    pages.order.travellers = [ANA, {**ANA, "name": "Luis", "card_number": "123456789"}]
+    pages.order.discounts = [None, "dorada"]
+    done, said = play(Renfe, pages)
+    assert done and "He añadido la Tarjeta Dorada de Luis." in said
+    assert any("put('cardNumber', \"123456789\")" in script for script in pages.scripts)
+    assert any("startsWith('footer-'))[1]" in script for script in pages.scripts)
