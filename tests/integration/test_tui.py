@@ -409,3 +409,31 @@ async def test_search_round_trip_and_errors(market):
         await pilot.press("enter")
         await pilot.pause()
         assert store.load_plan("MADRI-BARCE-2027-02-05")["trips"][0]["back"] == "2027-02-07"
+
+
+@pytest.mark.asyncio
+async def test_buy_key_exits_with_the_plan(plan):
+    app = PlanApp("feb")
+    async with app.run_test(size=(80, 24)) as pilot:
+        await pilot.pause()
+        await pilot.press("p")
+        await pilot.pause()
+    assert app.return_value == "feb"
+
+
+def test_no_arguments_opens_the_interface_in_a_terminal(monkeypatch):
+    from trenes.cli import application
+    opened, bought = [], []
+    monkeypatch.setattr(tui, "run", lambda name=None: opened.append(name) or "feb")
+    monkeypatch.setattr(application.sys.stdin, "isatty", lambda: True, raising=False)
+    monkeypatch.setattr(application.sys.stdout, "isatty", lambda: True, raising=False)
+    monkeypatch.setattr(application, "app", lambda args, **kw: bought.append(args))
+    application.start(type("Ctx", (), {"invoked_subcommand": None})())
+    assert opened == [None] and bought == [["comprar", "feb"]]
+
+
+def test_no_arguments_prints_help_without_a_terminal():
+    from .helpers import call
+
+    result = call()
+    assert result.exit_code == 2 and "Commands:" in result.output

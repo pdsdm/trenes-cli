@@ -268,7 +268,7 @@ class ChooseTable(Table):
     BINDINGS = [Binding("enter", "select_cursor", "Elegir")]
 
 
-class PlanApp(App[None]):
+class PlanApp(App[str | None]):
     ENABLE_COMMAND_PALETTE = False
     TITLE = "trenes"
     BINDINGS = [Binding("q", "leave", "Salir"), Binding("ctrl+q", "leave", show=False, priority=True),
@@ -503,7 +503,8 @@ class PlansScreen(BaseScreen):
 class PlanScreen(BaseScreen):
     BINDINGS = [Binding("s", "skip", "Saltar"), Binding("r", "refresh", "Precios"), Binding("c", "cheaper", "Más barato"),
                 Binding("u", "undo", "Deshacer"), Binding("b", "budget", "Presupuesto", show=False),
-                Binding("n", "next", "Siguiente aviso", show=False), Binding("escape", "back", "Planes")]
+                Binding("n", "next", "Siguiente aviso", show=False), Binding("p", "buy", "Comprar"),
+                Binding("escape", "back", "Planes", show=False)]
 
     def compose(self) -> ComposeResult:
         yield Static(id="title", classes="title")
@@ -566,7 +567,7 @@ class PlanScreen(BaseScreen):
         if any("iryo" in n and "sin consultar" in n for t in plan["trips"] if not t["skip"] and not planner.is_locked(t)
                for n in planner.gaps(t)):
             totals.append(f"\nFaltan los precios de Iryo: trenes iryo {plan['name']}", "not bold")
-        totals.append(f"\nPara comprar, sal y ejecuta: trenes comprar {plan['name']}", "not bold")
+        totals.append(f"\nPulsa p para comprar: trenes comprar {plan['name']}", "not bold")
         self.query_one("#totals", Static).update(totals)
         self.draw_detail()
 
@@ -648,6 +649,11 @@ class PlanScreen(BaseScreen):
 
     def action_refresh(self) -> None:
         self.app.refresh_prices()
+
+    def action_buy(self) -> None:
+        if self.app.refreshing:
+            return self.app.say("Espera a que termine la búsqueda de precios.")
+        self.app.exit(self.app.plan["name"])
 
 
 class TrainsScreen(BaseScreen):
@@ -789,7 +795,7 @@ class TrainsScreen(BaseScreen):
         self.app.refresh_prices()
 
 
-def run(plan_name: str | None = None) -> None:
+def run(plan_name: str | None = None) -> str | None:
     if plan_name:
         store.load_plan(plan_name)
-    PlanApp(plan_name).run()
+    return PlanApp(plan_name).run()

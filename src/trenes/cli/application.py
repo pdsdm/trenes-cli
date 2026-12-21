@@ -25,7 +25,7 @@ from . import (
 )
 from .common import err
 
-app = typer.Typer(no_args_is_help=True, add_completion=False, rich_markup_mode=None, pretty_exceptions_enable=False,
+app = typer.Typer(invoke_without_command=True, add_completion=False, rich_markup_mode=None, pretty_exceptions_enable=False,
                   help="Busca, planifica y compra trenes en España: Renfe, Ouigo e Iryo.")
 people_app = typer.Typer(no_args_is_help=True, help="Viajeros guardados en este ordenador.")
 app.add_typer(people_app, name="personas")
@@ -41,12 +41,24 @@ def command(name: str, function: Callable, *aliases: str, group: typer.Typer = a
         group.command(alias, hidden=True)(function)
 
 
+@app.callback()
+def start(ctx: typer.Context) -> None:
+    if ctx.invoked_subcommand:
+        return
+    if sys.stdin.isatty() and sys.stdout.isatty():
+        return interface()
+    print(ctx.get_help())
+    raise typer.Exit(2)
+
+
 def interface(name: Annotated[Optional[str], typer.Argument(metavar="[PLAN]")] = None) -> None:
     """Abre los planes en una pantalla interactiva."""
     from trenes import tui
 
     common.need_terminal("interfaz")
-    tui.run(store.load_plan(name)["name"] if name else None)
+    to_buy = tui.run(store.load_plan(name)["name"] if name else None)
+    if to_buy:
+        app(["comprar", to_buy], standalone_mode=False)
 
 
 def mcp_server() -> None:
