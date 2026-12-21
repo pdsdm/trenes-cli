@@ -11,6 +11,7 @@ from typing import Any, Callable
 from trenes.checkout import (
     DEEP,
     OUIGO_CONTACT_FIELDS,
+    OUIGO_CONTACT_NEXT,
     OUIGO_CONTACT_SUBMIT,
     OUIGO_GUEST,
     RENFE_DEPARTURE,
@@ -30,7 +31,7 @@ POLL_SECONDS = 1.0
 BLOCKED_EXIT = 2
 TITLE_MARKS = ("just a moment", "un momento", "access denied", "acceso denegado")
 HTML_MARKS = ("challenge-platform", "cf-chl", "captcha-delivery")
-OUIGO_CONTACT_CHECKS = [("name", field) for field in OUIGO_CONTACT_FIELDS] + [("testid", OUIGO_CONTACT_SUBMIT)]
+OUIGO_CONTACT_CHECKS = [("name", field) for field in OUIGO_CONTACT_FIELDS] + [("submit", OUIGO_CONTACT_SUBMIT)]
 RENFE_SEARCH_CHECKS = [("id", RENFE_DEPARTURE), ("button-id", RENFE_DISCOUNT_FOOTER), ("button-text", RENFE_SEARCH_BUTTON)]
 LABELS = {
     "name": "el campo name",
@@ -127,6 +128,8 @@ def matches(element: dict[str, str], kind: str, value: str) -> bool:
         return element["id"] == value
     if kind == "testid":
         return element["testid"] == value
+    if kind == "submit":
+        return matches(element, "testid", value) or matches(element, "button-text", OUIGO_CONTACT_NEXT)
     if kind == "button-id":
         return element["tag"] == "button" and element["id"].startswith(value)
     if kind == "button-text":
@@ -134,8 +137,14 @@ def matches(element: dict[str, str], kind: str, value: str) -> bool:
     raise ValueError(kind)
 
 
+def describe(kind: str, value: str) -> str:
+    if kind == "submit":
+        return f"el data-testid «{value}» o {LABELS['button-text']} «{OUIGO_CONTACT_NEXT}»"
+    return f"{LABELS[kind]} «{value}»"
+
+
 def missing(elements: list[dict[str, str]], checks: list[tuple[str, str]]) -> list[str]:
-    return [f"{LABELS[kind]} «{value}»" for kind, value in checks
+    return [describe(kind, value) for kind, value in checks
             if not any(matches(element, kind, value) for element in elements)]
 
 

@@ -39,10 +39,26 @@ def test_a_renamed_ouigo_field_is_reported(canary):
     assert absent == ["el campo name «customer.phoneNumber»"]
 
 
+def test_saved_ouigo_contacts_page_with_siguiente_has_every_id(canary):
+    elements = canary.elements_of(page("ouigo/real/contacts-siguiente.html"))
+    assert canary.missing(elements, canary.OUIGO_CONTACT_CHECKS) == []
+
+
+def test_saved_ouigo_sign_in_page_has_the_guest_button(canary):
+    elements = canary.elements_of(page("ouigo/real/call-to-sign-in.html"))
+    assert any(element["testid"] == canary.OUIGO_GUEST for element in elements)
+
+
 def test_a_renamed_ouigo_submit_button_is_reported(canary):
     html = page("ouigo/contacts.html").replace("e2e_contact-form_submit-button", "e2e_contact-form_send")
     absent = canary.missing(canary.elements_of(html), canary.OUIGO_CONTACT_CHECKS)
-    assert absent == ["el data-testid «e2e_contact-form_submit-button»"]
+    assert absent == ["el data-testid «e2e_contact-form_submit-button» o el botón con el texto «Siguiente»"]
+
+
+def test_a_renamed_siguiente_button_is_reported(canary):
+    html = page("ouigo/real/contacts-siguiente.html").replace(">Siguiente<", ">Seguir<")
+    absent = canary.missing(canary.elements_of(html), canary.OUIGO_CONTACT_CHECKS)
+    assert absent == ["el data-testid «e2e_contact-form_submit-button» o el botón con el texto «Siguiente»"]
 
 
 def test_a_renamed_renfe_departure_radio_is_reported(canary):
