@@ -17,7 +17,7 @@ jobs:
       - uses: astral-sh/setup-uv@v5
       - run: uv run --python ${{ matrix.python }} ruff check
       - run: uv run --python ${{ matrix.python }} mypy
-      - run: uv run --python ${{ matrix.python }} pytest -q
+      - run: uv run --python ${{ matrix.python }} pytest -q -rs
       - run: uv build
       - run: uv tool install --python ${{ matrix.python }} dist/*.whl
       - run: trenes estaciones Barcelona
