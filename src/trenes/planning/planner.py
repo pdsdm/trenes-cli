@@ -23,6 +23,7 @@ STATUS_WORDS = {"not_checked": "sin consultar", "blocked": "consulta rechazada",
                 "api_changed": "formato cambiado"}
 VALID_STATUS = ("ok", "no_trains", "not_served", "not_checked")
 ANSWERED = ("ok", "no_trains", "not_served")
+BROKEN = ("failed", "blocked", "upstream_unavailable", "api_changed")
 LOCKED = ("opened", "paid", "unknown")
 
 
@@ -54,6 +55,12 @@ class Request:
 
 Found = dict[Direction, list[SearchResult]]
 Days = dict[Direction, str | None]
+
+
+def notify(progress, event: str, *args) -> None:
+    hook = getattr(progress, event, None)
+    if hook:
+        hook(*args)
 
 
 def search(requests: list[Request], operators: list[str], progress=lambda text: None, fresh: bool = True,
@@ -178,14 +185,23 @@ def search(requests: list[Request], operators: list[str], progress=lambda text: 
                 if day and not any(x.operator == operator and x.day == day for x in found[index][direction]):
                     found[index][direction].append(SearchResult(operator, day, kind, message=text))
 
-    with ThreadPoolExecutor(3) as pool:
-        jobs = [(name, pool.submit(f)) for name, f in (("renfe", renfe_all), ("ouigo", ouigo_all), ("iryo", iryo_all))
-                if name in operators]
-        for name, job in jobs:
-            try:
-                job.result()
-            except Exception as err:
-                missing(name, err)
+    notify(progress, "start", [o for o in OPERATORS if o in operators])
+    try:
+        with ThreadPoolExecutor(3) as pool:
+            jobs = [(name, pool.submit(f)) for name, f in (("renfe", renfe_all), ("ouigo", ouigo_all), ("iryo", iryo_all))
+                    if name in operators]
+            for name, job in jobs:
+                try:
+                    job.result()
+                except Exception as err:
+                    missing(name, err)
+        for results in found:
+            for direction in DIRECTIONS:
+                for x in results[direction]:
+                    if x.status in BROKEN:
+                        notify(progress, "fail", x.operator, x.message or STATUS_WORDS.get(x.status, x.status))
+    finally:
+        notify(progress, "finish")
     for results in found:
         for direction in DIRECTIONS:
             results[direction].sort(key=lambda x: OPERATORS.index(x.operator))

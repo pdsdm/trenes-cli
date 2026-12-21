@@ -16,6 +16,8 @@ from trenes.core.plans import Plan
 from trenes.core.stations import normalise, resolve
 from trenes.storage import history, store
 
+from .panel import Panel
+
 out = Console(highlight=False)
 err = Console(stderr=True, highlight=False)
 
@@ -111,9 +113,7 @@ def operator_list(text: str | None) -> list[str]:
     return chosen
 
 
-def progress(text: str) -> None:
-    if err.is_terminal:
-        err.print(f"[dim]consultado {text}[/dim]")
+progress = Panel(err)
 
 
 def need_terminal(command: str) -> None:
