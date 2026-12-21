@@ -57,31 +57,38 @@ def watch_prices(name: Annotated[Optional[str], typer.Argument(metavar="[PLAN]")
         if not items:
             print("No vigilas ningún plan. Empieza con `trenes vigilar PLAN`.")
         return
-    if stop:
-        print(f"Ya no vigilo {name}." if scheduler.unschedule(name) else f"No vigilaba {name}.")
-        if options:
-            set_watch(name, options)
+    if stop or not once:
+        for line in schedule_watch(name, every, options, stop):
+            out.print(line)
         return
     doc = store.load_plan(name)
-    if not once:
-        executable = shutil.which("trenes")
-        if not executable:
-            raise UsageError("No encuentro el comando trenes. Instálalo con `uv tool install .`.")
-        out.print(scheduler.schedule(doc["name"], every, executable))
-        if options:
-            set_watch(doc["name"], options)
-        print_watch_goals(doc["name"])
-        if scheduler.start(doc["name"], executable):
-            out.print("La primera consulta empieza ahora, en segundo plano. Para ver el resultado: `trenes vigilar`.")
-        else:
-            out.print(f"No he podido empezar la primera consulta. Hazla con `trenes vigilar {doc['name']} --una-vez`.")
-        out.print(f"El ordenador tiene que estar encendido. Para terminar: `trenes vigilar {doc['name']} --parar`.")
-        return
     if options:
         set_watch(doc["name"], options)
     finished = check_once(doc["name"])
     if finished:
         scheduler.unschedule(doc["name"])
+
+
+def schedule_watch(name: str, every: int, options: WatchSettings, stop: bool) -> list[str]:
+    if stop:
+        lines = [f"Ya no vigilo {name}." if scheduler.unschedule(name) else f"No vigilaba {name}."]
+        if options:
+            set_watch(name, options)
+        return lines
+    doc = store.load_plan(name)
+    executable = shutil.which("trenes")
+    if not executable:
+        raise UsageError("No encuentro el comando trenes. Instálalo con `uv tool install .`.")
+    lines = [scheduler.schedule(doc["name"], every, executable)]
+    if options:
+        set_watch(doc["name"], options)
+    lines += watch_goal_lines(doc["name"])
+    if scheduler.start(doc["name"], executable):
+        lines.append("La primera consulta empieza ahora, en segundo plano. Para ver el resultado: `trenes vigilar`.")
+    else:
+        lines.append(f"No he podido empezar la primera consulta. Hazla con `trenes vigilar {doc['name']} --una-vez`.")
+    lines.append(f"El ordenador tiene que estar encendido. Para terminar: `trenes vigilar {doc['name']} --parar`.")
+    return lines
 
 
 def parse_saving(text: str) -> Saving | None:
@@ -133,20 +140,22 @@ def watch_goals(name: str) -> list[str]:
     return goals
 
 
-def print_watch_goals(name: str) -> None:
+def watch_goal_lines(name: str) -> list[str]:
     saved = watch_settings(name)
+    lines = []
     if cents := saved.get("target_cents"):
-        out.print(f"Aviso si un viaje pendiente baja a {euros(cents)} o menos. "
-                  f"Para quitarlo: `trenes vigilar {name} --objetivo 0`.")
+        lines.append(f"Aviso si un viaje pendiente baja a {euros(cents)} o menos. "
+                     f"Para quitarlo: `trenes vigilar {name} --objetivo 0`.")
     if saving := saved.get("saving"):
-        out.print(f"Aviso si un viaje pendiente baja {saving_text(saving)} o más desde el precio inicial. "
-                  f"Para quitarlo: `trenes vigilar {name} --ahorro 0`.")
+        lines.append(f"Aviso si un viaje pendiente baja {saving_text(saving)} o más desde el precio inicial. "
+                     f"Para quitarlo: `trenes vigilar {name} --ahorro 0`.")
     if saved.get("lows"):
-        out.print("Aviso si un tren pendiente baja del precio más bajo que has guardado. "
-                  f"Para quitarlo: `trenes vigilar {name} --sin-minimos`.")
+        lines.append("Aviso si un tren pendiente baja del precio más bajo que has guardado. "
+                     f"Para quitarlo: `trenes vigilar {name} --sin-minimos`.")
     if days := saved.get("flexible"):
-        out.print(f"Busco también {days} día{'s' * (days > 1)} antes y después de cada fecha, con más consultas. "
-                  f"Para quitarlo: `trenes vigilar {name} --flexible 0`.")
+        lines.append(f"Busco también {days} día{'s' * (days > 1)} antes y después de cada fecha, con más consultas. "
+                     f"Para quitarlo: `trenes vigilar {name} --flexible 0`.")
+    return lines
 
 
 def watch_lines(name: str) -> list[str]:

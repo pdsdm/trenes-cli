@@ -299,6 +299,11 @@ def mark(name: PlanName, trip: TripNumber,
          locator: Annotated[Optional[str], typer.Option("--localizador", "--locator", help="Código de la compra.")] = None,
          ) -> None:
     """Apunta a mano el resultado de una compra."""
+    show_plan(mark_result(name, trip, state, operator, part, locator))
+
+
+def mark_result(name: str, trip: int, state: str, operator: str | None, part: str | None,
+                locator: str | None) -> Plan:
     if state not in STATE_INPUT:
         raise UsageError("El estado es pagado, fallido o dudoso.")
     with store.lock():
@@ -314,4 +319,4 @@ def mark(name: PlanName, trip: TripNumber,
         if len(hits) != 1:
             raise UsageError("Elige una compra con --tramo ida o --tramo vuelta." if hits else "Ninguna compra coincide.")
         purchase.set_state(doc, hits[0], STATE_INPUT[state], locator)
-        show_plan(doc)
+    return doc

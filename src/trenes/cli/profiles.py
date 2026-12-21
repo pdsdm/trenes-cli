@@ -143,9 +143,9 @@ def rule_text(text: str) -> tuple[str, str]:
 
 def profile_list(as_json: Json = False) -> None:
     """Lista los perfiles."""
-    saved = store.profiles()
     if as_json:
-        return emit(saved)
+        return emit(store.profiles())
+    saved = store.profiles()
     if not saved:
         print("No hay perfiles. Guarda uno con `trenes perfiles guardar PERFIL PLAN`.")
     for title, profile in saved.items():
@@ -166,6 +166,18 @@ def profile_use(profile: Annotated[str, typer.Argument(metavar="PERFIL")],
                 name: Annotated[Optional[str], typer.Option("--nombre", "--name", help="Nombre del plan.")] = None,
                 complete: Complete = False, fresh: Fresh = False, as_json: Json = False) -> None:
     """Crea el plan de otro mes con las opciones de un perfil."""
+    doc, saved = plan_from_profile(profile, month, name, complete, fresh)
+    if as_json:
+        return emit(doc)
+    show_plan(doc)
+    if saved["budget_cents"]:
+        print_budget(doc, saved["budget_cents"])
+    if saved["target_cents"]:
+        out.print(f"Para recibir avisos: `trenes vigilar {doc['name']} --objetivo {saved['target_cents'] / 100:g}`.")
+
+
+def plan_from_profile(profile: str, month: str | None, name: str | None, complete: bool = False,
+                      fresh: bool = False) -> tuple[Plan, dict]:
     title, saved = profiles.load(profile)
     made = profiles.plans_of(title, saved)
     month = month or profiles.next_month(made)
@@ -182,13 +194,7 @@ def profile_use(profile: Annotated[str, typer.Argument(metavar="PERFIL")],
                       planned=lambda day: profiles.planned(made, day), profile=title, **kids, **extra)
     if complete:
         doc = complete_plan(doc["name"])
-    if as_json:
-        return emit(doc)
-    show_plan(doc)
-    if saved["budget_cents"]:
-        print_budget(doc, saved["budget_cents"])
-    if saved["target_cents"]:
-        out.print(f"Para recibir avisos: `trenes vigilar {doc['name']} --objetivo {saved['target_cents'] / 100:g}`.")
+    return doc, saved
 
 
 def print_budget(doc: Plan, budget: int) -> None:

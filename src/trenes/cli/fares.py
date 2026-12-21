@@ -1,5 +1,5 @@
 from datetime import date
-from typing import Annotated, Optional
+from typing import Annotated, Any, NamedTuple, Optional
 
 import typer
 from rich import box
@@ -9,7 +9,7 @@ from rich.table import Table
 from trenes.core import extras
 from trenes.core.errors import UsageError
 from trenes.core.models import Train, euros
-from trenes.core.plans import Direction
+from trenes.core.plans import Direction, Plan, Trip
 from trenes.core.schedule import day_text
 from trenes.planning import planner
 from trenes.storage import store
@@ -69,8 +69,14 @@ def print_prices(train: Train, adults: int) -> None:
     out.print(f"La tarifa más barata es {escape(fare.name)}. Extras, por unidad: {', '.join(rows)}.")
 
 
-def show_fares(name: PlanName, trip: TripNumber, wanted: Extras = None) -> None:
-    """Compara las tarifas de un viaje con los extras que necesitas."""
+class Legs(NamedTuple):
+    plan: Plan
+    trip: Trip
+    wants: extras.Wants
+    trains: dict[Direction, list[Train]]
+
+
+def look_up_fares(name: str, trip: int, wanted: str | None) -> Legs:
     wants = extras.parse(wanted)
     with store.lock():
         doc = store.load_plan(name)
@@ -79,15 +85,64 @@ def show_fares(name: PlanName, trip: TripNumber, wanted: Extras = None) -> None:
     if not ways:
         raise UsageError(f"El viaje {trip} ya está comprado o abierto.")
     found = planner.search_trips(doc, [({"out": item["out"], "back": item["back"]}, ways)], doc["operators"], progress)[0]
-    for direction in ways:
-        show_leg(doc, item, direction, [t for r in found[direction] for t in r.trains], wants)
+    return Legs(doc, item, wants, {d: [t for r in found[d] for t in r.trains] for d in ways})
+
+
+def leg_trains(doc: Plan, item: Trip, direction: Direction, trains: list[Train]) -> tuple[list[Train], Train | None]:
+    trains = [t for t in trains if t.cheapest and not planner.rejection(doc, item, direction, t)]
+    key = next((b["trains"][direction] for b in item["bookings"] if direction in b["trains"]), None)
+    return trains, next((t for t in trains if t.key == key), None)
+
+
+def quote_data(q: extras.Quote) -> dict[str, Any]:
+    return {"fare": q.fare.name, "ticket_cents": q.fare.total_cents, "total_cents": q.total_cents,
+            "estimated": q.approx,
+            "adds": [{"extra": p.offer.name, "units": p.units, "cents": p.cents} for p in q.paid],
+            "missing": list(q.missing), "includes": extras.included(q.fare)}
+
+
+def leg_data(doc: Plan, item: Trip, direction: Direction, trains: list[Train], wants: extras.Wants) -> dict[str, Any]:
+    adults = doc["adults"]
+    trains, chosen = leg_trains(doc, item, direction, trains)
+    leg: dict[str, Any] = {"direction": direction, "date": item[direction], "train": chosen.to_dict() if chosen else None,
+                           "extras_known": bool(chosen and extras.known(chosen)), "quotes": [], "upgrades": [],
+                           "cheapest_by_operator": []}
+    if chosen and extras.known(chosen):
+        options = extras.quotes(chosen, wants, adults)
+        leg["quotes"] = [quote_data(q) for q in options]
+        leg["upgrades"] = [{**quote_data(u.quote), "more_cents": u.more_cents, "loose_cents": u.loose_cents,
+                            "perks": list(u.perks), "unsold": list(u.unsold)}
+                           for u in extras.upgrades(options, wants, adults)]
+    if wants:
+        for q, t in cheapest_by_operator(trains, wants, adults).values():
+            leg["cheapest_by_operator"].append({"operator": t.operator, "train": t.key, **quote_data(q)})
+    return leg
+
+
+def fares_data(name: str, trip: int, wanted: str | None = None) -> dict[str, Any]:
+    found = look_up_fares(name, trip, wanted)
+    return {"plan": found.plan["name"], "trip": trip, "extras": found.wants,
+            "legs": [leg_data(found.plan, found.trip, d, trains, found.wants) for d, trains in found.trains.items()]}
+
+
+def cheapest_by_operator(trains: list[Train], wants: extras.Wants, adults: int) -> dict[str, tuple[extras.Quote, Train]]:
+    ranked = [(q, t) for t in trains if extras.known(t) for q in extras.quotes(t, wants, adults)[:1] if not q.missing]
+    best: dict[str, tuple[extras.Quote, Train]] = {}
+    for q, t in sorted(ranked, key=lambda row: (row[0].total_cents, row[1].minutes)):
+        best.setdefault(t.operator, (q, t))
+    return best
+
+
+def show_fares(name: PlanName, trip: TripNumber, wanted: Extras = None) -> None:
+    """Compara las tarifas de un viaje con los extras que necesitas."""
+    found = look_up_fares(name, trip, wanted)
+    for direction, trains in found.trains.items():
+        show_leg(found.plan, found.trip, direction, trains, found.wants)
 
 
 def show_leg(doc, item, direction: Direction, trains: list[Train], wants: extras.Wants) -> None:
     adults = doc["adults"]
-    trains = [t for t in trains if t.cheapest and not planner.rejection(doc, item, direction, t)]
-    key = next((b["trains"][direction] for b in item["bookings"] if direction in b["trains"]), None)
-    chosen = next((t for t in trains if t.key == key), None)
+    trains, chosen = leg_trains(doc, item, direction, trains)
     title = f"{planner.DIRECTION_WORDS[direction].capitalize()}, {day_text(date.fromisoformat(item[direction]))}"
     if not chosen:
         out.print(f"[bold]{title}[/bold]: el tren del plan ya no está. Usa `trenes actualizar {doc['name']}`.")
@@ -100,10 +155,7 @@ def show_leg(doc, item, direction: Direction, trains: list[Train], wants: extras
             err.print(f"{chosen.operator.capitalize()} no da los extras de este tren.")
     if not wants:
         return
-    ranked = [(q, t) for t in trains if extras.known(t) for q in extras.quotes(t, wants, adults)[:1] if not q.missing]
-    best: dict[str, tuple[extras.Quote, Train]] = {}
-    for q, t in sorted(ranked, key=lambda row: (row[0].total_cents, row[1].minutes)):
-        best.setdefault(t.operator, (q, t))
+    best = cheapest_by_operator(trains, wants, adults)
     if best:
         out.print("Lo más barato de cada operador con esos extras:")
         for q, t in best.values():
