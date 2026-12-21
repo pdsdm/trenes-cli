@@ -60,10 +60,20 @@ def train_text(train: Train) -> str:
     return f"{train_times(train)} {kind_text(train)}{changes}"
 
 
-def print_trains(trains: list[Train], title: str, chosen: str | None = None, sort: str = "time") -> None:
+def best_marks(trains: list[Train]) -> tuple[str | None, str | None]:
     priced = [t for t in trains if t.cheapest]
-    low = min((t.cents for t in priced), default=None)
-    quick = min((t.minutes for t in priced), default=None)
+    if len(priced) < 2:
+        return None, None
+    cheap = quick = None
+    if len({t.cheapest.total_cents for t in priced if t.cheapest}) > 1:
+        cheap = min(priced, key=lambda t: (t.cheapest.total_cents if t.cheapest else 0, t.minutes, t.leaves)).key
+    if len({t.minutes for t in priced}) > 1:
+        quick = min(priced, key=lambda t: (t.minutes, t.cheapest.total_cents if t.cheapest else 0, t.leaves)).key
+    return cheap, quick
+
+
+def print_trains(trains: list[Train], title: str, chosen: str | None = None, sort: str = "time") -> None:
+    cheap, quick = best_marks(trains)
     ends = {"Desde": [short_name(t.origin) for t in trains], "Hasta": [short_name(t.destination) for t in trains]}
     varying = [k for k, values in ends.items() if len(set(values)) > 1]
     fixed = [f"{k.lower()} {values[0]}" for k, values in ends.items()
@@ -76,9 +86,9 @@ def print_trains(trains: list[Train], title: str, chosen: str | None = None, sor
         marks = []
         if t.key == chosen:
             marks.append("[bold]elegido[/bold]")
-        if t.cheapest and t.cheapest.total_cents == low:
+        if t.key == cheap:
             marks.append("[green]más barato[/green]")
-        if t.cheapest and t.minutes == quick:
+        if t.key == quick:
             marks.append("[blue]más rápido[/blue]")
         names = {"Desde": short_name(t.origin), "Hasta": short_name(t.destination)}
         table.add_row(f"{t.leaves:%H:%M}", f"{t.arrives:%H:%M}", duration(t), changes_text(t), service_text(t),
