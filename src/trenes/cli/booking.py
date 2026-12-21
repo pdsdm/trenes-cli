@@ -4,6 +4,8 @@ from typing import Annotated, Optional
 
 import typer
 from rich.markup import escape
+from rich.panel import Panel
+from rich.table import Table
 
 from trenes import checkout, purchase
 from trenes.core import discounts, extras, people
@@ -19,6 +21,7 @@ from .common import OneTrip, PlanName, TripNumber, confirm, err, out
 from .display import booking_price, label, show_plan, train_text
 from .fares import Extras, additions, choose_fares, names
 from .profiles import ask_missing
+from .tracker import Tracker
 
 STATE_INPUT = {"pagado": "paid", "fallido": "failed", "dudoso": "unknown", "paid": "paid", "failed": "failed",
                "unknown": "unknown"}
@@ -136,19 +139,35 @@ def run_booking(doc: Plan, item: Trip, booking: Booking, no_wait: bool, advice: 
         seat = ask_seat(chosen)
     url, steps = purchase.link(doc, item, booking)
     purchase.set_state(doc, booking, "opened")
-    out.print(f"\n[bold]{title}: {booking_price(item, booking)}[/bold]")
-    for direction, found in purchase.trains_of(item, booking).items():
-        q = chosen[direction]
-        train = known(found)
-        out.print(f"  {planner.DIRECTION_WORDS[direction]}, {day_text(date.fromisoformat(known(item[direction])))}: "
-                  f"{train_text(train)} {train.service} {escape(q.fare.name)} "
-                  f"{euros(q.total_cents, train.estimated or q.approx)}" + (f", con {additions(q)}" if q.paid else ""))
+    summary(title, item, booking, chosen)
     window = guide(url, booking["operator"], purchase.order(doc, item, booking, seat)) if guided else None
     try:
         return finish(doc, item, booking, url, steps, no_wait, bool(window))
     finally:
         if window:
             window.close()
+
+
+def summary(title: str, item: Trip, booking: Booking, chosen: dict[Direction, extras.Quote]) -> None:
+    rows = []
+    for direction, found in purchase.trains_of(item, booking).items():
+        q = chosen[direction]
+        train = known(found)
+        rows.append((f"{planner.DIRECTION_WORDS[direction].capitalize()}, {day_text(date.fromisoformat(known(item[direction])))}",
+                     f"{train_text(train)} {train.service} {escape(q.fare.name)} "
+                     f"{euros(q.total_cents, train.estimated or q.approx)}" + (f", con {additions(q)}" if q.paid else "")))
+    if not out.is_terminal:
+        out.print(f"\n[bold]{title}: {booking_price(item, booking)}[/bold]")
+        for what, text in rows:
+            out.print(f"  {what[0].lower() + what[1:]}: {text}")
+        return
+    grid = Table.grid(padding=(0, 2))
+    grid.add_column(style="bold", no_wrap=True)
+    grid.add_column()
+    for what, text in rows:
+        grid.add_row(what, text)
+    out.print(Panel(grid, title=f"[bold]{escape(title)}[/bold]", subtitle=booking_price(item, booking), expand=False,
+                    border_style="cyan", padding=(0, 1)))
 
 
 def ask_seat(chosen: dict[Direction, extras.Quote]) -> str | None:
@@ -196,9 +215,11 @@ def guide(url: str, operator: str, order: checkout.Order) -> checkout.Window | N
     except TrenesError as error:
         err.print(f"{error.message} Uso el enlace normal.")
         return None
+    cls = checkout.GUIDES[operator]
     try:
-        if not checkout.GUIDES[operator](window, order, lambda text: out.print(f"  {escape(text)}")).run():
-            err.print("Ha pasado mucho tiempo. Termina la compra en Chrome.")
+        with Tracker(operator, cls.steps, out) as tracker:
+            say, progress = tracker.callbacks()
+            cls(window, order, say, progress=progress).run()
     except checkout.Closed as error:
         err.print(error.message)
     except BaseException:

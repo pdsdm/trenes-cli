@@ -202,10 +202,15 @@ def missing_text(script: str, step: str) -> str:
 class Guide:
     last = "payment"
     step = ""
+    steps: tuple[str, ...] = ()
+    stages: dict[str, str] = {}
+    final = "pago"
 
     def __init__(self, page: Page, order: Order, say: Callable[[str], None],
-                 sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.monotonic):
+                 sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.monotonic,
+                 progress: Callable[[str, str], None] | None = None):
         self.page, self.order, self.say, self.sleep, self.clock = page, order, say, sleep, clock
+        self.progress = progress or (lambda event, value: None)
 
     def path(self) -> str:
         return self.page.ask("return location.pathname;") or ""
@@ -226,13 +231,23 @@ class Guide:
                 done = path
                 self.step = path.rstrip("/").rsplit("/", 1)[-1]
                 if path.rstrip("/").endswith(f"/{self.last}"):
-                    return self.payment()
+                    self.progress("step", self.final)
+                    result = self.payment()
+                    self.progress("done" if result else "timeout", "")
+                    return result
+                if stage := self.stage(path):
+                    self.progress("step", stage)
                 try:
                     self.handle(path)
                 except ApiChangedError as error:
+                    self.progress("fail", error.message)
                     self.say(f"{error.message} Sigue tú en Chrome y yo continúo en la página siguiente.")
             self.sleep(POLL_SECONDS)
+        self.progress("timeout", "")
         return False
+
+    def stage(self, path: str) -> str | None:
+        return next((self.stages[p] for p in reversed(path.split("/")) if p in self.stages), None)
 
     def handle(self, path: str) -> None:
         raise NotImplementedError
@@ -246,6 +261,9 @@ OUIGO_REGIONS = {"Comunidad Valenciana": "Valencia", "Baleares": "Islas Baleares
 
 
 class Ouigo(Guide):
+    steps = ("viajeros", "extras", "carrito", "pago")
+    stages = {"contacts": "viajeros", "options": "extras", "seat-map": "extras", "basket": "carrito"}
+
     def handle(self, path: str) -> None:
         parts = [p for p in path.split("/") if p]
         if "contacts" in parts:
@@ -463,6 +481,9 @@ def surnames(text: str) -> tuple[str, str]:
 
 
 class Renfe(Guide):
+    steps = ("viajeros", "tren", "extras", "pago")
+    stages = {"search": "viajeros", "outbound": "tren", "inbound": "tren", "enhance-flexibility": "extras",
+              "customize-travel": "extras"}
     last = "review-and-pay"
 
     @property
@@ -774,6 +795,11 @@ if (reject) reject.click();
 
 
 class Iryo(Guide):
+    steps = ("tren", "extras", "viajeros", "asiento", "pago")
+    stages = {"travels": "tren", "addons": "extras", "passengers": "viajeros"}
+
+    def stage(self, path: str) -> str | None:
+        return "asiento" if "seat" in path.rstrip("/").rsplit("/", 1)[-1] else super().stage(path)
     @property
     def leg(self) -> Leg:
         return next(iter(self.order.legs.values()))
