@@ -4,9 +4,9 @@
 
 Busca, planifica y compra trenes de Renfe, Ouigo e Iryo desde la terminal.
 
-<a href="docs/assets/demo.mp4"><img src="docs/assets/demo.gif" alt="Sesión de terminal: busca trenes de Madrid a Barcelona, planifica cuatro fines de semana, añade los precios de Iryo, ajusta el presupuesto y abre la compra" width="100%"></a>
+<a href="https://github.com/pdsdm/trenes-cli/blob/main/docs/assets/demo.mp4"><img src="https://raw.githubusercontent.com/pdsdm/trenes-cli/main/docs/assets/demo.gif" alt="Sesión de terminal: busca trenes de Madrid a Barcelona, planifica cuatro fines de semana, añade los precios de Iryo, ajusta el presupuesto y abre la compra" width="100%"></a>
 
-<sub>Los precios son de ejemplo. <a href="docs/assets/demo.mp4">Vídeo en MP4</a></sub>
+<sub>Los precios son de ejemplo. <a href="https://github.com/pdsdm/trenes-cli/blob/main/docs/assets/demo.mp4">Vídeo en MP4</a></sub>
 
 </div>
 
