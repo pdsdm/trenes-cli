@@ -9,8 +9,8 @@ from rich.table import Table
 
 from trenes.core import discounts
 from trenes.core.errors import UsageError
-from trenes.core.models import euros
-from trenes.core.plans import Plan
+from trenes.core.models import euros, known
+from trenes.core.plans import Direction, Plan
 from trenes.core.schedule import day_text, parse_day
 from trenes.planning import flexible, planner
 from trenes.storage import store
@@ -51,10 +51,10 @@ def option_text(item: flexible.TripOptions, option: flexible.Option) -> str:
     for direction, key in option.choice.trains.items():
         if item.current and item.current.choice.trains[direction] == key:
             continue
-        train = planner.train_of(option.trip, direction, key)
+        train = known(planner.train_of(option.trip, direction, key))
         old = planner.train_of(item.trip, direction, item.current.choice.trains[direction]) if item.current else None
         moved = option.trip[direction] != item.trip[direction]
-        before = (f" en lugar del {day_text(date.fromisoformat(item.trip[direction]))}" if moved else
+        before = (f" en lugar del {day_text(date.fromisoformat(known(item.trip[direction])))}" if moved else
                   f" en lugar de las {old.leaves:%H:%M}" if old else "")
         parts.append(f"{'Salir' if direction == 'out' else 'Volver'} el {day_text(train.leaves.date())}"
                      + ("" if moved else f" a las {train.leaves:%H:%M}") + before + f" ({train_text(train)}).")
@@ -81,8 +81,8 @@ def flexible_flags(plan: Plan, margin: int, operators: list[str]) -> str:
 
 
 def change_command(plan: Plan, item: flexible.TripOptions, option: flexible.Option, flags: str = "") -> str:
-    dates = "".join(f" {flag} {option.trip[d]}" for d, flag in (("out", "--ida"), ("back", "--vuelta"))
-                    if option.trip[d] != item.trip[d])
+    ways: tuple[tuple[Direction, str], ...] = (("out", "--ida"), ("back", "--vuelta"))
+    dates = "".join(f" {flag} {option.trip[d]}" for d, flag in ways if option.trip[d] != item.trip[d])
     return f"trenes cambios {plan['name']} --viaje {item.trip['n']}{dates}{flags} --aplicar"
 
 
@@ -114,8 +114,8 @@ def print_suggestions(plan: Plan, explored: list[flexible.TripOptions], best: fl
     if not found and not best.options:
         out.print("No hay cambios que merezcan la pena.")
     shown = {x.trip["n"] for x, _ in found}
-    small = [(item.saving(o), item.trip["n"]) for item in explored if item.current and item.trip["n"] not in shown
-             for o in item.by_days() if item.saving(o) > 0]
+    small = [(saved, item.trip["n"]) for item in explored if item.current and item.trip["n"] not in shown
+             for o in item.by_days() if (saved := known(item.saving(o))) > 0]
     if small:
         saving, number = max(small, key=lambda x: (x[0], -x[1]))
         out.print(f"Hay cambios que ahorran menos, hasta {euros(saving)} en el viaje {number}. "
@@ -128,10 +128,10 @@ def print_suggestions(plan: Plan, explored: list[flexible.TripOptions], best: fl
         out.print(f"  {change_command(plan, item, option, flags)}", soft_wrap=True)
     if best.options:
         trips = ", ".join(str(n) for n in sorted(o.n for o in best.options))
-        saving = f" Ahorras {euros(best.saving_cents)}." if best.saving_cents > 0 else ""
+        gain = f" Ahorras {euros(best.saving_cents)}." if best.saving_cents > 0 else ""
         budget = f" --presupuesto {best.budget_cents / 100:g}" if best.budget_cents is not None else ""
         out.print(f"Mejor combinación: cambia {'el viaje' if len(best.options) == 1 else 'los viajes'} {trips}. "
-                  f"{'Total' if best.complete else 'Subtotal'} {euros(best.total_cents)}.{saving}")
+                  f"{'Total' if best.complete else 'Subtotal'} {euros(best.total_cents)}.{gain}")
         out.print(f"  trenes cambios {plan['name']}{budget}{flags} --aplicar", soft_wrap=True)
     if best.budget_cents is not None:
         if not best.fits:
@@ -152,8 +152,8 @@ def print_options(plan: Plan, item: flexible.TripOptions, flags: str = "") -> No
         row = []
         for direction in planner.directions(option.trip):
             key = option.choice.trains.get(direction)
-            row += [day_text(date.fromisoformat(option.trip[direction])),
-                    train_text(planner.train_of(option.trip, direction, key)) if key else "comprado"]
+            row += [day_text(date.fromisoformat(known(option.trip[direction]))),
+                    train_text(known(planner.train_of(option.trip, direction, key))) if key else "comprado"]
         saving = item.saving(option)
         colour = "green" if saving and saving > 0 else "red"
         row += [euros(option.total_cents, option.choice.estimated),
@@ -263,10 +263,10 @@ def find_changes(name: PlanName, trip: OneTrip = None,
     if apply:
         show_plan(doc)
         return
-    for item in live["trips"]:
-        for note in planner.gaps(item) if not item["skip"] else []:
+    for entry in live["trips"]:
+        for note in planner.gaps(entry) if not entry["skip"] else []:
             if "sin consultar" not in note:
-                out.print(f"[yellow]Viaje {item['n']}: {escape(note)}[/yellow]")
+                out.print(f"[yellow]Viaje {entry['n']}: {escape(note)}[/yellow]")
     print_iryo_gap(explored)
     flags = flexible_flags(doc, margin, names)
     if trip:

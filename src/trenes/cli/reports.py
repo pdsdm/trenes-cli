@@ -3,7 +3,7 @@ from rich import box
 from rich.table import Table
 
 from trenes.core.errors import UsageError
-from trenes.core.models import OPERATORS, euros
+from trenes.core.models import OPERATORS, euros, known
 from trenes.core.schedule import WEEKDAYS, day_text
 from trenes.core.stations import title_name
 from trenes.planning import advice, planner
@@ -22,7 +22,7 @@ def price_history(name: PlanName) -> None:
     table = Table("#", "Tren", "Primero", "Ahora", "Mínimo", "Consultas", "Desde", box=box.SIMPLE_HEAD, pad_edge=False)
     for item in items:
         colour = "green" if item.current_cents < item.first_cents else "red" if item.current_cents > item.first_cents else "white"
-        train = planner.train_of(planner.trip_number(doc, item.trip), item.direction, item.key)
+        train = known(planner.train_of(planner.trip_number(doc, item.trip), item.direction, item.key))
         table.add_row(str(item.trip), f"{planner.DIRECTION_WORDS[item.direction]} {day_text(train.leaves.date())} {train_text(train)}",
                       euros(item.first_cents, item.estimated), f"[{colour}]{euros(item.current_cents, item.estimated)}[/]",
                       euros(item.lowest_cents, item.estimated), str(item.observations), day_text(item.first_seen.date()))
@@ -34,7 +34,7 @@ def verdict_text(item: advice.Advice, short: bool = False) -> str:
         return "[dim]Datos insuficientes[/dim]"
     if item.verdict == "normal":
         return "Precio normal"
-    gap = f"{item.percent:+} %" if short else (f"{abs(item.percent)} % por {'debajo' if item.verdict == 'low' else 'encima'} "
+    gap = f"{item.percent:+} %" if short else (f"{abs(known(item.percent))} % por {'debajo' if item.verdict == 'low' else 'encima'} "
                                                "de la mediana")
     return f"[green]Comprar[/green] · {gap}" if item.verdict == "low" else f"[red]Caro[/red] · {gap}"
 

@@ -10,8 +10,8 @@ from rich.table import Table
 
 from trenes.core import discounts
 from trenes.core.errors import UsageError
-from trenes.core.models import OPERATORS, Train, euros, useful
-from trenes.core.plans import with_kids
+from trenes.core.models import OPERATORS, Train, euros, known, useful
+from trenes.core.plans import Direction, with_kids
 from trenes.core.schedule import (
     MONTHS,
     WEEKDAYS,
@@ -126,7 +126,8 @@ def search(origin: Origin, destination: Destination,
               "children": kids, "babies": little,
               "coverage": planner.coverage([r for results in found.values() for r in results]),
               "out": [r.to_dict() for r in found["out"]], "back": [r.to_dict() for r in found["back"]]})
-    for direction, when in (("out", first), ("back", last)):
+    sides: tuple[tuple[Direction, date | None], ...] = (("out", first), ("back", last))
+    for direction, when in sides:
         if as_json or not when:
             continue
         x, y = (a, b) if direction == "out" else (b, a)
@@ -154,7 +155,7 @@ def search(origin: Origin, destination: Destination,
                 out.print(f"[dim]{escape(r.message)}[/dim]")
     if not as_json:
         answers = [r for results in found.values() for r in results if r.fetched_at]
-        print_ages({o: [r.fetched_at for r in answers if r.operator == o] for o in OPERATORS},
+        print_ages({o: [r.fetched_at for r in answers if r.fetched_at and r.operator == o] for o in OPERATORS},
                    any(r.cached for r in answers))
     if open_page:
         open_search(open_page, a, b, first, last, travellers)
@@ -171,8 +172,8 @@ def month_grid(rows: list[prices.DayPrice]) -> Table:
     cells = {}
     for row in rows:
         text = PRICE_WORDS.get(row.status, "")
-        if row.best:
-            text = euros(row.best.total_cents, row.best.train.estimated)
+        if top := row.best:
+            text = euros(top.total_cents, known(top.train).estimated)
             text = f"[bold green]{text}[/]" if row in best else text
         cells[row.day] = f"[dim]{row.day.day}[/dim]\n{text}"
     monday = rows[0].day - timedelta(days=rows[0].day.weekday())
@@ -191,7 +192,7 @@ def month_detail(rows: list[prices.DayPrice]) -> Table:
             text = PRICE_WORDS.get(quote.status, "")
             if quote.train:
                 price = price_text(quote.train)
-                low = row in best and quote.total_cents == row.best.total_cents
+                low = row in best and quote.total_cents == known(row.best).total_cents
                 text = f"{f'[bold green]{price}[/]' if low else price} {quote.train.leaves:%H:%M}"
             cells.append(text)
         table.add_row(day_text(row.day), *cells)
@@ -204,7 +205,7 @@ def print_month(rows: list[prices.DayPrice], title: str, asked: list[str], detai
     best = prices.cheapest(rows)
     if best:
         names = ", ".join(day_text(r.day) for r in best) if len(best) <= 5 else f"{len(best)} días en verde"
-        out.print(f"Más barato: {names}, {price_text(best[0].best.train)}.")
+        out.print(f"Más barato: {names}, {price_text(known(known(best[0].best).train))}.")
     for operator in asked:
         quotes = [(r.day, r.quote(operator)) for r in rows]
         failed = [(d, q) for d, q in quotes if q.status == "failed"]
@@ -219,9 +220,9 @@ def print_month(rows: list[prices.DayPrice], title: str, asked: list[str], detai
                       + "".join(f" {escape(m)}" for m in why))
     missing = [o for o in OPERATORS if any(r.quote(o).status == "not_checked" and not r.quote(o).message for r in rows)]
     if missing:
-        names = [label(o) + (f" ({days} días)" if (days := sum(r.quote(o).status == "not_checked" for r in rows)) < len(rows)
+        labels = [label(o) + (f" ({unseen} días)" if (unseen := sum(r.quote(o).status == "not_checked" for r in rows)) < len(rows)
                              else "") for o in missing]
-        out.print(f"Sin consultar: {', '.join(names)}. Pueden tener precios más bajos.")
+        out.print(f"Sin consultar: {', '.join(labels)}. Pueden tener precios más bajos.")
 
 
 def month_view(origin: Origin, destination: Destination,
@@ -293,7 +294,7 @@ def month_view(origin: Origin, destination: Destination,
         if any(q.train and q.train.estimated for q in quotes):
             out.print("[dim]≈ Precio calculado. El precio final está en la web.[/dim]")
         answers = [q for q in quotes if q.fetched_at]
-        print_ages({o: [q.fetched_at for q in answers if q.operator == o] for o in OPERATORS},
+        print_ages({o: [q.fetched_at for q in answers if q.fetched_at and q.operator == o] for o in OPERATORS},
                    any(q.cached for q in answers))
     answered = [q for q in quotes if q.status not in ("not_checked", "not_served")]
     if answered and all(q.status == "failed" for q in answered):

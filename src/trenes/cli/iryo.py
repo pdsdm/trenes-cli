@@ -11,7 +11,7 @@ from typing import Annotated, Optional
 import typer
 
 from trenes.core.errors import UsageError
-from trenes.core.models import OPERATORS, Train, euros
+from trenes.core.models import OPERATORS, Train, euros, known
 from trenes.core.plans import Direction, Plan
 from trenes.core.schedule import Window, day_text, parse_day, parse_time
 from trenes.core.stations import Station, iryo_serves
@@ -116,11 +116,12 @@ def iryo_pages(doc: Plan, trip: int | None, only_above: float | None, again: boo
         if item["skip"] or only_above is not None and amount is not None and amount <= only_above * 100:
             continue
         for direction in planner.free_directions(item):
-            status = item["checks"][direction].get("iryo", {}).get("status")
+            checked = item["checks"][direction].get("iryo")
+            status = checked["status"] if checked else None
             if status == "not_served" or (status in planner.ANSWERED and not again):
                 continue
             x, y = (a, b) if direction == "out" else (b, a)
-            pages.append(IryoPage(item["n"], direction, x, y, parse_day(item[direction])))
+            pages.append(IryoPage(item["n"], direction, x, y, parse_day(known(item[direction]))))
     return pages
 
 
@@ -135,18 +136,19 @@ def copied_page(text: str, pending: list[IryoPage], done: list[IryoPage]) -> Iry
     if any(not p.problem(text) for p in done):
         return "Ya he leído esa página."
     problems = {p.problem(text) for p in pending}
-    return problems.pop() if len(problems) == 1 else "Esa página no es de ninguna búsqueda pendiente."
+    return known(problems.pop()) if len(problems) == 1 else "Esa página no es de ninguna búsqueda pendiente."
 
 
 def read_iryo_pages(pages: list[IryoPage], adults: int, save: Callable[[IryoPage, list[Train]], None]) -> bool:
-    pending, done = list(pages), []
+    pending = list(pages)
+    done: list[IryoPage] = []
     out.print("Copia cada página entera (Cmd+A, Cmd+C)" + (", en cualquier orden" if len(pages) > 1 else "")
               + ". La leo sola, sin volver aquí. También puedes pegarla aquí.")
     out.print(f"[dim]m + Intro: a mano{' la primera pendiente' if len(pages) > 1 else ''}. "
               "s + Intro: saltarla. t + Intro: terminar.[/dim]")
     seen = clipboard()
-    for page in pages:
-        url = iryo_shop.link(page.origin, page.destination, page.day)
+    for shown in pages:
+        url = iryo_shop.link(shown.origin, shown.destination, shown.day)
         if not webbrowser.open(url):
             print(url)
     while pending:
@@ -167,7 +169,7 @@ def read_iryo_pages(pages: list[IryoPage], adults: int, save: Callable[[IryoPage
             trains = [] if order == "s" else iryo_shop.parse_text(text, page.origin, page.destination, page.day, adults)
         if trains:
             save(page, trains)
-            low = min(t.cheapest.total_cents for t in trains) // adults
+            low = min(t.cents for t in trains) // adults
             out.print(f"[green]{page.title.capitalize()}: {len(trains)} tren{'es' * (len(trains) != 1)}[/green], "
                       f"desde {euros(low)} por persona.")
         pending.remove(page)
@@ -189,8 +191,8 @@ def read_iryo_groups(pages: list[IryoPage], at_once: int, adults: int,
             break
 
 
-def ask_iryo_train(a, b, day: date, adults: int) -> list[Train] | None:
-    trains = []
+def ask_iryo_train(a: Station, b: Station, day: date, adults: int) -> list[Train] | None:
+    trains: list[Train] = []
     while True:
         text = typer.prompt("Tren, por ejemplo 16:30-19:15 45,50 (vacío para seguir, t para terminar)", default="", show_default=False).strip()
         if not text:
@@ -223,7 +225,7 @@ def iryo(name: PlanName, trip: OneTrip = None,
 
         def save(page: IryoPage, trains: list[Train]) -> None:
             copies.save(page.origin, page.destination, page.day, trains, doc["adults"])
-            planner.set_iryo(doc, planner.trip_number(doc, page.trip), page.direction, trains)
+            planner.set_iryo(doc, planner.trip_number(doc, known(page.trip)), page.direction, trains)
             planner.save(doc)
             remember(doc)
 

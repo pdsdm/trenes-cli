@@ -7,7 +7,7 @@ from trenes.core.errors import UsageError
 from trenes.core.models import euros
 from trenes.core.plans import Plan
 from trenes.core.schedule import WEEKDAYS, Rule, month_range
-from trenes.core.stations import title_name
+from trenes.core.stations import resolve, title_name
 from trenes.planning import planner
 from trenes.storage import profiles, store
 
@@ -125,7 +125,7 @@ def profile_save(profile: Annotated[str, typer.Argument(metavar="PERFIL", help="
 
 
 def profile_text(profile: dict) -> str:
-    a, b = planner.stations(profile)
+    a, b = resolve(profile["origin"]), resolve(profile["destination"])
     days = "ida {} {}".format(*rule_text(profile["out"]))
     days += ", vuelta {} {}".format(*rule_text(profile["back"])) if profile["back"] else ""
     who = ", ".join([*profile["people"], *profile.get("kid_people", [])]) or who_text(

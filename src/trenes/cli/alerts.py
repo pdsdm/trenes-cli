@@ -2,14 +2,14 @@ import copy
 import shutil
 import time
 from datetime import date, datetime
-from typing import Annotated, Optional
+from typing import Annotated, Optional, cast
 
 import typer
 from rich.markup import escape
 
 from trenes.core.errors import TrenesError, UsageError
-from trenes.core.models import euros
-from trenes.core.plans import Plan, Saving
+from trenes.core.models import euros, known
+from trenes.core.plans import Plan, Saving, WatchSettings
 from trenes.core.schedule import MADRID, day_text, parse_day
 from trenes.monitoring import notifications, scheduler, watch
 from trenes.planning import flexible, planner
@@ -98,8 +98,8 @@ def parse_saving(text: str) -> Saving | None:
     return {"cents": round(value * 100)} if round(value * 100) else None
 
 
-def watch_options(target: float | None, saving: str | None, lows: bool | None, margin: int | None) -> dict:
-    options = {}
+def watch_options(target: float | None, saving: str | None, lows: bool | None, margin: int | None) -> WatchSettings:
+    options: WatchSettings = {}
     if target is not None:
         options |= {"target_cents": round(target * 100), "alerted": {}}
     if saving is not None:
@@ -115,8 +115,8 @@ def saving_text(saving: Saving) -> str:
     return euros(saving["cents"]) if "cents" in saving else f"{saving['percent']:g} %".replace(".", ",")
 
 
-def watch_settings(name: str) -> dict:
-    return store.load_plan(name).get("watch", {}) if store.existing_plan(name) else {}
+def watch_settings(name: str) -> WatchSettings:
+    return (store.load_plan(name).get("watch") or {}) if store.existing_plan(name) else {}
 
 
 def watch_goals(name: str) -> list[str]:
@@ -162,12 +162,12 @@ def watch_lines(name: str) -> list[str]:
     return lines
 
 
-def set_watch(name: str, options: dict) -> None:
+def set_watch(name: str, options: WatchSettings) -> None:
     with store.lock():
         doc = store.load_plan(name)
         settings = {**doc.pop("watch", {}), **options}
         if any(settings.get(k) for k in watch.GOALS):
-            doc["watch"] = {k: v for k, v in settings.items() if v or k not in watch.GOALS}
+            doc["watch"] = cast(WatchSettings, {k: v for k, v in settings.items() if v or k not in watch.GOALS})
         planner.save(doc)
 
 
@@ -195,9 +195,10 @@ def date_events(doc: Plan) -> list[watch.Event]:
     flags = flexible_flags(doc, settings["flexible"], names)
     events = []
     for item, option in found:
-        saving = euros(item.saving(option), option.choice.estimated or item.current.choice.estimated)
+        current = known(item.current)
+        saving = euros(item.saving(option), option.choice.estimated or current.choice.estimated)
         events.append(watch.Event(
-            "dates", option.n, item.current.total_cents, option.total_cents,
+            "dates", option.n, current.total_cents, option.total_cents,
             f"Viaje {option.n} ({day_text(date.fromisoformat(item.trip['out']))}): otras fechas ahorran {saving}. "
             f"{option_text(item, option)}{difference_text(item, option)} "
             f"Revisa con `trenes cambios {doc['name']} --viaje {option.n}{flags}`."))
@@ -241,4 +242,4 @@ def run_check(name: str) -> bool:
     else:
         print("Sin cambios.")
     today = parse_day("hoy").isoformat()
-    return not any(t[d] >= today for t in doc["trips"] if not t["skip"] for d in planner.free_directions(t))
+    return not any(known(t[d]) >= today for t in doc["trips"] if not t["skip"] for d in planner.free_directions(t))

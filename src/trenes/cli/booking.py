@@ -8,8 +8,8 @@ from rich.markup import escape
 from trenes import checkout, purchase
 from trenes.core import discounts, extras, people
 from trenes.core.errors import TrenesError, UsageError
-from trenes.core.models import euros
-from trenes.core.plans import Booking, Plan, Trip
+from trenes.core.models import euros, known
+from trenes.core.plans import Booking, Direction, Plan, Trip
 from trenes.core.schedule import day_text, parse_day
 from trenes.planning import planner
 from trenes.storage import store
@@ -55,7 +55,7 @@ def buy(name: PlanName, trip: OneTrip = None,
         today = parse_day("today")
         work = [(t, bk) for t in items for bk in t["bookings"]
                 if bk["state"] in ("planned", "failed") and t["n"] not in stuck
-                and parse_day(t[next(iter(bk["trains"]))]) >= today]
+                and first_day(t, bk) >= today]
         if dry_run:
             for item, booking in work:
                 url, steps = purchase.link(doc, item, booking, with_names=False)
@@ -137,9 +137,10 @@ def run_booking(doc: Plan, item: Trip, booking: Booking, no_wait: bool, advice: 
     url, steps = purchase.link(doc, item, booking)
     purchase.set_state(doc, booking, "opened")
     out.print(f"\n[bold]{title}: {booking_price(item, booking)}[/bold]")
-    for direction, train in purchase.trains_of(item, booking).items():
+    for direction, found in purchase.trains_of(item, booking).items():
         q = chosen[direction]
-        out.print(f"  {planner.DIRECTION_WORDS[direction]}, {day_text(date.fromisoformat(item[direction]))}: "
+        train = known(found)
+        out.print(f"  {planner.DIRECTION_WORDS[direction]}, {day_text(date.fromisoformat(known(item[direction])))}: "
                   f"{train_text(train)} {train.service} {escape(q.fare.name)} "
                   f"{euros(q.total_cents, train.estimated or q.approx)}" + (f", con {additions(q)}" if q.paid else ""))
     window = guide(url, booking["operator"], purchase.order(doc, item, booking, seat)) if guided else None
@@ -150,7 +151,7 @@ def run_booking(doc: Plan, item: Trip, booking: Booking, no_wait: bool, advice: 
             window.close()
 
 
-def ask_seat(chosen: dict[str, extras.Quote]) -> str | None:
+def ask_seat(chosen: dict[Direction, extras.Quote]) -> str | None:
     if not any("asiento" in p.offer.covers for q in chosen.values() for p in q.picks):
         return None
     answer = typer.prompt("Asiento: [v]entana, [p]asillo, o Intro para elegirlo tú en Chrome", default="",
@@ -171,10 +172,10 @@ def contact_ready(doc: Plan, operator: str) -> bool:
                 store.save_people(data)
     if operator == "renfe":
         for other in doc["people"][1:]:
-            fields = ("document_type", "document")
-            if any(f.key in fields for f in people.missing(data[other])):
+            needed = ("document_type", "document")
+            if any(f.key in needed for f in people.missing(data[other])):
                 out.print(f"Renfe pide el documento de {escape(data[other]['name'])}.")
-                data[other] = ask_missing(data[other], fields)
+                data[other] = ask_missing(data[other], needed)
                 store.save_people(data)
     what = "el email, el teléfono y el documento" if "document" in keys else "el email y el teléfono"
     if operator == "renfe" and purchase.renfe_cards(doc)[0] in discounts.FAMILY:
@@ -229,8 +230,13 @@ def finish(doc: Plan, item: Trip, booking: Booking, url: str, steps: list[str], 
     return booking["state"]
 
 
+def first_day(trip: Trip, booking: Booking) -> date:
+    direction: Direction = next(iter(booking["trains"]))
+    return parse_day(known(trip[direction]))
+
+
 def fares_for(title: str, adults: int, checked: purchase.Check, no_wait: bool,
-              wants: extras.Wants | None) -> dict[str, extras.Quote] | None:
+              wants: extras.Wants | None) -> dict[Direction, extras.Quote] | None:
     trains = checked.trains
     if no_wait or wants == {} or not any(map(extras.known, trains.values())):
         chosen = {d: extras.quotes(t, wants or {}, adults)[0] for d, t in trains.items()}

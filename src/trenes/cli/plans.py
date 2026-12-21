@@ -8,8 +8,8 @@ import typer
 
 from trenes import ics
 from trenes.core.errors import UsageError
-from trenes.core.models import Train, useful
-from trenes.core.plans import Plan
+from trenes.core.models import Train, known, useful
+from trenes.core.plans import Direction, FlexibleSearch, Plan
 from trenes.core.schedule import (
     Rule,
     day_text,
@@ -68,12 +68,13 @@ def create_plan(origin: str, destination: str, outbound: str | None, inbound: st
                 max_price: float | None, prefer: str, arrive: str | None, direct: bool, operators: str | None,
                 name: str | None, replace: bool, fresh: bool, times: bool,
                 planned: Callable[[date], str | None] = lambda day: None, children: int | None = None,
-                babies: int | None = None, **extra: object) -> Plan:
+                babies: int | None = None, flexible: FlexibleSearch | None = None, budget_cents: int | None = None,
+                profile: str | None = None) -> Plan:
     if not outbound:
         raise UsageError("Falta la ida. Por ejemplo: --ida viernes@tarde")
     if bool(month) == bool(start and end):
         raise UsageError("Usa --mes, o --desde y --hasta juntos.")
-    first, last = month_range(month) if month else (parse_day(start), parse_day(end))
+    first, last = month_range(month) if month else (parse_day(known(start)), parse_day(known(end)))
     a, b = route(origin, destination)
     go, ret = Rule.parse(outbound), Rule.parse(inbound) if inbound else None
     days = expand(go, ret, first, last)
@@ -98,7 +99,12 @@ def create_plan(origin: str, destination: str, outbound: str | None, inbound: st
             title = saved
         doc = planner.new_plan(title, a, b, go, ret, days, ids, travellers, max_price, prefer, operator_list(operators),
                                direct, kid_count, baby_count, kid_ids)
-        doc.update(extra)
+        if flexible is not None:
+            doc["flexible"] = flexible
+        if budget_cents is not None:
+            doc["budget_cents"] = budget_cents
+        if profile is not None:
+            doc["profile"] = profile
         doc["arrive_by"] = f"{parse_time(arrive):%H:%M}" if arrive else None
         stats, begun = cache.Stats(), time.monotonic()
         planner.refresh(doc, doc["trips"], progress, fresh, stats)
@@ -158,7 +164,7 @@ def show(name: PlanName, trip: OneTrip = None,
     for direction in planner.directions(item):
         trains = useful([Train.from_dict(t) for t in item["trains"][direction]])
         chosen = next((bk["trains"][direction] for bk in item["bookings"] if direction in bk["trains"]), None)
-        print_trains(trains, f"Viaje {trip}, {planner.DIRECTION_WORDS[direction]}, {day_text(date.fromisoformat(item[direction]), True)}", chosen)
+        print_trains(trains, f"Viaje {trip}, {planner.DIRECTION_WORDS[direction]}, {day_text(date.fromisoformat(known(item[direction])), True)}", chosen)
     out.print(f"Cambia un tren con `trenes editar {name} --viaje {trip} --ida renfe:18:27`.")
 
 
@@ -177,7 +183,8 @@ def edit(name: PlanName, trip: TripNumber,
             raise UsageError(f"El viaje {trip} tiene una compra abierta o pagada. No se puede saltar.")
         if skip is not None:
             item["skip"] = skip
-        for direction, service in (("out", outbound), ("back", inbound)):
+        pins: tuple[tuple[Direction, str | None], ...] = (("out", outbound), ("back", inbound))
+        for direction, service in pins:
             if service:
                 if direction == "back" and not item["back"]:
                     raise UsageError("Este viaje no tiene vuelta.")

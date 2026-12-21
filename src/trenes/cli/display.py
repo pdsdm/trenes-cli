@@ -7,8 +7,8 @@ from rich.table import Table
 
 from trenes import purchase
 from trenes.core import discounts
-from trenes.core.models import OPERATORS, Train, euros, travellers_text
-from trenes.core.plans import Booking, Plan, Trip, kids_of
+from trenes.core.models import OPERATORS, Train, euros, known, travellers_text
+from trenes.core.plans import Booking, Direction, Plan, Trip, kids_of
 from trenes.core.schedule import MADRID, day_text, parse_day
 from trenes.core.stations import normalise, short_name, title_name
 from trenes.formatting import (
@@ -44,7 +44,7 @@ def service_text(train: Train) -> str:
 
 
 def price_text(train: Train) -> str:
-    return euros(train.cheapest.total_cents, train.estimated)
+    return euros(train.cents, train.estimated)
 
 
 def booking_price(trip: Trip, booking: Booking) -> str:
@@ -62,7 +62,7 @@ def train_text(train: Train) -> str:
 
 def print_trains(trains: list[Train], title: str, chosen: str | None = None, sort: str = "time") -> None:
     priced = [t for t in trains if t.cheapest]
-    low = min((t.cheapest.total_cents for t in priced), default=None)
+    low = min((t.cents for t in priced), default=None)
     quick = min((t.minutes for t in priced), default=None)
     ends = {"Desde": [short_name(t.origin) for t in trains], "Hasta": [short_name(t.destination) for t in trains]}
     varying = [k for k, values in ends.items() if len(set(values)) > 1]
@@ -109,7 +109,7 @@ def print_times(stats: cache.Stats, start: float) -> None:
 
 
 def plan_table(plan: Plan, round_trip: bool, with_state: bool, stacked: bool = False) -> Table:
-    ways = ("out", "back") if round_trip else ("out",)
+    ways: tuple[Direction, ...] = ("out", "back") if round_trip else ("out",)
     heads = ["Ida y vuelta"] if stacked else [planner.DIRECTION_WORDS[d].capitalize() for d in ways]
     table = Table("#", box=box.SIMPLE_HEAD, pad_edge=False, padding=(0, 1, 0, 0))
     for head in heads:
@@ -125,7 +125,8 @@ def plan_table(plan: Plan, round_trip: bool, with_state: bool, stacked: bool = F
         for d in ways:
             train = chosen.get(d) or planner.best_single(plan, trip, d)
             why = None if train else planner.problem(plan, trip, d)
-            legs.append([day_text(date.fromisoformat(trip[d])), f"[red]{why}[/red]" if why else train_text(train),
+            legs.append([day_text(date.fromisoformat(known(trip[d]))),
+                         f"[red]{why}[/red]" if why else train_text(known(train)),
                          price_text(train) if train and train.cheapest else ""])
         guess = any(planner.is_estimated(trip, bk) for bk in trip["bookings"])
         end = [euros(planner.total(trip), guess) if planner.is_complete(trip) else "[red]pendiente[/red]"]

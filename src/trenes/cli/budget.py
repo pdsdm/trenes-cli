@@ -7,7 +7,7 @@ from rich.markup import escape
 from rich.table import Table
 
 from trenes.core.errors import UsageError
-from trenes.core.models import euros
+from trenes.core.models import euros, known
 from trenes.core.plans import Plan
 from trenes.core.schedule import parse_day
 from trenes.planning import optimizer, planner
@@ -84,7 +84,7 @@ def optimise(name: PlanName,
                   "Todavía no se sabe si el plan completo cabe."
                   + ("" if apply else " Para guardar solo los viajes con precio, añade --aplicar --parcial."))
         return
-    out.print(f"Cabe en {euros(outcome.budget_cents)}. Sobran {euros(outcome.budget_cents - outcome.total_cents)}."
+    out.print(f"Cabe en {euros(outcome.budget_cents)}. Sobran {euros(known(outcome.budget_cents) - outcome.total_cents)}."
               + ("" if apply else " Para guardarlo, añade --aplicar."))
 
 
