@@ -69,7 +69,8 @@ def test_ouigo_uses_chrome_only_when_the_format_changes(fixture, monkeypatch, tr
     ([httpx.Response(500), httpx.ConnectError("down")], "ok", 3),
     ([httpx.RemoteProtocolError("closed")] * 3, "upstream_unavailable", 3),
     ([httpx.Response(500)] * 3, "upstream_unavailable", 3),
-    ([httpx.ReadTimeout("slow")], "upstream_unavailable", 1),
+    ([httpx.ReadTimeout("slow")] * 3, "upstream_unavailable", 3),
+    ([httpx.ReadTimeout("slow")], "ok", 2),
     ([httpx.Response(403)], "blocked", 1),
     ([httpx.Response(503)], "blocked", 1),
 ])

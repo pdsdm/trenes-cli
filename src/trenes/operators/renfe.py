@@ -19,7 +19,7 @@ from trenes.core.models import Fare, Offer, SearchResult, Train
 from trenes.core.schedule import MADRID, Window
 from trenes.core.stations import Station, names
 
-from . import renfe_legacy
+from . import renfe_legacy, retry
 
 name = "renfe"
 needs_browser = False
@@ -57,7 +57,7 @@ def wait_turn() -> None:
 
 class Client:
     def __init__(self, transport: httpx.BaseTransport | None = None):
-        self._http = httpx.Client(timeout=25, transport=transport, http2=transport is None, follow_redirects=False,
+        self._http = httpx.Client(timeout=retry.TIMEOUT, transport=transport, http2=transport is None, follow_redirects=False,
                                   headers={"user-agent": USER_AGENT, "accept-language": "es-ES"})
         self._lock = threading.Lock()
         self._headers: dict[str, str] | None = None
@@ -67,16 +67,19 @@ class Client:
         self._http.close()
 
     def request(self, method: str, url: str, headers: dict[str, str], body: object = None) -> Any:
-        for attempt in range(3):
-            last = attempt == 2
+        for attempt in range(retry.ATTEMPTS):
+            last = attempt == retry.ATTEMPTS - 1
             try:
                 response = self._http.request(method, url, headers=headers, json=body)
             except httpx.TimeoutException:
-                raise UpstreamError("Renfe no ha respondido a tiempo.") from None
+                if last:
+                    raise UpstreamError("Renfe no ha respondido a tiempo.") from None
+                time.sleep(retry.delay(attempt))
+                continue
             except httpx.RequestError as err:
                 if last:
                     raise UpstreamError(f"Ha fallado la conexión con Renfe ({type(err).__name__}).") from None
-                time.sleep(attempt + 1)
+                time.sleep(retry.delay(attempt))
                 continue
             html = "html" in response.headers.get("content-type", "").lower()
             if response.status_code in (401, 403, 429) or html or 300 <= response.status_code < 400:
@@ -84,7 +87,7 @@ class Client:
             if response.status_code >= 500:
                 if last:
                     raise UpstreamError(f"Renfe tiene un error en su servidor ({response.status_code}).")
-                time.sleep(attempt + 1)
+                time.sleep(retry.delay(attempt))
                 continue
             if response.status_code != 200:
                 raise ApiChangedError(f"Renfe no acepta la consulta ({response.status_code}).")

@@ -11,6 +11,7 @@ from trenes.core.discounts import CARDS
 from trenes.core.errors import ApiChangedError, BlockedError, TrenesError, UpstreamError
 from trenes.core.models import Fare, Offer, SearchResult, Train
 from trenes.core.stations import Station, ouigo_serves
+from trenes.operators import retry
 
 name = "ouigo"
 needs_browser = False
@@ -23,7 +24,7 @@ SETTING = re.compile(r'VITE__(SALES_API_URL|API_USERNAME|API_PASSWORD):"([^"\\]+
 HOST = re.compile(r"https://[a-z0-9.-]+\.ouigo\.com")
 SESSION_SECONDS = 3600
 SPACING = 0.5
-ATTEMPTS = 3
+ATTEMPTS = retry.ATTEMPTS
 EXTRAS = {"ADD_SM": ("asiento",), "ADD_SMXL": ("asiento-xl", "asiento"), "ADD_BAG": ("maleta",), "FLEX": ("cambios",),
           "MONEYBACK": ("reembolso",), "ANIMAL": ("mascota",), "OUIFUN": ("ouifun",)}
 FLEX_AND_REFUND_CENTS = 1200
@@ -105,7 +106,7 @@ def search_request(origin: Station, destination: Station, day: date, back: date 
 
 class Client:
     def __init__(self, transport: httpx.BaseTransport | None = None):
-        self._http = httpx.Client(timeout=25, transport=transport, http2=transport is None, follow_redirects=False,
+        self._http = httpx.Client(timeout=retry.TIMEOUT, transport=transport, http2=transport is None, follow_redirects=False,
                                   headers={"user-agent": f"trenes-cli/{__version__}", "accept-language": "es-ES"})
         self._browser: Browser | None = None
         self._host = ""
@@ -127,11 +128,14 @@ class Client:
             try:
                 response = self._http.request(method, url, **kw)
             except httpx.TimeoutException:
-                raise UpstreamError("Ouigo no ha respondido a tiempo.") from None
+                if last:
+                    raise UpstreamError("Ouigo no ha respondido a tiempo.") from None
+                time.sleep(retry.delay(attempt))
+                continue
             except httpx.RequestError as err:
                 if last:
                     raise UpstreamError(f"Ha fallado la conexión con Ouigo ({type(err).__name__}).") from None
-                time.sleep(attempt + 1)
+                time.sleep(retry.delay(attempt))
                 continue
             html = method == "POST" and "html" in response.headers.get("content-type", "").lower()
             refused = response.status_code in (403, 429, 503) or 300 <= response.status_code < 400
@@ -141,7 +145,7 @@ class Client:
             if response.status_code >= 500:
                 if last:
                     raise UpstreamError(f"Ouigo tiene un error en su servidor ({response.status_code}).")
-                time.sleep(attempt + 1)
+                time.sleep(retry.delay(attempt))
                 continue
             if response.status_code != 200:
                 raise ApiChangedError(f"Ouigo no acepta la consulta ({response.status_code}).")

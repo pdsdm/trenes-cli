@@ -15,6 +15,7 @@ from trenes.core.errors import ApiChangedError, BlockedError, UpstreamError
 from trenes.core.models import Fare, Train
 from trenes.core.schedule import MADRID
 from trenes.core.stations import Station, names
+from trenes.operators import retry
 
 HOST = "https://venta.renfe.com"
 WWW = "https://www.renfe.com"
@@ -39,15 +40,15 @@ class Retry(UpstreamError):
 
 def search(origin: Station, destination: Station, day: date, adults: int,
            transport: httpx.BaseTransport | None = None) -> list[Train]:
-    for attempt in range(3):
+    for attempt in range(retry.ATTEMPTS):
         try:
-            with httpx.Client(timeout=12, transport=transport, http2=transport is None, follow_redirects=False,
+            with httpx.Client(timeout=retry.LEGACY_TIMEOUT, transport=transport, http2=transport is None, follow_redirects=False,
                               headers={"user-agent": f"trenes-cli/{__version__}", "accept-language": "es-ES"}) as http:
                 return parse(_fetch(http, origin, destination, day, adults), adults)
         except Retry:
-            if attempt == 2:
+            if attempt == retry.ATTEMPTS - 1:
                 raise
-            time.sleep(attempt + 1)
+            time.sleep(retry.delay(attempt))
     raise AssertionError
 
 
@@ -55,7 +56,7 @@ def _send(http: httpx.Client, method: str, url: str, **kw) -> httpx.Response:
     try:
         response = http.request(method, url, **kw)
     except httpx.TimeoutException:
-        raise UpstreamError("La web antigua de Renfe no ha respondido a tiempo.") from None
+        raise Retry("La web antigua de Renfe no ha respondido a tiempo.") from None
     except httpx.RequestError as err:
         raise Retry(f"Ha fallado la conexión con la web antigua de Renfe ({type(err).__name__}).") from None
     if response.status_code in (403, 429):
