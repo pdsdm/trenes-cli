@@ -399,3 +399,11 @@ def test_a_round_trip_basket_needs_both_dates(monkeypatch):
     assert not done and "14/02/2027" in said
     shop = Shop(ALL[3:], "mar 9 feb 06:40 09:45 dom 14 feb 18:00 21:00 Total 96€")
     assert run(shop, legs=legs, total_cents=9600, times=["06:40", "09:45", "18:00", "21:00"])[0]
+
+
+def test_missing_text_names_the_ids_and_the_step():
+    from trenes.checkout import missing_text
+
+    assert missing_text("return !!byName('a.b') && !!byId('go') && !!byId('go');", "contacts") == (
+        "Falta «a.b», «go» en el paso «contacts».")
+    assert missing_text("return true;", "") == "No se cumple la condición esperada."

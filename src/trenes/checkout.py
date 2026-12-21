@@ -178,8 +178,20 @@ def cart_problem(text: str, order: "Order") -> str | None:
     return date_problem(text, order) or travellers_problem(text, order)
 
 
+SELECTOR_CALL = re.compile(r"""(?:byId|byName|pick|querySelector|querySelectorAll)\(\s*(['"])(.+?)\1\s*\)""")
+
+
+def missing_text(script: str, step: str) -> str:
+    names = list(dict.fromkeys(match.group(2).replace('\\"', '"') for match in SELECTOR_CALL.finditer(script)))
+    where = f" en el paso «{step}»" if step else ""
+    if not names:
+        return f"No se cumple la condición esperada{where}."
+    return f"Falta {', '.join(f'«{name}»' for name in names)}{where}."
+
+
 class Guide:
     last = "payment"
+    step = ""
 
     def __init__(self, page: Page, order: Order, say: Callable[[str], None],
                  sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.monotonic):
@@ -188,11 +200,11 @@ class Guide:
     def path(self) -> str:
         return self.page.ask("return location.pathname;") or ""
 
-    def wait(self, script: str, seconds: float = PAGE_SECONDS) -> Any:
+    def wait(self, script: str, seconds: float = PAGE_SECONDS, own: str | None = None) -> Any:
         limit = self.clock() + seconds
         while not (answer := self.page.ask(script)):
             if self.clock() > limit:
-                raise ApiChangedError("La página no es la que esperaba.")
+                raise ApiChangedError(f"La página no es la que esperaba. {missing_text(own or script, self.step)}")
             self.sleep(POLL_SECONDS)
         return answer
 
@@ -202,6 +214,7 @@ class Guide:
             path = self.path()
             if path != done:
                 done = path
+                self.step = path.rstrip("/").rsplit("/", 1)[-1]
                 if path.rstrip("/").endswith(f"/{self.last}"):
                     return self.payment()
                 try:
@@ -460,7 +473,7 @@ class Renfe(Guide):
         return self.page.ask(DEEP + script)
 
     def until(self, script: str) -> Any:
-        return self.wait(DEEP + script)
+        return self.wait(DEEP + script, own=script)
 
     def handle(self, path: str) -> None:
         step = path.rstrip("/").rsplit("/", 1)[-1]
@@ -759,7 +772,7 @@ class Iryo(Guide):
         return self.page.ask(IRYO + script)
 
     def until(self, script: str, seconds: float = PAGE_SECONDS) -> Any:
-        return self.wait(IRYO + script, seconds)
+        return self.wait(IRYO + script, seconds, script)
 
     def handle(self, path: str) -> None:
         step = path.rstrip("/").rsplit("/", 1)[-1]

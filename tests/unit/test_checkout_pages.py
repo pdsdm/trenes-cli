@@ -209,16 +209,16 @@ def test_renfe_picks_the_train_of_the_plan_among_the_results():
 @pytest.mark.parametrize("guide, build, step, edit, text", [
     (Ouigo, ouigo, "contacts", ('name="customer.email"', 'name="customer.mail"'), "No he podido rellenar 1 dato."),
     (Ouigo, ouigo, "contacts", ('data-testid="e2e_contact-form_submit-button"', 'data-testid="other"'),
-     "La página no es la que esperaba."),
+     "La página no es la que esperaba. Falta «customer.firstName», «e2e_contact-form_submit-button» en el paso «contacts»."),
     (Ouigo, ouigo, "options", ("<button>CONFIRMAR</button>", "<button>SEGUIR</button>"),
-     "La página no es la que esperaba."),
+     "La página no es la que esperaba. Falta «main button» en el paso «outbound»."),
     (Ouigo, ouigo, "basket", ('data-testid="e2e_validate-button"', 'data-testid="other"'),
-     "La página no es la que esperaba."),
+     "La página no es la que esperaba. Falta «e2e_validate-button» en el paso «basket»."),
     (Renfe, renfe, "search", ('<button id="radio-departure">', '<button id="radio">'),
-     "La página no es la que esperaba."),
-    (Renfe, renfe, "results", ('id="buttonSummaryId"', 'id="other"'), "La página no es la que esperaba."),
-    (Renfe, renfe, "customize-travel", ('id="continuar-payment"', 'id="other"'), "La página no es la que esperaba."),
-    (Renfe, renfe, "review-and-pay", ('id="first-surname"', 'id="surname"'), "La página no es la que esperaba."),
+     "La página no es la que esperaba. Falta «radio-departure» en el paso «search»."),
+    (Renfe, renfe, "results", ('id="buttonSummaryId"', 'id="other"'), "La página no es la que esperaba. Falta «buttonSummaryId» en el paso «outbound»."),
+    (Renfe, renfe, "customize-travel", ('id="continuar-payment"', 'id="other"'), "La página no es la que esperaba. Falta «continuar-payment» en el paso «customize-travel»."),
+    (Renfe, renfe, "review-and-pay", ('id="first-surname"', 'id="surname"'), "La página no es la que esperaba. Falta «first-surname», «email» en el paso «review-and-pay»."),
 ])
 def test_a_missing_field_stops_the_guide_at_that_step(monkeypatch, guide, build, step, edit, text):
     monkeypatch.setattr(checkout, "USER_SECONDS", 200)
