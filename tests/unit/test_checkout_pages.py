@@ -229,3 +229,10 @@ def test_a_missing_field_stops_the_guide_at_that_step(monkeypatch, guide, build,
     assert text in " ".join(said)
     assert touched(pages) == []
     assert not done or step == "review-and-pay"
+
+
+def test_renfe_does_not_press_a_fare_that_is_already_selected():
+    pages = renfe({"results": [('id="tariff-0-button"', 'id="tariff-0-button" aria-pressed="true"')]})
+    done, _ = play(Renfe, pages)
+    assert done
+    assert any("aria-pressed" in script and "tariffs.find" in script for script in pages.scripts)

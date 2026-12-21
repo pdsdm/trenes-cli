@@ -616,7 +616,7 @@ class Renfe(Guide):
             const tariffs = shown().filter(e => /^tariff-\\d+-button$/.test(e.id));
             const name = e => (e.getAttribute('aria-label') || '').replace(/^[^:]*(tarifa |: )/, '').replace(/ [\\d.,]+\\s*€$/, '');
             const hit = tariffs.find(e => name(e) === {json.dumps(leg.fare)});
-            return press(hit) ? hit.id.split('-')[1] : null;""")
+            return hit && (hit.getAttribute('aria-pressed') === 'true' || press(hit)) ? hit.id.split('-')[1] : null;""")
         self.until("return !!pick('buttonSummaryId');")
         if any("silencio" in e["covers"] for e in self.order.extras.get(way, [])):
             self.ask(f"press(pick('tariff-{number}-rfCardFareSwitchInputDSId'));")
