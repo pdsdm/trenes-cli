@@ -114,7 +114,8 @@ Después pide, por ejemplo: «Busca trenes a Barcelona todos los viernes de febr
 
 ## Límites
 
-- Niños y bebés cuentan en los precios. La compra guiada solo los rellena en Ouigo y en la web nueva de Renfe, y solo si son personas guardadas con fecha de nacimiento (`--para`). En Iryo y en la web antigua de Renfe, el precio de un niño es una estimación (`≈`). El asiento exacto lo eliges en la web.
+- Niños y bebés cuentan en los precios. La compra guiada solo los rellena en Ouigo, en Iryo y en la web nueva de Renfe, y solo si son personas guardadas con fecha de nacimiento (`--para`). En Iryo y en la web antigua de Renfe, el precio de un niño es una estimación (`≈`). El asiento exacto lo eliges en la web.
+- La compra guiada de Iryo está probada en la web hasta la página de Pago, sin pagar: un adulto, dos adultos, ida y vuelta, familia numerosa general, un niño y un bebé, mascota y asiento de ventana. La familia numerosa especial solo llegó a Pasajeros. La maleta, los extras y el asiento en la vuelta, y más de dos adultos, no se han probado. Mira `docs/commands.md`.
 - Un descuento por persona.
 - Una compra admite 9 viajeros.
 - Las condiciones de un operador pueden prohibir la búsqueda automática. Las [condiciones de Ouigo](https://www.ouigo.com/es/condiciones-generales-de-venta-ouigo) prohíben los robots que extraen contenido. Usa `--operadores renfe,iryo` para no consultar Ouigo.
