@@ -258,15 +258,19 @@ class Guide:
 
 OUIGO_DOCUMENTS = {"dni": "DNI español", "nie": "NIE"}
 OUIGO_REGIONS = {"Comunidad Valenciana": "Valencia", "Baleares": "Islas Baleares"}
+OUIGO_FAMILIES = {"esencial": "OUIGO_ESSENTIAL", "plus": "OUIGO_PLUS", "full": "OUIGO_FULL"}
 
 
 class Ouigo(Guide):
     steps = ("viajeros", "extras", "carrito", "pago")
-    stages = {"contacts": "viajeros", "options": "extras", "seat-map": "extras", "basket": "carrito"}
+    stages = {"journey-package": "viajeros", "contacts": "viajeros", "options": "extras", "seat-map": "extras",
+              "basket": "carrito"}
 
     def handle(self, path: str) -> None:
         parts = [p for p in path.split("/") if p]
-        if "contacts" in parts:
+        if "journey-package" in parts:
+            self.package(WAYS.get(parts[-1], "out"))
+        elif "contacts" in parts:
             self.contacts()
         elif "options" in parts:
             self.options(WAYS.get(parts[-1], "out"))
@@ -274,6 +278,22 @@ class Ouigo(Guide):
             self.seats(next((WAYS[p] for p in parts if p in WAYS), "out"))
         elif "basket" in parts:
             self.basket()
+
+    def leg(self, way: str) -> Leg | None:
+        legs = self.order.legs
+        return legs.get(way) or (next(iter(legs.values())) if len(legs) == 1 else None)
+
+    def package(self, way: str) -> None:
+        leg = self.leg(way)
+        name = normalise(leg.fare) if leg else ""
+        family = next((code for word, code in OUIGO_FAMILIES.items() if word in name), None)
+        if not family:
+            self.say("Elige la tarifa en Chrome. Después sigo yo.")
+            return
+        button = f"e2e_package-selection-{family}-book-now_button"
+        self.wait(f"return !!byId('{button}');")
+        self.wait(f"return press(byId('{button}'));")
+        self.say(f"He elegido la tarifa {leg.fare if leg else ''}.")
 
     def contacts(self) -> None:
         self.wait("return !!byName('customer.firstName') && !!byId('e2e_contact-form_submit-button');")

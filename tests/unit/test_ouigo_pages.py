@@ -3,6 +3,8 @@ from datetime import date
 from test_checkout_pages import ANA, PAGES, Dom, Pages, play, touched
 
 from trenes.checkout import Leg, Order, Ouigo, travellers_problem
+from trenes.core.stations import resolve
+from trenes.operators import ouigo as ouigo_operator
 
 REAL = "ouigo/real"
 LUIS = {**ANA, "name": "Luis", "surname": "Prueba Dos", "phone": "+34600000002"}
@@ -15,6 +17,7 @@ ROUND_TRIP = [("/es-ES/contacts", "contacts"), ("/es-ES/options/outbound", "opti
 TWO = [("/es-ES/contacts", "contacts-two-adults"), ("/es-ES/options/outbound", "options-outbound"),
        ("/es-ES/options/inbound", "options-inbound"), ("/es-ES/basket", "basket-two-adults"),
        ("/es-ES/payment", "payment")]
+PACKAGE = [("/es-ES/journey-package/outbound", "package"), ("/es-ES/contacts", "contacts")]
 
 
 class Tree(Dom):
@@ -70,3 +73,25 @@ def test_the_cart_with_two_travellers_does_not_read_a_price_as_a_count():
     order = Order([ANA, LUIS], 3600, [])
     assert travellers_problem(text, order) is None
     assert "3 viajeros" in travellers_problem("3 viajeros", order)
+
+
+def test_package_page_picks_the_fare_of_the_plan():
+    pages = shop(PACKAGE, Order([ANA], 900, [], legs={"out": OUT}))
+    done, said = play(Ouigo, pages)
+    assert any("e2e_package-selection-OUIGO_ESSENTIAL-book-now_button" in s for s in pages.pressed)
+    assert "He elegido la tarifa OUIGO Esencial." in said and pages.path == "/es-ES/contacts"
+
+
+def test_package_page_with_an_unknown_fare_is_left_to_the_user():
+    other = Leg("06472", date(2027, 2, 9), "07:15", "09:16", "Nueva")
+    pages = shop(PACKAGE, Order([ANA], 900, [], legs={"out": other}))
+    play(Ouigo, pages)
+    assert pages.pressed == [] or all("book-now" not in s for s in pages.pressed)
+
+
+def test_the_link_sends_the_card_number_of_each_discount():
+    madrid, valencia = resolve("Madrid"), resolve("Valencia")
+    people = [{"name": "Ana", "surname": "Prueba", "card": "familia-general", "card_number": "FN-1"},
+              {"name": "Luis", "surname": "Prueba", "card": None, "card_number": "XX"}]
+    url = ouigo_operator.link(madrid, valencia, date(2027, 2, 9), None, people)
+    assert "passengers%5B0%5D%5Bserial_number%5D=FN-1" in url and "passengers%5B1%5D%5Bserial_number%5D" not in url

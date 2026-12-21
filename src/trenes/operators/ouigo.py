@@ -55,6 +55,8 @@ def link(origin: Station, destination: Station, day: date, back: date | None, tr
         card = CARDS.get(person.get("card") or "")
         if card and card.ouigo:
             query[f"passengers[{n}][card_type]"] = card.ouigo
+            if person.get("card_number"):
+                query[f"passengers[{n}][serial_number]"] = person["card_number"]
         if person.get("name") and person.get("surname"):
             query[f"passengers[{n}][first_name]"] = person["name"]
             query[f"passengers[{n}][last_name]"] = person["surname"]
