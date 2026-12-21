@@ -1,6 +1,8 @@
 import pytest
 
 from trenes import checkout
+from trenes.core.models import Offer
+from trenes.planning import planner
 
 from .helpers import call, flat, make_plan, trip
 
@@ -32,3 +34,32 @@ def test_children_without_saved_data_open_the_normal_link(guided):
          "--adultos", "1", "--ninos", "1")
     result = call("comprar", "feb", "--viaje", "1", input="s\nn\n")
     assert guided["orders"] == [] and len(guided["opened"]) == 1 and "Añade 1 niño" in flat(result)
+
+
+@pytest.fixture
+def seats(guided, monkeypatch):
+    plain = planner.search
+
+    def search(*args, **kwargs):
+        found = plain(*args, **kwargs)
+        for results in found:
+            for direction in results:
+                for train in (t for r in results[direction] for t in r.trains):
+                    train.fares[0].extras = [Offer("Asiento", ("asiento",), 300)]
+        return found
+
+    monkeypatch.setattr(planner, "search", search)
+    make_plan("--operadores", "ouigo", "--para", "ana")
+    return guided
+
+
+def test_ouigo_takes_the_seat_option(seats):
+    call("comprar", "feb", "--viaje", "1", "--si", "--asiento", "ventana", input="\n\nn\n")
+    (order,) = seats["orders"]
+    assert order.seat == "ventana" and order.wants_seat("out")
+
+
+def test_ouigo_asks_for_the_seat_when_the_extra_is_chosen(seats):
+    call("comprar", "feb", "--viaje", "1", "--extras", "asiento", input="s\n\n\np\nn\n")
+    (order,) = seats["orders"]
+    assert order.seat == "pasillo"

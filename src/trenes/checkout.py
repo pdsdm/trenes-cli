@@ -261,6 +261,7 @@ class Guide:
 
 OUIGO_DOCUMENTS = {"dni": "DNI español", "nie": "NIE"}
 OUIGO_REGIONS = {"Comunidad Valenciana": "Valencia", "Baleares": "Islas Baleares"}
+OUIGO_SEATS = {"STANDARD": {"ventana": "AE", "pasillo": "BD"}, "XL": {"ventana": "AE", "pasillo": "D"}}
 OUIGO_FAMILIES = {"esencial": "OUIGO_ESSENTIAL", "plus": "OUIGO_PLUS", "full": "OUIGO_FULL"}
 
 
@@ -421,11 +422,49 @@ class Ouigo(Guide):
             raise ApiChangedError("No encuentro el botón CONFIRMAR.")
 
     def seats(self, way: str) -> None:
-        if self.order.wants_seat(way):
-            names = [e["name"] for e in self.order.extras[way] if "asiento" in e["covers"]]
-            self.say(f"Elige el asiento en Chrome ({', '.join(names)}) y confirma. Después sigo yo.")
+        if not self.order.wants_seat(way):
+            self.wait("return press(byId('e2e_skip-button'));")
             return
-        self.wait("return press(byId('e2e_skip-button'));")
+        extras = [e for e in self.order.extras[way] if "asiento" in e["covers"] or "asiento-xl" in e["covers"]]
+        kind = "XL" if any("asiento-xl" in e["covers"] for e in extras) else "STANDARD"
+        letters = OUIGO_SEATS[kind].get(self.order.seat or "")
+        if letters and self.pick_seats(kind, letters):
+            self.say(f"He elegido un asiento de {self.order.seat}.")
+            self.wait("return press(byId('e2e_submit-button'));")
+            return
+        names = [e["name"] for e in extras]
+        self.say(f"Elige el asiento en Chrome ({', '.join(names)}) y confirma. Después sigo yo.")
+
+    def pick_seats(self, kind: str, letters: str) -> bool:
+        self.wait("return !!document.querySelector('[data-testid^=\"e2e_carriage-\"]');")
+        coaches =self.page.ask(f"""
+            const xl = {json.dumps(kind == "XL")};
+            return [...document.querySelectorAll('[data-testid^="e2e_carriage-"]')]
+              .filter(e => /XL/.test(e.innerText) === xl && !/BAR/.test(e.getAttribute('aria-label') || ''))
+              .map(e => e.dataset.testid);""") or []
+        for coach in ["", *coaches]:
+            for _ in range(10):
+                state = self.page.ask(f"""
+                    const kind = {json.dumps(kind)}, letters = {json.dumps(letters)}, coach = {json.dumps(coach)};
+                    const rest = ms => new Promise(done => setTimeout(done, ms));
+                    const count = () => {{
+                      const found = document.body.innerText.match(/(\\d+) de (\\d+) seleccionados/);
+                      return found ? [Number(found[1]), Number(found[2])] : [0, 0];
+                    }};
+                    if (coach) {{ press(byId(coach)); await rest(1000); }}
+                    const seat = [...document.querySelectorAll(`[data-testid^="e2e_ES_${{kind}}-seat-"]`)].find(e =>
+                      !e.disabled && e.getAttribute('aria-disabled') !== 'true' && e.getAttribute('aria-pressed') !== 'true'
+                      && letters.includes(e.dataset.testid.slice(-1)));
+                    const before = count()[0];
+                    if (seat && before < count()[1]) {{ seat.click(); await rest(1500); }}
+                    return [count(), !!seat];""") or [[0, 0], False]
+                (chosen, total), found = state
+                if total and chosen >= total:
+                    return True
+                if not found:
+                    break
+                coach = ""
+        return False
 
     def basket(self) -> None:
         self.wait("return !!byId('e2e_validate-button');")
@@ -990,9 +1029,22 @@ class Iryo(Guide):
                 born = date.fromisoformat(traveller["birth"])
                 values[f"ilsa-passenger-{index}-birthDate"] = f"{born:%d/%m/%Y}"
             family.append({"id": f"ilsa-passenger-{index}-{code}provinceCode", "label": IRYO_REGIONS.get(region, region)})
+        types: list[dict] = []
+        for position, kid in enumerate(self.order.kids, len(self.order.travellers)):
+            prefix = f"ilsa-passenger-{position}-"
+            one, two = surnames(kid["surname"])
+            values.update({f"{prefix}name": kid["name"], f"{prefix}firstSurname": one, f"{prefix}secSurname": two,
+                           f"{prefix}birthDate": kid["birth"]})
+            if kid.get("document_type") == "dni" and kid.get("document"):
+                values[f"{prefix}documentNumber"] = kid["document"]
+                types.append({"id": f"{prefix}documentType", "label": "NIF Español"})
+            else:
+                types.append({"id": f"{prefix}documentType", "label": "Menor no documentado"})
         self.until("return !!document.getElementById('ilsa-purchaser-email') && !!next();")
         wrong = self.ask(f"""
-            const wrong = Object.entries({json.dumps(values)}).filter(([id, value]) => !put(id, value)).map(([id]) => id);
+            const wrong = [];
+            for (const {{id, label}} of {json.dumps(types)}) if (!await choose(id, label)) wrong.push(id);
+            wrong.push(...Object.entries({json.dumps(values)}).filter(([id, value]) => !put(id, value)).map(([id]) => id));
             qa('ilsa-passenger-who-travels-PUR')?.click();
             await rest(800);
             const terms = document.getElementById('ilsa-purchaser-terms-and-policy');
@@ -1003,13 +1055,16 @@ class Iryo(Guide):
             if (!terms || !terms.checked) wrong.push('terms');
             return wrong;""")
         summary = self.ask("return document.querySelector('.ilsa-travel-summary')?.innerText || '';")
-        shown = replace(self.order, legs=dict(list(self.order.legs.items())[:1]))
+        shown = replace(self.order, legs=dict(list(self.order.legs.items())[:1]), kids=[])
         if isinstance(summary, str) and (problem := cart_problem(summary, shown)):
             self.say(f"ATENCIÓN: {problem} Revísalo antes de pagar.")
         total = self.total()
         if total != self.order.total_cents:
-            self.say(f"ATENCIÓN: la página suma {euros(total)} y esperaba {euros(self.order.total_cents)}. "
-                     "Revísalo antes de pagar.")
+            if self.order.kids:
+                self.say(f"El total de Iryo con niños es {euros(total)}. El plan tenía una estimación.")
+            else:
+                self.say(f"ATENCIÓN: la página suma {euros(total)} y esperaba {euros(self.order.total_cents)}. "
+                         "Revísalo antes de pagar.")
         if wrong or without or without_card:
             if without_card:
                 self.say(f"Escribe en Chrome el carné de familia numerosa de: {', '.join(without_card)}.")

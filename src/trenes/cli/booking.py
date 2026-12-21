@@ -41,7 +41,7 @@ def buy(name: PlanName, trip: OneTrip = None,
         link_only: Annotated[bool, typer.Option("--solo-enlace", "--link-only",
                                                 help="No rellena la web. Abre el enlace en tu navegador.")] = False,
         seat: Annotated[Optional[str], typer.Option("--asiento", "--seat", help="ventana o pasillo, en la compra guiada "
-                                                    "de Renfe. Añade el extra asiento.")] = None,
+                                                    "de Renfe y Ouigo. Añade el extra asiento.")] = None,
         ) -> None:
     """Abre cada compra lista para que pagues."""
     if seat is not None and seat not in checkout.SEATS:
@@ -135,7 +135,7 @@ def run_booking(doc: Plan, item: Trip, booking: Booking, no_wait: bool, advice: 
     purchase.accept(item, booking, checked)
     purchase.pick_fares(booking, chosen)
     guided = guided and not no_wait and purchase.can_guide(doc, item, booking) and contact_ready(doc, booking["operator"])
-    if guided and booking["operator"] == "renfe" and not seat:
+    if guided and booking["operator"] in ("renfe", "ouigo") and not seat:
         seat = ask_seat(chosen)
     url, steps = purchase.link(doc, item, booking)
     purchase.set_state(doc, booking, "opened")

@@ -1,5 +1,7 @@
+import re
 from datetime import date
 
+import pytest
 from test_checkout_pages import ANA, PAGES, Dom, Pages, play, touched
 
 from trenes.checkout import Leg, Order, Ouigo, travellers_problem
@@ -119,3 +121,57 @@ def test_the_cart_must_show_the_children_too():
     assert travellers_problem("3 viajeros Ana Lucia Mateo", order) is None
     assert "faltan estos viajeros: Mateo" in travellers_problem("3 viajeros Ana Lucia", order)
     assert "tiene 1 viajeros" in travellers_problem("1 viajero Ana Lucia Mateo", order)
+
+
+SEAT_EXTRA = {"name": "Elección de asiento Estándar", "covers": ["asiento"], "units": 1, "cents": 300, "code": "SEAT"}
+XL_EXTRA = {"name": "Asiento XL", "covers": ["asiento", "asiento-xl"], "units": 1, "cents": 500, "code": "SEATXL"}
+SEAT_FLOW = [("/es-ES/seat-map/outbound/0", "seat-map-standard"), ("/es-ES/basket", "basket")]
+
+
+class Seats(Real):
+    picked = []
+
+    def ask(self, script):
+        if "const xl = " in script:
+            wanted = "true" in script.split("const xl = ")[1].split(";")[0]
+            return [i["data-testid"] for i in self.dom.items if i.get("data-testid", "").startswith("e2e_carriage-")
+                    and ("XL" in i["text"]) == wanted and i["data-testid"] != "e2e_carriage-4"]
+        if "const kind = " in script:
+            kind, letters = re.search(r'kind = "(\w+)", letters = "(\w+)"', script).groups()
+            seats = [i["data-testid"] for i in self.dom.items if i.get("data-testid", "").startswith(f"e2e_ES_{kind}-seat-")
+                     and i["data-testid"][-1] in letters]
+            if seats and not self.picked:
+                self.picked.append(seats[0])
+            return [[len(self.picked), 1], bool(seats)]
+        if "e2e_submit-button" in script and "press(" in script:
+            if not self.picked:
+                return False
+            self.pressed.append(script)
+            self.index += 1
+            self.dom = self.load()
+            return True
+        return super().ask(script)
+
+
+def seat_shop(seat, extra, page="seat-map-standard"):
+    flow = [(SEAT_FLOW[0][0], page), SEAT_FLOW[1]]
+    pages = Seats(flow, REAL, ADVANCE)
+    pages.picked = []
+    pages.order = Order([ANA], 1800, ["07:15"], {"out": [extra]}, legs={"out": OUT}, seat=seat)
+    return pages
+
+
+@pytest.mark.parametrize("seat, extra, page, letters", [
+    ("ventana", SEAT_EXTRA, "seat-map-standard", "AE"), ("pasillo", SEAT_EXTRA, "seat-map-standard", "BD"),
+    ("ventana", XL_EXTRA, "seat-map-xl", "AE"), ("pasillo", XL_EXTRA, "seat-map-xl", "D")])
+def test_the_seat_has_the_wanted_place(seat, extra, page, letters):
+    pages = seat_shop(seat, extra, page)
+    done, said = play(Ouigo, pages)
+    assert pages.picked and pages.picked[0][-1] in letters
+    assert f"He elegido un asiento de {seat}." in said and pages.path == "/es-ES/basket"
+
+
+def test_without_a_place_the_user_chooses_the_seat():
+    pages = seat_shop(None, SEAT_EXTRA)
+    done, said = play(Ouigo, pages)
+    assert pages.picked == [] and any("Elige el asiento en Chrome" in line for line in said)
