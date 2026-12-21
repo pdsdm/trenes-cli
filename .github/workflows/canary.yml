@@ -5,6 +5,11 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  issues: write
+env:
+  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  GH_REPO: ${{ github.repository }}
+  RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
 jobs:
   canary:
     runs-on: ubuntu-latest
@@ -12,4 +17,26 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
-      - run: uv run python scripts/canary.py
+      - id: canary
+        run: uv run python scripts/canary.py
+        env:
+          CANARY_SUMMARY_FILE: ${{ runner.temp }}/canary-summary.md
+      - name: Close canary issue
+        if: success()
+        run: |
+          for number in $(gh issue list --label canary --state open --json number --jq '.[].number'); do
+            gh issue close "$number" --comment "El canary vuelve a pasar: $RUN_URL"
+          done
+      - name: Open or update canary issue
+        if: failure() && steps.canary.outcome == 'failure'
+        run: |
+          summary="$RUNNER_TEMP/canary-summary.md"
+          [ -f "$summary" ] || echo "El canary falló antes de escribir el resumen." > "$summary"
+          body="$(cat "$summary")"$'\n\n'"Ejecución: $RUN_URL"
+          gh label create canary --description "El canary de los operadores falla" --color D93F0B --force
+          number="$(gh issue list --label canary --state open --json number --jq '.[0].number // empty')"
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body "$body"
+          else
+            gh issue create --label canary --title "El canary falla: la web de un operador ha cambiado" --body "$body"
+          fi
