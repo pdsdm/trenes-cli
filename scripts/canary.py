@@ -41,10 +41,11 @@ def problem(result: SearchResult) -> str | None:
 
 def main() -> int:
     ouigo.browser = refuse_browser
-    day = date.today() + timedelta(days=DAYS_AHEAD)
+    ahead = date.today() + timedelta(days=DAYS_AHEAD)
     origin, destination = resolve("Madrid"), resolve("Barcelona")
     failures = []
     for index, (name, check) in enumerate((("Renfe", check_renfe), ("Ouigo", check_ouigo))):
+        day = max(ahead, renfe.FIRST_NEW_SHOP_DAY) if name == "Renfe" else ahead
         if index:
             time.sleep(PAUSE_SECONDS)
         try:
