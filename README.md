@@ -100,15 +100,30 @@ Consulta [cómo registrar una compra](docs/commands.md#comprar), los [descuentos
 
 ## Agentes de IA
 
-[`skills/trenes/SKILL.md`](skills/trenes/SKILL.md) enseña a un agente a usar la CLI. Para Claude Code, copia la carpeta en tus skills:
+Hay dos formas de dar la CLI a un agente: un plugin para Claude Code, o el servidor MCP para cualquier cliente.
+
+Plugin de Claude Code. Incluye la skill y el servidor MCP. Necesita [uv](https://docs.astral.sh/uv/):
+
+```sh
+claude plugin marketplace add pdsdm/trenes-cli
+claude plugin install trenes@trenes-cli
+```
+
+Servidor MCP para otros clientes (Claude Desktop, Cursor, VS Code…). Añade esto a su configuración:
+
+```json
+{"mcpServers": {"trenes": {"command": "uvx", "args": ["--from", "trenes[mcp] @ git+https://github.com/pdsdm/trenes-cli", "trenes", "mcp"]}}}
+```
+
+Si ya tienes `trenes` instalado con el extra `mcp`, usa `{"command": "trenes", "args": ["mcp"]}`. Más datos en [Servidor MCP](docs/commands.md#servidor-mcp).
+
+[`skills/trenes/SKILL.md`](skills/trenes/SKILL.md) enseña a un agente a usar la CLI sin MCP. Para copiarla a mano:
 
 ```sh
 git clone https://github.com/pdsdm/trenes-cli
 mkdir -p ~/.claude/skills
 cp -r trenes-cli/skills/trenes ~/.claude/skills/
 ```
-
-`trenes mcp` también ofrece la CLI como [servidor MCP](docs/commands.md#servidor-mcp). Instálalo con `uv tool install --with mcp git+https://github.com/pdsdm/trenes-cli`.
 
 Después pide, por ejemplo: «Busca trenes a Barcelona todos los viernes de febrero por menos de 250 €».
 
@@ -144,3 +159,5 @@ Partes del código vienen de [renfe-cli](https://github.com/luisgonzaleznf/renfe
 ## Licencia
 
 [MIT](LICENSE).
+
+mcp-name: io.github.pdsdm/trenes

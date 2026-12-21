@@ -213,11 +213,28 @@ La CLI apunta cada compra antes de abrir la web. No la abre otra vez hasta que d
 
 ## Servidor MCP
 
-`trenes mcp` inicia un servidor [MCP](https://modelcontextprotocol.io) por stdio. Necesita el extra `mcp`: `uv tool install --with mcp .` o `uv sync --extra mcp`. Sin él, el comando lo avisa. También se llama `trenes server`.
+`trenes mcp` inicia un servidor [MCP](https://modelcontextprotocol.io) por stdio. Necesita el extra `mcp`. Sin él, el comando lo avisa. También se llama `trenes server`.
+
+Plugin de Claude Code. Incluye la skill y el servidor. Necesita [uv](https://docs.astral.sh/uv/):
+
+```sh
+claude plugin marketplace add pdsdm/trenes-cli
+claude plugin install trenes@trenes-cli
+```
+
+Otros clientes. Añade esto a su configuración. `uvx` descarga y arranca el servidor:
+
+```json
+{"mcpServers": {"trenes": {"command": "uvx", "args": ["--from", "trenes[mcp] @ git+https://github.com/pdsdm/trenes-cli", "trenes", "mcp"]}}}
+```
+
+Con una instalación propia (`uv tool install --with mcp .` o `uv sync --extra mcp`):
 
 ```json
 {"mcpServers": {"trenes": {"command": "trenes", "args": ["mcp"]}}}
 ```
+
+Cuando el paquete esté en PyPI, `uvx --from 'trenes[mcp]' trenes mcp` bastará.
 
 Las herramientas de consulta no cambian nada y devuelven el mismo JSON que `--json`, con los importes en céntimos. Los errores llegan como error de la herramienta, con el mismo tipo y código que la CLI.
 
