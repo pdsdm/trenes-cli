@@ -12,7 +12,7 @@ REAL = "ouigo/real"
 LUIS = {**ANA, "name": "Luis", "surname": "Prueba Dos", "phone": "+34600000002"}
 OUT = Leg("06472", date(2027, 2, 9), "07:15", "09:16", "OUIGO Esencial")
 BACK = Leg("06553", date(2027, 2, 11), "14:57", "16:53", "OUIGO Esencial")
-ADVANCE = ("press(byId('e2e_contact-form_submit-button'))", "'CONFIRMAR'", "press(byId('e2e_validate-button'))",
+ADVANCE = ("press(contactNext())", "'CONFIRMAR'", "press(byId('e2e_validate-button'))",
            "book-now_button", "press(byId('e2e_login-invitation_guest-mode-button'))")
 ROUND_TRIP = [("/es-ES/contacts", "contacts"), ("/es-ES/options/outbound", "options-outbound"),
               ("/es-ES/options/inbound", "options-inbound"), ("/es-ES/basket", "basket"), ("/es-ES/payment", "payment")]
@@ -60,6 +60,16 @@ def test_round_trip_walks_to_the_payment_page():
     done, said = play(Ouigo, pages)
     assert done and pages.path == "/es-ES/payment"
     assert "El carrito está bien: 18,00 €." in " ".join(said).replace("\xa0", " ")
+    assert touched(pages) == []
+
+
+def test_the_contacts_page_without_the_old_id_is_passed_with_siguiente():
+    steps = [("/es-ES/contacts", "contacts-siguiente")] + ROUND_TRIP[1:]
+    pages = shop(steps, Order([ANA], 1800, ["07:15", "09:16", "14:57", "16:53"], legs={"out": OUT, "back": BACK}))
+    done, said = play(Ouigo, pages)
+    assert done and pages.path == "/es-ES/payment"
+    assert any("press(contactNext())" in s for s in pages.pressed)
+    assert "Tus datos ya están en la página y he rechazado la publicidad." in said
     assert touched(pages) == []
 
 

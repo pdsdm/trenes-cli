@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from trenes import checkout
-from trenes.checkout import Leg, Order, Ouigo, Renfe
+from trenes.checkout import OUIGO_CONTACT_NEXT, Leg, Order, Ouigo, Renfe
 
 PAGES = Path(__file__).parent.parent / "fixtures" / "checkout"
 PATH = "return location.pathname;"
@@ -18,7 +18,7 @@ LEG = Leg("03063", date(2027, 2, 9), "06:27", "09:50", "Básico")
 
 OUIGO = [("/es-ES/contacts", "contacts"), ("/es-ES/options/outbound", "options"),
          ("/es-ES/seat-map/outbound/0", "seat-map"), ("/es-ES/basket", "basket"), ("/es-ES/payment", "payment")]
-OUIGO_NEXT = ("press(byId('e2e_contact-form_submit-button'))", "'CONFIRMAR'", "press(byId('e2e_skip-button'))",
+OUIGO_NEXT = ("press(contactNext())", "'CONFIRMAR'", "press(byId('e2e_skip-button'))",
               "press(byId('e2e_validate-button'))")
 RENFE = [("/coext/search", "search"), ("/coext/search/results/outbound", "results"),
          ("/coext/search/customize-travel", "customize-travel"), ("/coext/search/review-and-pay", "review-and-pay")]
@@ -91,6 +91,9 @@ class Pages:
         for text in re.findall(r"toUpperCase\(\) === '([^']+)'", body):
             if not any(b["text"].upper() == text for b in self.dom.buttons()):
                 found.append(text)
+        if "contactNext()" in body and not (self.dom.has("data-testid", "e2e_contact-form_submit-button")
+                                            or any(b["text"].startswith(OUIGO_CONTACT_NEXT) for b in self.dom.buttons())):
+            found.append(OUIGO_CONTACT_NEXT)
         if "putPhone('" in body and not self.dom.has("id", "rfDropdownSearchDSId"):
             found.append("rfDropdownSearchDSId")
         return found

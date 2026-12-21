@@ -282,6 +282,10 @@ OUIGO_CONTACT_FIELDS = ("customer.firstName", "customer.lastName", "customer.ema
                         "customer.phoneNumber")
 OUIGO_CONTACT_SUBMIT = "e2e_contact-form_submit-button"
 OUIGO_GUEST = "e2e_login-invitation_guest-mode-button"
+OUIGO_CONTACT_NEXT = "Siguiente"
+HELPERS += f"""
+const contactNext = () => byId('{OUIGO_CONTACT_SUBMIT}') || [...(document.querySelector('main') || document.body).querySelectorAll('button')].find(b => (b.innerText || '').trim().startsWith('{OUIGO_CONTACT_NEXT}'));
+"""
 
 
 class Ouigo(Guide):
@@ -325,7 +329,8 @@ class Ouigo(Guide):
         self.say(f"He elegido la tarifa {leg.fare if leg else ''}.")
 
     def contacts(self) -> None:
-        self.wait(f"return !!byName('{OUIGO_CONTACT_FIELDS[0]}') && !!byId('{OUIGO_CONTACT_SUBMIT}');")
+        self.wait(f"return !!byName('{OUIGO_CONTACT_FIELDS[0]}') && !!contactNext();",
+                  own=f"return !!byName('{OUIGO_CONTACT_FIELDS[0]}') && !!byId('{OUIGO_CONTACT_SUBMIT}');")
         first = self.order.travellers[0]
         values = {"customer.firstName": first["name"], "customer.lastName": first["surname"],
                   "customer.email": first["email"], "customer.confirmEmail": first["email"],
@@ -361,7 +366,7 @@ class Ouigo(Guide):
     def accept(self) -> None:
         try:
             self.wait("return tick('terms.acknowledged', true) && byName('terms.acknowledged').checked;")
-            self.wait("return press(byId('e2e_contact-form_submit-button'));")
+            self.wait("return press(contactNext());")
             self.wait("return !location.pathname.includes('/contacts');")
         except ApiChangedError:
             self.say("Ouigo no ha aceptado los datos. Revísalos y pulsa CONFIRMAR en Chrome. Después sigo yo.")

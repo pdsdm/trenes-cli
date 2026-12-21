@@ -36,7 +36,7 @@ class Shop:
             self.bags += 1
         if "reduce(" in script and "press(" not in script:
             return self.bags
-        if "press(byId('e2e_contact-form_submit-button'))" in script or "CONFIRMAR" in script or "skip-button'));" in script and "flexibility" not in script or \
+        if "press(contactNext())" in script or "CONFIRMAR" in script or "skip-button'));" in script and "flexibility" not in script or \
                 "press(byId('e2e_validate-button'))" in script:
             self.paths.pop(0)
         return True
