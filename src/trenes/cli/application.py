@@ -7,7 +7,7 @@ import typer
 from rich.markup import escape
 
 from trenes import __version__
-from trenes.core.errors import TrenesError
+from trenes.core.errors import TrenesError, UsageError
 from trenes.storage import store
 
 from . import (
@@ -49,6 +49,18 @@ def interface(name: Annotated[Optional[str], typer.Argument(metavar="[PLAN]")] =
     tui.run(store.load_plan(name)["name"] if name else None)
 
 
+def mcp_server() -> None:
+    """Inicia el servidor MCP por stdio para agentes."""
+    try:
+        from trenes import mcp_server as server
+    except ModuleNotFoundError as error:
+        if not (error.name or "").startswith("mcp"):
+            raise
+        raise UsageError("Falta el paquete mcp. Instálalo con `uv tool install --with mcp .` "
+                         "o `uv sync --extra mcp`.") from None
+    server.serve()
+
+
 def version() -> None:
     """Escribe la versión."""
     print(__version__)
@@ -83,6 +95,7 @@ command("aconsejar", reports.give_advice, "advise")
 command("vigilar", alerts.watch_prices)
 command("calendario", plans.calendar_file)
 command("interfaz", interface)
+command("mcp", mcp_server, "server")
 command("version", version)
 
 

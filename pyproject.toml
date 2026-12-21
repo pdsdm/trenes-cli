@@ -18,6 +18,11 @@ dependencies = [
 [project.scripts]
 trenes = "trenes.cli:main"
 
+[project.optional-dependencies]
+mcp = [
+    "mcp>=2.4.0",
+]
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
