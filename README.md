@@ -106,7 +106,7 @@ Después pide, por ejemplo: «Busca trenes a Barcelona todos los viernes de febr
 - Un descuento por persona.
 - Una compra admite 9 viajeros.
 - Las condiciones de un operador pueden prohibir la búsqueda automática. Las [condiciones de Ouigo](https://www.ouigo.com/es/condiciones-generales-de-venta-ouigo) prohíben los robots que extraen contenido. Usa `--operadores renfe,iryo` para no consultar Ouigo.
-- Iryo bloquea tu conexión después de unas 16 consultas seguidas. La CLI hace como máximo 12 cada 30 minutos, entre todos los comandos. `comprar` no espera, pero sus consultas también cuentan. Si Iryo rechaza una consulta, la CLI espera 30 minutos.
+- Iryo usa una ventana de Chrome con su propio perfil (`~/.config/trenes/iryo-chrome`). La CLI carga la página una vez y después pide solo la búsqueda de cada día: un mes tarda unos 12 segundos. La ventana se minimiza cuando llega la primera respuesta. Si Iryo pide comprobar que eres una persona, la CLI te lo dice: marca tú la casilla en esa ventana. La CLI hace como máximo 300 consultas cada 30 minutos, entre todos los comandos. Si Iryo rechaza una consulta, la CLI espera 30 minutos.
 - `trenes tarifas` compara lo que incluye cada tarifa, pero no todas sus condiciones. Léelas en la web antes de pagar.
 
 ## Datos

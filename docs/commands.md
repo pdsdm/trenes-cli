@@ -110,7 +110,7 @@ trenes precios Madrid Barcelona --mes febrero --operadores renfe
 - `--dias viernes,domingo` consulta solo esos días de la semana. Hace menos consultas y termina antes.
 - `--detalle` muestra una línea por día, con el precio de cada operador y la hora de salida.
 - Sin precio, el día dice por qué: `sin plazas`, `sin trenes`, `fallo` o `sin consultar`. `≈` marca un precio calculado.
-- Consulta cada operador una vez por día y sentido. En Iryo busca 12 días y para. Repite el comando a partir de la hora que muestra, y sigue donde paró. Con `--completo` espera y sigue solo: un mes tarda alrededor de 1 hora. Ctrl+C para, y los precios quedan guardados. `--completo` también funciona en `plan` y `actualizar`. Son muchas consultas: lee antes los [límites](../README.md#límites). Con `--operadores renfe` consulta solo Renfe.
+- Consulta cada operador una vez por día y sentido. En Iryo, un mes tarda unos 12 segundos. Si llega al límite, para: repite el comando a partir de la hora que muestra, y sigue donde paró. Con `--completo` espera y sigue solo. Ctrl+C para, y los precios quedan guardados. `--completo` también funciona en `plan` y `actualizar`. Son muchas consultas: lee antes los [límites](../README.md#límites). Con `--operadores renfe` consulta solo Renfe.
 - `--iryo` abre las páginas de Iryo de cada día, en grupos de 8, para que las copies. Con `t` + Intro terminas antes. Lo que copias aquí, en `buscar --iryo` o en `trenes iryo` vale 12 horas para todas las búsquedas.
 - Si un operador rechaza una consulta, la CLI deja de preguntarle.
 - `trenes calendario` es otra cosa: guarda los trenes de un plan en un archivo `.ics`.
@@ -170,7 +170,7 @@ trenes comprar feb --viaje 1 --extras asiento-xl,cambios
 | Ouigo | Automáticos | Trenes, tarifa, viajeros, nombres y descuento |
 | Iryo | Automáticos, con Chrome y un límite. También puedes copiar la página | Ruta y fecha |
 
-Iryo puede bloquear la búsqueda automática en cualquier momento. Si falla o faltan precios, cópialos tú. `trenes iryo` abre a la vez todas las páginas del plan en tu navegador normal, en grupos de 8. En cada una, selecciona todo y copia (Cmd+A, Cmd+C), en cualquier orden. La CLI detecta cada copia y la asigna a su viaje por la fecha y el sentido. Con `--a-la-vez 1` abre las páginas de una en una. También puedes pegar el texto en la terminal o escribir un tren a mano.
+Iryo puede pedir que marques la casilla de «soy una persona» en la ventana de Chrome. La CLI te avisa y espera 3 minutos. Si falla o faltan precios, cópialos tú. `trenes iryo` abre a la vez todas las páginas del plan en tu navegador normal, en grupos de 8. En cada una, selecciona todo y copia (Cmd+A, Cmd+C), en cualquier orden. La CLI detecta cada copia y la asigna a su viaje por la fecha y el sentido. Con `--a-la-vez 1` abre las páginas de una en una. También puedes pegar el texto en la terminal o escribir un tren a mano.
 
 Renfe usa dos webs: la antigua hasta el 24 de enero de 2027 y la nueva desde el 25. Una ida y vuelta que cruza esa fecha necesita dos compras.
 
