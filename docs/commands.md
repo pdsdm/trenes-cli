@@ -56,7 +56,7 @@ trenes marcar feb --viaje 1 --estado pagado --localizador ABC123
 - `--max` es por persona y trayecto, con el descuento incluido. Cuenta adultos y niños. `editar` no acepta un tren más caro sin `--sin-maximo`. Esa opción solo quita el límite de precio.
 - `--prefiere` es `mejor`, `precio`, `rapido`, `primero` o `ultimo`. `mejor` suma al precio 12 € por hora de viaje y 10 € por transbordo, por persona, y 3 € por cada pago.
 - `--directo` muestra solo trenes sin transbordo.
-- `buscar` oculta una conexión si otro tren es mejor en hora, precio y transbordos. `--todo` la muestra. `--abrir iryo` abre la web del operador. `--iryo` la abre y lee el precio cuando copias la página.
+- `buscar` oculta una conexión si otro tren es mejor en hora, precio y transbordos. `--todo` la muestra. `--abrir iryo` abre la web del operador. `--iryo` la abre y lee el precio cuando copias la página. Marca "más barato" y "más rápido" en un solo tren, y solo si los trenes se diferencian.
 - `buscar` y `plan` guardan los precios de Renfe y Ouigo durante 15 minutos, igual que `precios`. Los de Iryo se guardan 12 horas. Si repites la misma búsqueda, la CLI usa esos precios y muestra la hora de la consulta. Con `--actualizar` consulta otra vez. `trenes actualizar`, `vigilar` y `comprar` siempre consultan otra vez. En Iryo, `actualizar` y `vigilar` usan el precio guardado si llegan al [límite](../README.md#límites).
 - `--tiempos` muestra el número de consultas y lo que tardan.
 - Los totales son para todos los viajeros.
