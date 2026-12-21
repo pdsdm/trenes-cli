@@ -138,6 +138,9 @@ def can_guide(plan: dict, trip: dict, booking: dict) -> bool:
     if booking["operator"] == "ouigo":
         return True
     trains = list(trains_of(trip, booking).values())
+    if booking["operator"] == "iryo":
+        return (len(trains) == 1 and plan["adults"] == 1 and not trains[0].changes
+                and not any(discounts.cards_of(plan)))
     return (booking["operator"] == "renfe" and len(trains) == 1 and plan["adults"] == 1
             and not trains[0].changes
             and trains[0].leaves.date() >= renfe.FIRST_NEW_SHOP_DAY)

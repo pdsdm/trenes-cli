@@ -1,0 +1,95 @@
+import json
+import shutil
+import subprocess
+from datetime import date
+
+import pytest
+
+from trenes import checkout
+
+
+class Page:
+    def __init__(self, paths, total="36,45 €", wrong=()):
+        self.paths, self.total, self.wrong, self.scripts = list(paths), total, list(wrong), []
+
+    def ask(self, script):
+        if script == "return location.pathname;":
+            return self.paths[0]
+        self.scripts.append(script)
+        if "document.title" in script:
+            return False
+        if "priceNumber" in script:
+            return self.total
+        if "filter(([id, value]) => !put(id, value))" in script:
+            return self.wrong
+        if "next().click()" in script or "card.parentElement" in script:
+            self.paths.pop(0)
+        if "location.pathname.endsWith" in script and "return !" in script:
+            return True
+        return True
+
+
+def order(document="12345678Z", fare="Inicial", extras=None):
+    person = {"name": "Ana", "surname": "Prueba Ejemplo", "email": "ana@example.com", "phone": "600000000",
+              "document_type": "dni", "document": document}
+    return checkout.Order([person], 3645, ["06:09"], {"out": extras} if extras else {},
+                          legs={"out": checkout.Leg("iryo", date(2027, 2, 5), "06:09", "09:25", fare)})
+
+
+def run(page, made):
+    said = []
+    clock = iter(range(0, 10_000, 1))
+    done = checkout.Iryo(page, made, said.append, sleep=lambda s: None, clock=lambda: next(clock)).run()
+    return done, said
+
+
+FLOW = ["/es/booking/travels", "/es/booking/addons", "/es/booking/passengers", "/es/booking/seats",
+        "/es/booking/payment"]
+
+
+def test_iryo_goes_from_the_train_to_the_payment_page():
+    page = Page(FLOW)
+    done, said = run(page, order())
+    assert done and page.paths == ["/es/booking/payment"]
+    assert said[0] == "He elegido el tren de las 06:09 con la tarifa Inicial."
+    assert said[-1].startswith("Ya estás en el pago de Iryo")
+    assert any('_PT_FLEX2-' in s and '-06:09' in s for s in page.scripts)
+    assert any('"ilsa-purchaser-documentNumber": "12345678Z"' in s for s in page.scripts)
+    assert not any("ATENCIÓN" in s for s in said)
+
+
+def test_iryo_picks_the_column_of_the_fare():
+    page = Page(FLOW)
+    run(page, order(fare="Infinita Bistró"))
+    assert any("_PI_GRFLEX2-" in s for s in page.scripts)
+    assert any(json.dumps("INFINITA BISTRÓ") in s for s in page.scripts)
+
+
+def test_iryo_without_a_document_stops_at_the_passengers():
+    page = Page(FLOW)
+    done, said = run(page, order(document=None))
+    assert not done and page.paths[0] == "/es/booking/passengers"
+    assert "Escribe en Chrome el tipo y el número de documento del comprador." in said
+    assert not any("documentNumber" in s for s in page.scripts)
+
+
+def test_iryo_warns_when_the_total_is_different():
+    _, said = run(Page(FLOW, total="40,00 €"), order())
+    assert any(s.replace("\xa0", " ").startswith("ATENCIÓN: la página suma 40,00 €") for s in said)
+
+
+def test_iryo_extras_are_left_to_the_user():
+    page = Page(FLOW)
+    done, said = run(page, order(extras=[{"name": "Mascota", "covers": ["mascota"]}]))
+    assert not done and page.paths[0] == "/es/booking/addons"
+    assert "Añade en Chrome: Mascota. Después pulsa CONTINUAR y sigo yo." in said
+
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node is not installed")
+def test_iryo_scripts_are_valid_javascript_with_the_shared_helpers():
+    page = Page(FLOW)
+    run(page, order())
+    for script in page.scripts:
+        code = "(async () => {" + checkout.HELPERS + script + "})"
+        assert subprocess.run(["node", "--check", "-"], input=code, capture_output=True, text=True).returncode == 0

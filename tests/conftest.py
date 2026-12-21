@@ -58,7 +58,9 @@ def market(monkeypatch, train):
                              [train("renfe", days[d], "18:00", "21:00", 6000)] if state["renfe"] == "ok" else [],
                              None if state["renfe"] == "ok" else "refused"),
                 SearchResult("ouigo", days[d], "ok", [train("ouigo", days[d], "19:00", "22:00", state["back" if r.origin.code == "BARCE" else d])]),
-                SearchResult("iryo", days[d], "not_checked")) if x.operator in operators] if days[d] else []
+                SearchResult("iryo", days[d], "ok", [train("iryo", days[d], "06:09", "09:25", 3645)])
+                if state.get("iryo") else SearchResult("iryo", days[d], "not_checked"))
+                if x.operator in operators] if days[d] else []
                 for d in ("out", "back")})
         return found
 

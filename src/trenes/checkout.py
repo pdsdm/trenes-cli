@@ -54,8 +54,9 @@ class Page(Protocol):
 
 
 class Window:
-    def __init__(self, headless: bool = False):
+    def __init__(self, headless: bool = False, profile: str = "chrome"):
         self._headless = headless
+        self._profile = profile
         self._driver = None
         self._tab = None
         self._loop = asyncio.new_event_loop()
@@ -68,7 +69,7 @@ class Window:
     async def _open(self, url: str) -> None:
         import zendriver
 
-        folder = store.home() / "chrome"
+        folder = store.home() / self._profile
         folder.mkdir(parents=True, exist_ok=True, mode=0o700)
         self._driver = await zendriver.start(headless=self._headless, user_data_dir=str(folder), lang="es-ES",
                                              browser_args=list(COVERED))
@@ -646,4 +647,133 @@ class Renfe(Guide):
         self.say("Los datos del viajero y del comprador ya están en la página.")
 
 
-GUIDES: dict[str, type[Guide]] = {"ouigo": Ouigo, "renfe": Renfe}
+IRYO_PRODUCTS = (("infinita bistro", "PI_GRFLEX2"), ("infinita", "PS_CFFLEX2"), ("", "PT_FLEX2"))
+HUMAN_SECONDS = 180
+IRYO = """
+const qa = value => document.querySelector(`[data-qa="${value}"]`);
+const seen = e => !!e && e.getClientRects().length > 0;
+const put = (id, value) => {
+  const e = document.getElementById(id);
+  if (!e) return false;
+  e.focus();
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, value);
+  for (const kind of ['input', 'change']) e.dispatchEvent(new Event(kind, {bubbles: true}));
+  e.blur();
+  return e.value === value;
+};
+const next = () => [...document.querySelectorAll('button')].filter(b => seen(b) && /^CONTINUAR$/i.test(b.innerText.trim())).at(-1);
+const rest = ms => new Promise(done => setTimeout(done, ms));
+const reject = [...document.querySelectorAll('button')].find(b => seen(b) && b.innerText.trim() === 'RECHAZAR TODAS');
+if (reject) reject.click();
+"""
+
+
+class Iryo(Guide):
+    @property
+    def leg(self) -> Leg:
+        return self.order.legs["out"]
+
+    def ask(self, script: str) -> Any:
+        return self.page.ask(IRYO + script)
+
+    def until(self, script: str, seconds: float = PAGE_SECONDS) -> Any:
+        return self.wait(IRYO + script, seconds)
+
+    def handle(self, path: str) -> None:
+        step = path.rstrip("/").rsplit("/", 1)[-1]
+        if step == "travels":
+            self.travels()
+        elif step == "addons":
+            self.addons()
+        elif step == "passengers":
+            self.passengers()
+        elif "seat" in step:
+            self.seats()
+
+    def travels(self) -> None:
+        if self.ask("return /just a moment|un momento/i.test(document.title);"):
+            self.say("Iryo pide comprobar que eres una persona. Marca la casilla en Chrome.")
+            self.until("return !/just a moment|un momento/i.test(document.title);", HUMAN_SECONDS)
+        leaves = self.leg.leaves
+        plain = normalise(self.leg.fare)
+        product = next(code for words, code in IRYO_PRODUCTS if plain.startswith(words))
+        cell = f"[data-qa^=\"select-travel-outSchedule-cell\"][data-qa*=\"_{product}-\"][data-qa$=\"-{leaves}\"]"
+        self.until(f"return !!document.querySelector({json.dumps(cell)});")
+        self.ask(f"document.querySelector({json.dumps(cell)}).querySelector('.ilsa-schedule__bundle--selectable, div')"
+                 ".click(); return true;")
+        name = self.leg.fare.upper()
+        self.until(f"""
+            if (!location.pathname.endsWith('/travels')) return true;
+            const cards = [...document.querySelectorAll('[data-qa^="ilsa-travel-type-picker_"][data-qa$="-{leaves}"]')];
+            if (!cards.length) return false;
+            const label = c => (c.closest('article')?.textContent || '').replace(/\\s+/g, ' ').trim().toUpperCase();
+            const name = {json.dumps(name)};
+            const card = cards.find(c => label(c).startsWith(name) && !/^ ?[A-ZÁÉÍÓÚÑ]/.test(label(c).slice(name.length)))
+              || cards[0];
+            card.parentElement.querySelector('button').click();
+            return true;""")
+        self.until("return !location.pathname.endsWith('/travels');")
+        self.say(f"He elegido el tren de las {leaves} con la tarifa {self.leg.fare}.")
+
+    def addons(self) -> None:
+        if self.order.extras.get("out"):
+            names = ", ".join(e["name"] for e in self.order.extras["out"])
+            self.say(f"Añade en Chrome: {names}. Después pulsa CONTINUAR y sigo yo.")
+            return
+        self.until("return !!next();")
+        self.ask("next().click(); return true;")
+        self.say("Sin extras: he pulsado CONTINUAR.")
+
+    def passengers(self) -> None:
+        person = self.order.travellers[0]
+        first, second = surnames(person["surname"])
+        values = {"ilsa-purchaser-name": person["name"], "ilsa-purchaser-firstSurname": first,
+                  "ilsa-purchaser-secSurname": second, "ilsa-purchaser-phoneNumber-input": person["phone"],
+                  "ilsa-purchaser-email": person["email"], "ilsa-purchaser-emailConfirmation": person["email"]}
+        document = person.get("document") if person.get("document_type") == "dni" else None
+        if document:
+            values["ilsa-purchaser-documentNumber"] = document
+        self.until("return !!document.getElementById('ilsa-purchaser-email') && !!next();")
+        wrong = self.ask(f"""
+            const wrong = Object.entries({json.dumps(values)}).filter(([id, value]) => !put(id, value)).map(([id]) => id);
+            qa('ilsa-passenger-who-travels-PUR')?.click();
+            await rest(800);
+            const terms = document.getElementById('ilsa-purchaser-terms-and-policy');
+            if (terms && !terms.checked) terms.click();
+            document.getElementById('ilsa-passenger-radio-special-requests-no-1')?.click();
+            await rest(300);
+            if (!terms || !terms.checked) wrong.push('terms');
+            return wrong;""")
+        total = self.total()
+        if total != self.order.total_cents:
+            self.say(f"ATENCIÓN: la página suma {euros(total)} y esperaba {euros(self.order.total_cents)}. "
+                     "Revísalo antes de pagar.")
+        if wrong or not document:
+            if not document:
+                self.say("Escribe en Chrome el tipo y el número de documento del comprador.")
+            self.say("Revisa los datos y pulsa CONTINUAR en Chrome. Después sigo yo.")
+            return
+        self.say("He rellenado tus datos y he aceptado las condiciones de Iryo.")
+        self.ask("next().click(); return true;")
+        try:
+            self.until("return !location.pathname.endsWith('/passengers');")
+        except ApiChangedError:
+            self.say("Iryo no ha aceptado los datos. Revísalos y pulsa CONTINUAR en Chrome. Después sigo yo.")
+
+    def total(self) -> int | None:
+        text = self.ask("return document.querySelector('.ilsa-travel-summary__priceNumber')?.innerText || '';")
+        found = isinstance(text, str) and re.search(r"(\d[\d.]*)\s*,\s*(\d{2})", text)
+        return int(found[1].replace(".", "")) * 100 + int(found[2]) if found else None
+
+    def seats(self) -> None:
+        self.until("return !!next();")
+        self.ask("next().click(); return true;")
+        self.say("Sin elegir asiento: Iryo te da uno gratis. He pulsado CONTINUAR.")
+
+    def payment(self) -> bool:
+        self.say("Ya estás en el pago de Iryo. Elige cómo pagar y paga tú en Chrome.")
+        return True
+
+
+GUIDES: dict[str, type[Guide]] = {"ouigo": Ouigo, "renfe": Renfe, "iryo": Iryo}
+PROFILES = {"iryo": "iryo-chrome"}

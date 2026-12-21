@@ -24,8 +24,10 @@ STATE_INPUT = {"pagado": "paid", "fallido": "failed", "dudoso": "unknown", "paid
                "unknown": "unknown"}
 TERMS = {"ouigo": "https://www.ouigo.com/es/condiciones-generales-de-venta-ouigo",
          "renfe": "Condiciones Generales de Viajeros, Condiciones Generales de la Venta y Política de privacidad "
-                  "(están en renfe.com)"}
-CONTACT = {"ouigo": ("email", "phone"), "renfe": ("email", "phone", "document_type", "document")}
+                  "(están en renfe.com)",
+         "iryo": "Condiciones generales de contratación y Política de privacidad (están en iryo.eu)"}
+CONTACT = {"ouigo": ("email", "phone"), "renfe": ("email", "phone", "document_type", "document"),
+           "iryo": ("email", "phone", "document_type", "document")}
 
 
 def buy(name: PlanName, trip: OneTrip = None,
@@ -174,7 +176,7 @@ def contact_ready(doc: Plan, operator: str) -> bool:
 
 
 def guide(url: str, operator: str, order: checkout.Order) -> checkout.Window | None:
-    window = checkout.Window()
+    window = checkout.Window(profile=checkout.PROFILES.get(operator, "chrome"))
     try:
         out.print(f"Abro Chrome y relleno la web de {operator.capitalize()}. No cierres la ventana.")
         window.open(url)

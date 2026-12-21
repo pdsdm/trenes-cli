@@ -94,3 +94,30 @@ def test_renfe_return_trip_opens_the_link(guided):
 def test_unknown_seat_is_rejected(guided):
     with pytest.raises(UsageError, match="ventana o pasillo"):
         call("comprar", "feb", "--asiento", "techo")
+
+
+def iryo_plan(market):
+    market["iryo"] = True
+    call("plan", "Madrid", "Barcelona", "--ida", "vie", "--mes", "febrero", "--nombre", "feb", "--operadores", "iryo",
+         "--para", "ana", "--reemplazar")
+
+
+def test_iryo_is_guided_in_its_own_chrome_profile(guided, market, monkeypatch):
+    profiles = []
+    real = checkout.Window.__init__
+    monkeypatch.setattr(checkout.Window, "__init__",
+                        lambda self, headless=False, profile="chrome": (profiles.append(profile),
+                                                                       real(self, headless, profile))[1])
+    iryo_plan(market)
+    result = call("comprar", "feb", "--viaje", "1", input="s\nana@example.com\n600000000\ndni\n00000000T\nn\n")
+    assert "Iryo pide el email, el teléfono y el documento" in flat(result)
+    assert "acepto por ti las condiciones de Iryo" in flat(result)
+    (order,) = guided["orders"]
+    assert order.legs["out"].service and profiles == ["iryo-chrome"] and guided["opened"] == []
+
+
+def test_iryo_with_a_family_discount_opens_the_link(guided, market):
+    call("personas", "añadir", "ana", "--nombre", "Ana", "--apellidos", "Dos", "--descuento", "familia-general")
+    iryo_plan(market)
+    call("comprar", "feb", "--viaje", "1", input="s\nn\n")
+    assert guided["orders"] == [] and len(guided["opened"]) == 1
