@@ -142,6 +142,11 @@ def kids_step(plan: Plan) -> list[str]:
     return [f"Añade {kids_text(children, babies)}."] if children or babies else []
 
 
+def _iryo_cards(plan: Plan) -> bool:
+    cards = {card for card in discounts.cards_of(plan) if card}
+    return len(cards) <= 1 and cards <= set(iryo.CARD_CODES)
+
+
 def can_guide(plan: Plan, trip: Trip, booking: Booking) -> bool:
     kids = plan.get("children", 0) + plan.get("babies", 0)
     if kids and (booking["operator"] != "ouigo" or len(plan.get("kid_people", [])) != kids):
@@ -152,7 +157,7 @@ def can_guide(plan: Plan, trip: Trip, booking: Booking) -> bool:
         return True
     trains = cast(list[Train], list(trains_of(trip, booking).values()))
     if booking["operator"] == "iryo":
-        return not any(t.changes for t in trains) and not any(discounts.cards_of(plan))
+        return not any(t.changes for t in trains) and _iryo_cards(plan)
     return (booking["operator"] == "renfe" and not any(t.changes for t in trains)
             and all(t.leaves.date() >= renfe.FIRST_NEW_SHOP_DAY for t in trains))
 
@@ -190,7 +195,8 @@ def order(plan: Plan, trip: Trip, booking: Booking, seat: str | None = None) -> 
                  {d: c["extras"] for d, c in choice.items()},
                  any((card := discounts.CARDS.get(c or "")) and card.ouigo for c in cards), legs, seat,
                  renfe_card(plan) if booking["operator"] == "renfe" else None,
-                 renfe_cards(plan) if booking["operator"] == "renfe" else [],
+                 renfe_cards(plan) if booking["operator"] == "renfe"
+                 else [c if c in iryo.CARD_CODES else None for c in cards] if booking["operator"] == "iryo" else [],
                  kids_of(plan, people, trains) if booking["operator"] == "ouigo" else [])
 
 
@@ -217,7 +223,7 @@ def link(plan: Plan, trip: Trip, booking: Booking, with_names: bool = True) -> t
         return url, ["El enlace ya elige los trenes y la tarifa.", *extra, *cards, *kids_step(plan),
                      "Revisa la página antes de pagar."]
     if operator == "iryo":
-        return iryo.link(origin, destination, day, plan["adults"], back), [
+        return iryo.link(origin, destination, day, plan["adults"], back, discounts.cards_of(plan)), [
             *cards, *kids_step(plan), "Comprueba el precio y elige el tren en la página.", *extra]
     url, steps = renfe.link(origin, destination, day, back)
     if plan["adults"] > 1:

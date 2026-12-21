@@ -128,9 +128,23 @@ def test_iryo_round_trip_is_one_guided_purchase(guided, market):
     assert guided["urls"][0].count("%22direction%22") == 2 and guided["opened"] == []
 
 
-def test_iryo_with_a_family_discount_opens_the_link(guided, market):
+def test_iryo_with_a_family_discount_is_guided(guided, market):
     call("personas", "añadir", "ana", "--nombre", "Ana", "--apellidos", "Dos", "--descuento", "familia-general")
     iryo_plan(market)
+    result = call("comprar", "feb", "--viaje", "1",
+                  input="s\nMadrid\n12345678\nana@example.com\n600000000\ndni\n00000000T\nn\n")
+    assert "Iryo pide los datos de familia numerosa de Ana" in flat(result)
+    (order,) = guided["orders"]
+    assert order.discounts == ["familia-general"] and order.travellers[0]["card_number"] == "12345678"
+    assert "discountCards%22:%5B%7B%22code%22:%22FAM%22" in guided["urls"][0] and guided["opened"] == []
+
+
+def test_iryo_with_two_kinds_of_family_discount_opens_the_link(guided, market):
+    call("personas", "añadir", "ana", "--nombre", "Ana", "--apellidos", "Dos", "--descuento", "familia-general")
+    call("personas", "añadir", "luis", "--nombre", "Luis", "--apellidos", "Tres", "--descuento", "familia-especial")
+    market["iryo"] = True
+    call("plan", "Madrid", "Barcelona", "--ida", "vie", "--mes", "febrero", "--nombre", "feb", "--operadores", "iryo",
+         "--para", "ana,luis", "--reemplazar")
     call("comprar", "feb", "--viaje", "1", input="s\nn\n")
     assert guided["orders"] == [] and len(guided["opened"]) == 1
 

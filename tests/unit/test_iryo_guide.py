@@ -166,3 +166,24 @@ def test_iryo_lists_the_extras_of_both_ways_once():
     made.extras["back"] = [{"name": "Mascota", "covers": ["mascota"]}]
     done, said = run(Page(FLOW), made)
     assert not done and "Añade en Chrome: Mascota. Después pulsa CONTINUAR y sigo yo." in said
+
+
+def test_iryo_asks_for_the_family_data_that_is_missing():
+    made = order()
+    made.discounts = ["familia-especial"]
+    page = Page(FLOW)
+    done, said = run(page, made)
+    assert not done and page.paths[0] == "/es/booking/passengers"
+    assert "Escribe en Chrome el carné de familia numerosa de: Ana." in said
+
+
+def test_iryo_sends_the_special_family_card_with_its_code():
+    made = order()
+    made.discounts = ["familia-especial"]
+    made.travellers[0].update(card_number="55667788", region="Asturias", birth="1985-01-01")
+    page = Page(FLOW)
+    done, said = run(page, made)
+    assert done
+    fill = next(s for s in page.scripts if "FAMSdiscountCardId" in s)
+    assert '"ilsa-passenger-0-FAMSdiscountCardId": "55667788"' in fill
+    assert '"label": "Principado de Asturias"' in fill

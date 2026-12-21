@@ -2,6 +2,7 @@ import json
 import re
 import subprocess
 import sys
+from collections.abc import Sequence
 from datetime import date, datetime, time, timedelta, timezone
 from typing import cast
 from urllib.parse import quote
@@ -41,17 +42,25 @@ EXTRAS = {
 API = "api.iryo.eu/b2c/availability/search"
 
 
-def link(origin: Station, destination: Station, day: date, adults: int = 1, back: date | None = None) -> str:
+CARD_CODES = {"familia-general": "FAM", "familia-especial": "FAMS"}
+
+
+def link(origin: Station, destination: Station, day: date, adults: int = 1, back: date | None = None,
+         cards: Sequence[str | None] = ()) -> str:
     def encode(value: object) -> str:
         return quote(json.dumps(value, separators=(",", ":")), safe=":,")
 
     a, b = origin.code_for("iryo"), destination.code_for("iryo")
-    passengers = [{"type": "AD", "discountCards": [], "id": f"passenger_{n}"} for n in range(1, adults + 1)]
+    codes = [CARD_CODES.get(cards[n] or "") if n < len(cards) else None for n in range(adults)]
+    passengers = [{"type": "AD", "discountCards": [{"code": code}] if code else [], "id": f"passenger_{n}"}
+                  for n, code in enumerate(codes, 1)]
+    first = next((code for code in codes if code), None)
+    discount = f"{first}&applyAllPassengers=false" if first else "%5B%5D"
     travels = [{"origin": a, "destination": b, "direction": "outbound", "departure": day.isoformat()}]
     if back:
         travels.append({"origin": b, "destination": a, "direction": "inbound", "departure": back.isoformat()})
     return (f"{BASE}?passengers={encode(passengers)}&origin={encode({'uicStationCode': a, 'uicCountryCode': '71'})}"
-            f"&destination={encode({'uicStationCode': b, 'uicCountryCode': '71'})}&discount=%5B%5D"
+            f"&destination={encode({'uicStationCode': b, 'uicCountryCode': '71'})}&discount={discount}"
             f"&payWithPoints=false&currency=&travels={encode(travels)}&tripDirection=outbound"
             f"&tripIntention=forLeisure&passengerHSelected=false&client={CLIENT}")
 

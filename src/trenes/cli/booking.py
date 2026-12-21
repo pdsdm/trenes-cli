@@ -189,6 +189,13 @@ def contact_ready(doc: Plan, operator: str) -> bool:
                 out.print(f"Ouigo pide el documento y los datos de familia numerosa de {escape(data[other]['name'])}.")
                 data[other] = ask_missing(data[other], fields)
                 store.save_people(data)
+    if operator == "iryo":
+        for other, card in zip(doc["people"], discounts.cards_of(doc)):
+            family = ("region", "card_number")
+            if card in discounts.FAMILY and any(f.key in family for f in people.missing(data[other])):
+                out.print(f"Iryo pide los datos de familia numerosa de {escape(data[other]['name'])}.")
+                data[other] = ask_missing(data[other], family)
+                store.save_people(data)
     if operator in ("renfe", "iryo"):
         for other in doc["people"][1:]:
             needed = ("document_type", "document")

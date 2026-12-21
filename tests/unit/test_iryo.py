@@ -93,3 +93,13 @@ def test_iryo_link_adds_the_return_leg():
     assert "inbound" not in one
     assert both.count("%22direction%22:%22inbound%22") == 1 and "%22departure%22:%222027-02-11%22" in both
     assert both.startswith(one.split("&origin")[0])
+
+
+def test_iryo_link_carries_the_family_card_of_each_adult():
+    a, b = resolve("Madrid"), resolve("Valencia")
+    one = iryo.link(a, b, date(2027, 2, 9), 2, None, ["familia-general", None])
+    assert "%22discountCards%22:%5B%7B%22code%22:%22FAM%22%7D%5D" in one
+    assert "&discount=FAM&applyAllPassengers=false" in one
+    special = iryo.link(a, b, date(2027, 2, 9), 1, None, ["familia-especial"])
+    assert "%22code%22:%22FAMS%22" in special and "&discount=FAMS&" in special
+    assert "&discount=%5B%5D" in iryo.link(a, b, date(2027, 2, 9), 1, None, [None])

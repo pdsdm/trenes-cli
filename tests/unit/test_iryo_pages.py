@@ -70,6 +70,9 @@ class Pages:
         for name in re.findall(r'"((?:ilsa|input)-[\w-]+)": ', body):
             if not self.dom.has("id", name):
                 found.append(name)
+        for name in re.findall(r'"id": "([^"]+)", "label"', body):
+            if not self.dom.has("data-qa", f"{name}-button"):
+                found.append(name)
         for name in re.findall(r"qa\('([^']+)'\)", body):
             if not self.dom.has("data-qa", name):
                 found.append(name)
@@ -110,15 +113,15 @@ class Pages:
         return True
 
 
-def play(pages, travellers=(ANA,), cents=1810, legs=None):
+def play(pages, travellers=(ANA,), cents=1810, legs=None, discounts=()):
     said, clock = [], iter(range(10**6))
-    order = Order(list(travellers), cents, [], legs=legs or {"out": LEG})
+    order = Order(list(travellers), cents, [], legs=legs or {"out": LEG}, discounts=list(discounts))
     done = Iryo(pages, order, said.append, lambda seconds: None, lambda: next(clock)).run()
     return done, said
 
 
 def test_every_iryo_fixture_is_used():
-    used = {name for _, name in STEPS} | {"passengers-2", "picker-back", "seating-round", "payment-round"}
+    used = {name for _, name in STEPS} | {"passengers-2", "picker-back", "seating-round", "payment-round", "passengers-family"}
     assert used == {path.stem for path in FOLDER.glob("*.html")}
 
 
@@ -146,6 +149,18 @@ def test_iryo_picks_the_outbound_and_the_return_train():
     done, said = play(pages, cents=3625, legs={"out": LEG, "back": back})
     assert done and pages.problems == [] and pages.path == "/es/booking/payment"
     assert any("select-travel-inSchedule-cell" in script and "-16:12" in script for script in pages.scripts)
+
+
+def test_iryo_fills_the_family_card_and_the_region_of_each_traveller():
+    pages = Pages([*STEPS[:3], ("/es/booking/passengers", "passengers-family"), *STEPS[4:]])
+    people = [{**ANA, "card_number": "12345678", "region": "Madrid", "birth": "1985-01-01"},
+              {**LUIS, "card_number": "87654321", "region": "Cataluña"}]
+    done, said = play(pages, people, 2896, discounts=["familia-general", "familia-general"])
+    assert done and pages.problems == []
+    fill = next(script for script in pages.scripts if "ilsa-passenger-1-FAMdiscountCardId" in script)
+    assert '"ilsa-passenger-0-FAMdiscountCardId": "12345678"' in fill
+    assert '"ilsa-passenger-0-birthDate": "01/01/1985"' in fill
+    assert '"label": "Comunidad de Madrid"' in fill and f'"label": {json.dumps("Cataluña")}' in fill
 
 
 @pytest.mark.parametrize("step, old, new", [

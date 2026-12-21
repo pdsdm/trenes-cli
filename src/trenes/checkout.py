@@ -13,6 +13,7 @@ from trenes.core.errors import ApiChangedError, TrenesError, UpstreamError
 from trenes.core.models import euros
 from trenes.core.schedule import MONTHS
 from trenes.core.stations import normalise
+from trenes.operators.iryo import CARD_CODES as IRYO_CARDS
 from trenes.storage import store
 
 if TYPE_CHECKING:
@@ -853,6 +854,8 @@ class Renfe(Guide):
         self.say("Los datos del viajero y del comprador ya están en la página.")
 
 
+IRYO_REGIONS = {"Asturias": "Principado de Asturias", "Baleares": "Islas Baleares", "Canarias": "Islas Canarias",
+                "Madrid": "Comunidad de Madrid", "Murcia": "Región de Murcia", "Navarra": "Comunidad Foral Navarra"}
 IRYO_PRODUCTS = (("infinita bistro", "PI_GRFLEX2"), ("infinita", "PS_CFFLEX2"), ("", "PT_FLEX2"))
 HUMAN_SECONDS = 180
 IRYO = """
@@ -869,6 +872,17 @@ const put = (id, value) => {
 };
 const next = () => [...document.querySelectorAll('button')].filter(b => seen(b) && /^(CONTINUAR|IR A PAGO)$/i.test(b.innerText.trim())).at(-1);
 const rest = ms => new Promise(done => setTimeout(done, ms));
+const choose = async (id, label) => {
+  const button = qa(id + '-button');
+  if (!button) return false;
+  button.click();
+  await rest(500);
+  const option = [...document.querySelectorAll(`[data-qa="${id}-menu"] [role="option"]`)].find(o => o.innerText.trim() === label);
+  if (!option) return false;
+  option.click();
+  await rest(300);
+  return (document.getElementById('input-' + id)?.value || button.innerText).includes(label);
+};
 const reject = [...document.querySelectorAll('button')].find(b => seen(b) && b.innerText.trim() === 'RECHAZAR TODAS');
 if (reject) reject.click();
 """
@@ -949,7 +963,7 @@ class Iryo(Guide):
         values = {"ilsa-purchaser-name": person["name"], "ilsa-purchaser-firstSurname": first,
                   "ilsa-purchaser-secSurname": second, "ilsa-purchaser-phoneNumber-input": person["phone"],
                   "ilsa-purchaser-email": person["email"], "ilsa-purchaser-emailConfirmation": person["email"]}
-        without = []
+        without, without_card = [], []
         for index, traveller in enumerate(self.order.travellers):
             document = traveller.get("document") if traveller.get("document_type") == "dni" else None
             prefix = "ilsa-purchaser-" if index == 0 else f"ilsa-passenger-{index}-"
@@ -961,6 +975,21 @@ class Iryo(Guide):
                 one, two = surnames(traveller["surname"])
                 values.update({f"{prefix}name": traveller["name"], f"{prefix}firstSurname": one,
                                f"{prefix}secSurname": two})
+        family: list[dict] = []
+        for index, card in enumerate(self.order.discounts):
+            if card not in IRYO_CARDS:
+                continue
+            traveller = self.order.travellers[index]
+            code = IRYO_CARDS[card]
+            number, region = traveller.get("card_number"), traveller.get("region")
+            if not (number and region):
+                without_card.append(traveller["name"])
+                continue
+            values[f"ilsa-passenger-{index}-{code}discountCardId"] = number
+            if traveller.get("birth"):
+                born = date.fromisoformat(traveller["birth"])
+                values[f"ilsa-passenger-{index}-birthDate"] = f"{born:%d/%m/%Y}"
+            family.append({"id": f"ilsa-passenger-{index}-{code}provinceCode", "label": IRYO_REGIONS.get(region, region)})
         self.until("return !!document.getElementById('ilsa-purchaser-email') && !!next();")
         wrong = self.ask(f"""
             const wrong = Object.entries({json.dumps(values)}).filter(([id, value]) => !put(id, value)).map(([id]) => id);
@@ -970,6 +999,7 @@ class Iryo(Guide):
             if (terms && !terms.checked) terms.click();
             for (const radio of document.querySelectorAll('[id^="ilsa-passenger-radio-special-requests-no-"]')) radio.click();
             await rest(300);
+            for (const {{id, label}} of {json.dumps(family)}) if (!await choose(id, label)) wrong.push(id);
             if (!terms || !terms.checked) wrong.push('terms');
             return wrong;""")
         summary = self.ask("return document.querySelector('.ilsa-travel-summary')?.innerText || '';")
@@ -980,7 +1010,9 @@ class Iryo(Guide):
         if total != self.order.total_cents:
             self.say(f"ATENCIÓN: la página suma {euros(total)} y esperaba {euros(self.order.total_cents)}. "
                      "Revísalo antes de pagar.")
-        if wrong or without:
+        if wrong or without or without_card:
+            if without_card:
+                self.say(f"Escribe en Chrome el carné de familia numerosa de: {', '.join(without_card)}.")
             if without:
                 self.say(f"Escribe en Chrome el tipo y el número de documento de: {', '.join(without)}.")
             self.say("Revisa los datos y pulsa CONTINUAR en Chrome. Después sigo yo.")
