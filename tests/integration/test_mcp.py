@@ -65,7 +65,8 @@ def test_read_tools_on_a_plan(market):
     assert mcp_server.check_budget("feb", 10000)["fits"] is not None
     assert mcp_server.purchase_advice("feb")["plan"] == "feb"
     assert "trips" in mcp_server.flexible_alternatives("feb")
-    assert "OUIGO" in mcp_server.trip_fares("feb", 1)["text"]
+    legs = mcp_server.trip_fares("feb", 1)["legs"]
+    assert any(leg["train"]["operator"] == "ouigo" for leg in legs if leg["train"])
 
 
 def test_monthly_prices(offline_clients, monkeypatch, train):
@@ -129,6 +130,7 @@ def test_purchase_only_returns_the_command(market, monkeypatch):
 
 def test_command_says_what_is_missing(monkeypatch):
     monkeypatch.delitem(sys.modules, "trenes.mcp_server")
+    monkeypatch.delitem(sys.modules, "trenes.mcp_base")
     monkeypatch.delattr(trenes, "mcp_server")
     monkeypatch.setitem(sys.modules, "mcp.server.mcpserver", None)
     with pytest.raises(UsageError, match="uv sync --extra mcp"):
@@ -226,3 +228,28 @@ def test_export_calendar(market, home):
     done = mcp_server.export_calendar("feb", all=True)
     assert done["path"] == str(home / "feb.ics")
     assert "BEGIN:VCALENDAR" in (home / "feb.ics").read_text(encoding="utf-8")
+
+
+def test_every_tool_publishes_an_output_schema():
+    found = tools()
+    assert found
+    for name, item in found.items():
+        assert item.output_schema, name
+        assert item.output_schema.get("type") == "object", name
+
+
+def test_mcp_json_matches_the_cli_json(market):
+    make_plan()
+    assert mcp_server.show_plan("feb") == json.loads(call("ver", "feb", "--json").output)
+    assert mcp_server.show_plan("feb", 2) == json.loads(call("ver", "feb", "--viaje", "2", "--json").output)
+    assert mcp_server.list_plans() == json.loads(call("planes", "--json").output)
+    assert mcp_server.compare_options("feb") == json.loads(call("comparar", "feb", "--json").output)
+    assert mcp_server.purchase_advice("feb") == json.loads(call("aconsejar", "feb", "--json").output)
+    assert mcp_server.check_budget("feb", 10000) == json.loads(
+        call("optimizar", "feb", "--presupuesto", "10000", "--json").output)
+    assert mcp_server.list_profiles() == json.loads(call("perfiles", "lista", "--json").output)
+
+
+def test_search_json_of_the_cli_and_the_tool_match(market):
+    cli_json = json.loads(call("buscar", "Madrid", "Barcelona", "-d", "2027-02-05", "--json").output)
+    assert mcp_server.search_trains("Madrid", "Barcelona", "2027-02-05") == cli_json
