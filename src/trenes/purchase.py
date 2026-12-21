@@ -151,7 +151,7 @@ def can_guide(plan: Plan, trip: Trip, booking: Booking) -> bool:
         return True
     trains = cast(list[Train], list(trains_of(trip, booking).values()))
     if booking["operator"] == "iryo":
-        return len(trains) == 1 and not trains[0].changes and not any(discounts.cards_of(plan))
+        return not any(t.changes for t in trains) and not any(discounts.cards_of(plan))
     return (booking["operator"] == "renfe" and not any(t.changes for t in trains)
             and all(t.leaves.date() >= renfe.FIRST_NEW_SHOP_DAY for t in trains))
 
@@ -205,7 +205,7 @@ def link(plan: Plan, trip: Trip, booking: Booking, with_names: bool = True) -> t
         return url, ["El enlace ya elige los trenes y la tarifa.", *extra, *cards, *kids_step(plan),
                      "Revisa la página antes de pagar."]
     if operator == "iryo":
-        return iryo.link(origin, destination, day, plan["adults"]), [
+        return iryo.link(origin, destination, day, plan["adults"], back), [
             *cards, *kids_step(plan), "Comprueba el precio y elige el tren en la página.", *extra]
     url, steps = renfe.link(origin, destination, day, back)
     if plan["adults"] > 1:

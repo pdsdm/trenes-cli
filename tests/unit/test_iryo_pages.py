@@ -12,10 +12,10 @@ from trenes.checkout import Iryo, Leg, Order
 FOLDER = Path(__file__).parent.parent / "fixtures" / "checkout" / "iryo"
 PATH = "return location.pathname;"
 PAYMENT_FIELDS = re.compile(r"adyen|holderName|cardNumber|expirationDate|securityCode|payment-list|ilsa-payment-payment-button")
-STEPS = [("/es/booking/travels", "travels"), ("/es/booking/addons", "addons"),
+STEPS = [("/es/booking/travels", "travels"), ("/es/booking/travels", "picker"), ("/es/booking/addons", "addons"),
          ("/es/booking/passengers", "passengers"), ("/es/booking/seating", "seating"),
          ("/es/booking/payment", "payment")]
-ADVANCE = ("next()?.click()", "next().click()", "card.parentElement")
+ADVANCE = ("next()?.click()", "next().click()", "card.parentElement", "bundle--selectable")
 ANA = {"name": "Ana", "surname": "Prueba Ejemplo", "email": "ana@example.com", "phone": "+34600111222",
        "document_type": "dni", "document": "12345678Z"}
 LUIS = {"name": "Luis", "surname": "Ensayo Muestra", "email": "luis@example.com", "phone": "+34600111333",
@@ -78,10 +78,13 @@ class Pages:
                 found.append(name)
         if "next()" in body and not self.dom.button(r"CONTINUAR|IR A PAGO"):
             found.append("next")
-        cell = re.search(r'data-qa\^=\\?"select-travel-outSchedule-cell\\?"\]\[data-qa\*=\\?"_(\w+)-\\?"\]'
+        cell = re.search(r'select-travel-(\w+)Schedule-cell\\?"\]\[data-qa\*=\\?"_(\w+)-\\?"\]'
                          r'\[data-qa\$=\\?"-([\d:]+)\\?"\]', body)
-        if cell and not self.dom.has_match("data-qa", rf"^select-travel-outSchedule-cell.*_{cell[1]}-.*-{cell[2]}$"):
+        if cell and not self.dom.has_match("data-qa", rf"^select-travel-{cell[1]}Schedule-cell.*_{cell[2]}-.*-{cell[3]}$"):
             found.append("cell")
+        card = re.search(r'ilsa-travel-type-picker_"\]\[data-qa\$="-([\d:]+)"', body)
+        if card and not self.dom.has_match("data-qa", rf"^ilsa-travel-type-picker_.*-{card[1]}$"):
+            found.append("picker")
         return found
 
     def ask(self, script):
@@ -107,15 +110,15 @@ class Pages:
         return True
 
 
-def play(pages, travellers=(ANA,), cents=1810):
+def play(pages, travellers=(ANA,), cents=1810, legs=None):
     said, clock = [], iter(range(10**6))
-    order = Order(list(travellers), cents, [], legs={"out": LEG})
+    order = Order(list(travellers), cents, [], legs=legs or {"out": LEG})
     done = Iryo(pages, order, said.append, lambda seconds: None, lambda: next(clock)).run()
     return done, said
 
 
 def test_every_iryo_fixture_is_used():
-    used = {name for _, name in STEPS} | {"passengers-2"}
+    used = {name for _, name in STEPS} | {"passengers-2", "picker-back", "seating-round", "payment-round"}
     assert used == {path.stem for path in FOLDER.glob("*.html")}
 
 
@@ -129,16 +132,27 @@ def test_iryo_walks_from_the_train_to_the_payment_page():
 
 
 def test_iryo_fills_the_form_of_each_traveller_in_the_two_adult_page():
-    pages = Pages([*STEPS[:2], ("/es/booking/passengers", "passengers-2"), *STEPS[3:]])
+    pages = Pages([*STEPS[:3], ("/es/booking/passengers", "passengers-2"), *STEPS[4:]])
     done, said = play(pages, (ANA, LUIS), 3620)
     assert done and pages.problems == []
     assert any('"ilsa-passenger-1-documentNumber": "87654321X"' in script for script in pages.scripts)
+
+
+def test_iryo_picks_the_outbound_and_the_return_train():
+    back = Leg("iryo", date(2027, 2, 11), "16:12", "18:08", "Inicial")
+    steps = [STEPS[0], STEPS[1], ("/es/booking/travels", "picker-back"), ("/es/booking/travels", "picker-back"), *STEPS[2:4],
+             ("/es/booking/seating", "seating-round"), ("/es/booking/payment", "payment-round")]
+    pages = Pages(steps)
+    done, said = play(pages, cents=3625, legs={"out": LEG, "back": back})
+    assert done and pages.problems == [] and pages.path == "/es/booking/payment"
+    assert any("select-travel-inSchedule-cell" in script and "-16:12" in script for script in pages.scripts)
 
 
 @pytest.mark.parametrize("step, old, new", [
     ("passengers", 'id="ilsa-purchaser-email"', 'id="other"'),
     ("seating", ">IR A PAGO<", ">SEGUIR<"),
     ("addons", ">CONTINUAR<", ">SEGUIR<"),
+    ("travels", "-07:45", "-07:46"),
 ])
 def test_iryo_stops_when_a_page_changes(monkeypatch, step, old, new):
     monkeypatch.setattr(checkout, "USER_SECONDS", 200)

@@ -183,15 +183,15 @@ def test_arrival_after_midnight_is_late():
     assert [(m.n, m.reason) for m in result.missing] == [(2, "ida: ningún tren llega antes de las 23:00")]
 
 
-def test_pin_is_respected_and_iryo_needs_two_payments():
+def test_pin_is_respected_and_iryo_needs_one_payment():
     sunday = FRIDAY + timedelta(days=2)
-    out = [ride("iryo", FRIDAY, "10:00", 150, 3000), ride("ouigo", FRIDAY, "11:00", 150, 3000)]
-    back = [ride("iryo", sunday, "10:00", 150, 3000), ride("ouigo", sunday, "11:00", 150, 3000)]
+    out = [ride("iryo", FRIDAY, "10:00", 150, 3100), ride("ouigo", FRIDAY, "11:00", 150, 3000)]
+    back = [ride("iryo", sunday, "10:00", 150, 3100), ride("ouigo", sunday, "11:00", 150, 3000)]
     item = trip(1, out, back)
     free = optimise(plan_of(item), 6000).choices[0]
     assert free.trains == {"out": out[1]["key"], "back": back[1]["key"]} and free.payments == 1
     item["pins"] = {"out": out[0]["key"], "back": back[0]["key"]}
-    assert optimise(plan_of(item), 6000).choices[0].payments == 2
+    assert optimise(plan_of(item), 6200).choices[0].payments == 1
 
 
 def test_back_must_leave_after_out_arrives():

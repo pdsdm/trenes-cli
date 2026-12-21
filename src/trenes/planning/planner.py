@@ -382,7 +382,7 @@ def _score(prefer: str, trains: tuple[Train, ...], adults: int, bookings: int = 
 
 
 def one_booking(trip: Trip, operator: str) -> bool:
-    return operator == "ouigo" or operator == "renfe" and renfe.same_shop(parse_day(trip["out"]), parse_day(known(trip["back"])))
+    return operator in ("ouigo", "iryo") or operator == "renfe" and renfe.same_shop(parse_day(trip["out"]), parse_day(known(trip["back"])))
 
 
 def payments(trip: Trip, trains: tuple[Train, ...]) -> int:

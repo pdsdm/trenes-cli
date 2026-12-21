@@ -116,4 +116,4 @@ def test_mejor_cuenta_pagos_reales(train, market):
             for op, precio in [("iryo", 1900), ("ouigo", 2000)]
         ]
     planner.choose(doc, item)
-    assert [b["operator"] for b in item["bookings"]] == ["ouigo"]
+    assert [b["operator"] for b in item["bookings"]] == ["iryo"]

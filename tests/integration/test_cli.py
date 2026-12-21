@@ -105,7 +105,7 @@ def test_iryo_prices_enter_the_plan(plan, opened, monkeypatch):
     monkeypatch.setattr(iryo_shop, "read_clipboard", lambda: "18:30 21:15 12,00 €")
     call("iryo", "feb", "--trip", "1", input="\ns\nm\n20:00-22:45 10\n\n")
     first = store.load_plan("feb")["trips"][0]
-    assert [b["operator"] for b in first["bookings"]] == ["iryo", "iryo"]
+    assert [b["operator"] for b in first["bookings"]] == ["iryo"]
     assert planner.total(first) == 4400
     call("refresh", "feb")
     assert planner.total(store.load_plan("feb")["trips"][0]) == 4400

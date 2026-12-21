@@ -4,7 +4,7 @@ import re
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -845,14 +845,20 @@ class Iryo(Guide):
         if self.ask("return /just a moment|un momento/i.test(document.title);"):
             self.say("Iryo pide comprobar que eres una persona. Marca la casilla en Chrome.")
             self.until("return !/just a moment|un momento/i.test(document.title);", HUMAN_SECONDS)
-        leaves = self.leg.leaves
-        plain = normalise(self.leg.fare)
+        legs = list(self.order.legs.values())
+        for position, leg in enumerate(legs):
+            self.pick(leg, "in" if position else "out", position + 1 == len(legs))
+            self.say(f"He elegido el tren de las {leg.leaves} con la tarifa {leg.fare}.")
+
+    def pick(self, leg: Leg, way: str, last: bool) -> None:
+        leaves = leg.leaves
+        plain = normalise(leg.fare)
         product = next(code for words, code in IRYO_PRODUCTS if plain.startswith(words))
-        cell = f"[data-qa^=\"select-travel-outSchedule-cell\"][data-qa*=\"_{product}-\"][data-qa$=\"-{leaves}\"]"
+        cell = f"[data-qa^=\"select-travel-{way}Schedule-cell\"][data-qa*=\"_{product}-\"][data-qa$=\"-{leaves}\"]"
         self.until(f"return !!document.querySelector({json.dumps(cell)});")
         self.ask(f"document.querySelector({json.dumps(cell)}).querySelector('.ilsa-schedule__bundle--selectable, div')"
                  ".click(); return true;")
-        name = self.leg.fare.upper()
+        name = leg.fare.upper()
         self.until(f"""
             if (!location.pathname.endsWith('/travels')) return true;
             const cards = [...document.querySelectorAll('[data-qa^="ilsa-travel-type-picker_"][data-qa$="-{leaves}"]')];
@@ -863,12 +869,14 @@ class Iryo(Guide):
               || cards[0];
             card.parentElement.querySelector('button').click();
             return true;""")
-        self.until("return !location.pathname.endsWith('/travels');")
-        self.say(f"He elegido el tren de las {leaves} con la tarifa {self.leg.fare}.")
+        if last:
+            self.until("return !location.pathname.endsWith('/travels');")
+        else:
+            self.until("return !!document.querySelector('[data-qa^=\"select-travel-inSchedule-cell\"]');")
 
     def addons(self) -> None:
-        if self.order.extras.get("out"):
-            names = ", ".join(e["name"] for e in self.order.extras["out"])
+        if wanted := [e for way in self.order.extras.values() for e in way]:
+            names = ", ".join(dict.fromkeys(e["name"] for e in wanted))
             self.say(f"Añade en Chrome: {names}. Después pulsa CONTINUAR y sigo yo.")
             return
         self.until("return !!next();")
@@ -905,7 +913,8 @@ class Iryo(Guide):
             if (!terms || !terms.checked) wrong.push('terms');
             return wrong;""")
         summary = self.ask("return document.querySelector('.ilsa-travel-summary')?.innerText || '';")
-        if isinstance(summary, str) and (problem := cart_problem(summary, self.order)):
+        shown = replace(self.order, legs=dict(list(self.order.legs.items())[:1]))
+        if isinstance(summary, str) and (problem := cart_problem(summary, shown)):
             self.say(f"ATENCIÓN: {problem} Revísalo antes de pagar.")
         total = self.total()
         if total != self.order.total_cents:

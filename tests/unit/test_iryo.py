@@ -84,3 +84,12 @@ def test_iryo_rechaza_destino_equivocado():
     dia = date(2027, 2, 5)
     assert iryo.page_problem(texto, madrid, barcelona, dia) is None
     assert iryo.page_problem(texto, madrid, valencia, dia) is not None
+
+
+def test_iryo_link_adds_the_return_leg():
+    a, b = resolve("Madrid"), resolve("Valencia")
+    one = iryo.link(a, b, date(2027, 2, 9), 2)
+    both = iryo.link(a, b, date(2027, 2, 9), 2, date(2027, 2, 11))
+    assert "inbound" not in one
+    assert both.count("%22direction%22:%22inbound%22") == 1 and "%22departure%22:%222027-02-11%22" in both
+    assert both.startswith(one.split("&origin")[0])

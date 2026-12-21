@@ -117,6 +117,17 @@ def test_iryo_is_guided_in_its_own_chrome_profile(guided, market, monkeypatch):
     assert order.legs["out"].service and profiles == ["iryo-chrome"] and guided["opened"] == []
 
 
+def test_iryo_round_trip_is_one_guided_purchase(guided, market):
+    market["iryo"] = True
+    call("plan", "Madrid", "Barcelona", "--ida", "vie", "--vuelta", "dom", "--mes", "febrero", "--nombre", "feb",
+         "--operadores", "iryo", "--para", "ana", "--reemplazar")
+    call("comprar", "feb", "--viaje", "1", input="s\nana@example.com\n600000000\ndni\n00000000T\nn\n")
+    (booking,) = trip()["bookings"]
+    (order,) = guided["orders"]
+    assert list(booking["trains"]) == ["out", "back"] and list(order.legs) == ["out", "back"]
+    assert guided["urls"][0].count("%22direction%22") == 2 and guided["opened"] == []
+
+
 def test_iryo_with_a_family_discount_opens_the_link(guided, market):
     call("personas", "añadir", "ana", "--nombre", "Ana", "--apellidos", "Dos", "--descuento", "familia-general")
     iryo_plan(market)

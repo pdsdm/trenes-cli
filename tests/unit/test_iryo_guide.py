@@ -9,8 +9,9 @@ from trenes import checkout
 
 
 class Page:
-    def __init__(self, paths, total="36,45 €", wrong=()):
+    def __init__(self, paths, total="36,45 €", wrong=(), picks=1):
         self.paths, self.total, self.wrong, self.scripts = list(paths), total, list(wrong), []
+        self.picks = picks
         self.summary = True
 
     def ask(self, script):
@@ -25,7 +26,9 @@ class Page:
             return self.total
         if "filter(([id, value]) => !put(id, value))" in script:
             return self.wrong
-        if "next()?.click()" in script or "next().click()" in script or "card.parentElement" in script:
+        if "card.parentElement" in script:
+            self.picks -= 1
+        if "next()?.click()" in script or "next().click()" in script or "card.parentElement" in script and not self.picks:
             self.paths.pop(0)
         if "location.pathname.endsWith" in script and "return !" in script:
             return True
@@ -142,3 +145,24 @@ def test_iryo_scripts_are_valid_javascript_with_the_shared_helpers():
     for script in page.scripts:
         code = "(async () => {" + checkout.HELPERS + script + "})"
         assert subprocess.run(["node", "--check", "-"], input=code, capture_output=True, text=True).returncode == 0
+
+
+def test_iryo_picks_both_trains_of_a_round_trip():
+    made = order()
+    made.legs["back"] = checkout.Leg("iryo", date(2027, 2, 11), "16:12", "18:08", "Inicial")
+    made.total_cents = 3645
+    page = Page(FLOW, picks=2)
+    done, said = run(page, made)
+    assert done
+    assert said[:2] == ["He elegido el tren de las 06:09 con la tarifa Inicial.",
+                        "He elegido el tren de las 16:12 con la tarifa Inicial."]
+    assert any("select-travel-outSchedule-cell" in s and "-06:09" in s for s in page.scripts)
+    assert any("select-travel-inSchedule-cell" in s and "-16:12" in s for s in page.scripts)
+    assert not any("ATENCIÓN" in s for s in said)
+
+
+def test_iryo_lists_the_extras_of_both_ways_once():
+    made = order(extras=[{"name": "Mascota", "covers": ["mascota"]}])
+    made.extras["back"] = [{"name": "Mascota", "covers": ["mascota"]}]
+    done, said = run(Page(FLOW), made)
+    assert not done and "Añade en Chrome: Mascota. Después pulsa CONTINUAR y sigo yo." in said

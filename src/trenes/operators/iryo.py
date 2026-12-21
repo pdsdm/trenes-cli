@@ -41,13 +41,15 @@ EXTRAS = {
 API = "api.iryo.eu/b2c/availability/search"
 
 
-def link(origin: Station, destination: Station, day: date, adults: int = 1) -> str:
+def link(origin: Station, destination: Station, day: date, adults: int = 1, back: date | None = None) -> str:
     def encode(value: object) -> str:
         return quote(json.dumps(value, separators=(",", ":")), safe=":,")
 
     a, b = origin.code_for("iryo"), destination.code_for("iryo")
     passengers = [{"type": "AD", "discountCards": [], "id": f"passenger_{n}"} for n in range(1, adults + 1)]
     travels = [{"origin": a, "destination": b, "direction": "outbound", "departure": day.isoformat()}]
+    if back:
+        travels.append({"origin": b, "destination": a, "direction": "inbound", "departure": back.isoformat()})
     return (f"{BASE}?passengers={encode(passengers)}&origin={encode({'uicStationCode': a, 'uicCountryCode': '71'})}"
             f"&destination={encode({'uicStationCode': b, 'uicCountryCode': '71'})}&discount=%5B%5D"
             f"&payWithPoints=false&currency=&travels={encode(travels)}&tripDirection=outbound"
