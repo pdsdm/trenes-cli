@@ -154,6 +154,10 @@ trenes cambios feb --aplicar
 - En Renfe e Iryo la CLI calcula el precio y lo marca con `≈`. Añades el descuento en la web, y allí ves el precio final.
 - La familia numerosa no tiene descuento de Renfe en los trenes entre España y Francia.
 - La CLI no pide ni guarda el número del carné. Lo escribes en la web.
+- `personas completar` pregunta si el viajero necesita movilidad reducida, si viaja con acompañante, si pide la asistencia en la estación (Renfe Atendo) y si tiene carné joven. Son opcionales: `--movilidad`, `--acompanante`, `--atendo` y `--carne-joven`, con `si` o `no`. Ninguna respuesta cambia el precio.
+- Con movilidad reducida, acompañante o Atendo, `comprar` no rellena la compra guiada. Imprime los pasos que haces tú en Chrome. Para Atendo da el enlace de Renfe y sus teléfonos: 91 320 320 (Renfe) y 91 774 40 40 (Adif Acerca).
+- El carné joven se guarda, pero no aplica ningún descuento. Ninguna de las páginas oficiales de Renfe, Ouigo e Iryo revisadas ofrece un descuento con carné joven que se pueda comprobar.
+- Los formatos del carné de familia numerosa por comunidad están en `src/trenes/core/family_cards.py`. Hoy ninguna comunidad tiene un formato comprobado, así que la CLI acepta cualquier número. Cuando se compruebe un formato, `completar` lo valida y muestra el formato esperado.
 
 ## Tarifas y extras
 

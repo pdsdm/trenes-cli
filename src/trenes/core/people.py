@@ -94,6 +94,26 @@ def card_number(text: str) -> str:
     return plain
 
 
+def yes_no(text: str) -> str:
+    plain = normalise(text)
+    if plain in ("si", "s", "yes", "y"):
+        return "si"
+    if plain in ("no", "n"):
+        return "no"
+    raise UsageError("Responde si o no.")
+
+
+QUESTIONS = (
+    ("mobility", "¿Necesita movilidad reducida o silla de ruedas?"),
+    ("companion", "¿Viaja con acompañante?"),
+    ("atendo", "¿Pide asistencia en la estación (Renfe Atendo)?"),
+    ("carne_joven", "¿Tiene carné joven?"),
+)
+ASSISTANCE = ("mobility", "companion", "atendo")
+LABELS = {"mobility": "movilidad reducida", "companion": "acompañante", "atendo": "asistencia en estación",
+          "carne_joven": "carné joven"}
+
+
 @dataclass(frozen=True)
 class Field:
     key: str
@@ -145,10 +165,17 @@ def fill(person: dict, values: dict[str, str]) -> dict:
         if field.key == "document_type" and value != result.get("document_type"):
             result.pop("document", None)
         result[field.key] = value
+    for key, _ in QUESTIONS:
+        if key in values:
+            result[key] = yes_no(values[key])
     region_name, number = result.get("region"), result.get("card_number")
     if region_name and number and not family_cards.accepts(region_name, number):
         raise UsageError(f"El número de carné no es válido. En {region_name} el formato es {family_cards.example(region_name)}.")
     return result
+
+
+def assistance(person: dict) -> list[str]:
+    return [LABELS[key] for key in ASSISTANCE if person.get(key) == "si"]
 
 
 def renamed(old: dict, name: str, surname: str, card: str | None) -> dict:

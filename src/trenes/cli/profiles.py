@@ -48,6 +48,10 @@ def people_list() -> None:
         print(f"{person}: {data['name']} {data['surname']}{age}" + (f", {card.label}" if card else ""))
         if data.get("document"):
             print(f"  {people.DOCUMENTS[data['document_type']]} {people.masked(data['document'])}")
+        if helped := people.assistance(data):
+            print(f"  Asistencia: {', '.join(helped)}.")
+        if data.get("carne_joven") == "si":
+            print("  Carné joven: sí.")
         if absent := people.missing(data):
             print(f"  Falta: {', '.join(f.label.split(' (')[0].lower() for f in absent)}.")
 
@@ -64,10 +68,18 @@ def people_complete(person: Annotated[str, typer.Argument(metavar="ALIAS")],
                     region: Annotated[Optional[str], typer.Option("--comunidad", "--region",
                                                                   help="Comunidad del carné de familia numerosa.")] = None,
                     card_number: Annotated[Optional[str], typer.Option("--carne", "--card-number",
-                                                                       help="Número del carné de descuento.")] = None) -> None:
+                                                                       help="Número del carné de descuento.")] = None,
+                    mobility: Annotated[Optional[str], typer.Option("--movilidad", "--mobility",
+                                                                    help="si o no.")] = None,
+                    companion: Annotated[Optional[str], typer.Option("--acompanante", "--companion",
+                                                                     help="si o no.")] = None,
+                    atendo: Annotated[Optional[str], typer.Option("--atendo", help="si o no.")] = None,
+                    carne_joven: Annotated[Optional[str], typer.Option("--carne-joven", "--youth-card",
+                                                                       help="si o no.")] = None) -> None:
     """Guarda los datos que piden las webs. Sin opciones, pregunta los que faltan."""
     options = {"email": email, "phone": phone, "birth": birth, "document_type": document_type, "document": document,
-               "region": region, "card_number": card_number}
+               "region": region, "card_number": card_number, "mobility": mobility, "companion": companion,
+               "atendo": atendo, "carne_joven": carne_joven}
     given = {key: value for key, value in options.items() if value is not None}
     data = store.people()
     if person not in data:
@@ -76,10 +88,24 @@ def people_complete(person: Annotated[str, typer.Argument(metavar="ALIAS")],
     if not given:
         common.need_terminal("personas completar")
         changed = ask_missing(changed)
+        changed = ask_questions(changed)
     data = store.people()
     data[person] = changed
     store.save_people(data)
     print(f"{person} guardado.")
+
+
+def ask_questions(person: dict) -> dict:
+    for key, text in people.QUESTIONS:
+        if key in person:
+            continue
+        while answer := typer.prompt(f"{text} si/no, Intro para dejarlo", default="", show_default=False).strip():
+            try:
+                person = people.fill(person, {key: answer})
+                break
+            except UsageError as error:
+                print(error.message)
+    return person
 
 
 def ask_missing(person: dict, keys: tuple[str, ...] | None = None) -> dict:

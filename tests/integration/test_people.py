@@ -19,7 +19,7 @@ def ana(monkeypatch):
 def test_complete_asks_only_for_missing_data():
     call("personas", "completar", "ana", "--email", "ana@example.com")
     result = call("personas", "completar", "ana",
-                  input="600 000 000\n31/12/1990\ndni\n12345678A\n12345678z\ncataluna\n08/1\n")
+                  input="600 000 000\n31/12/1990\ndni\n12345678A\n12345678z\ncataluna\n08/1\n\n\n\n\n")
     assert "Email" not in result.output and "El número de DNI no es válido." in result.output
     assert store.people()["ana"] == {
         "name": "Ana", "surname": "Dos", "card": "familia-general", "email": "ana@example.com",
@@ -29,7 +29,7 @@ def test_complete_asks_only_for_missing_data():
 
 
 def test_empty_answers_stay_missing():
-    call("personas", "completar", "ana", input="\n" * 6)
+    call("personas", "completar", "ana", input="\n" * 10)
     assert set(store.people()["ana"]) == {"name", "surname", "card"}
     assert "Falta: email" in call("personas", "lista").output
 

@@ -54,6 +54,7 @@ trenes plan Madrid Barcelona --ida viernes@tarde --mes febrero --para ana,leo --
 ```
 
 `completar` pregunta el email, el teléfono, la fecha de nacimiento, el documento y el carné de descuento. Son opcionales. La compra guiada de Ouigo usa el email y el teléfono. Las de Renfe e Iryo usan también el documento. Con familia numerosa, las dos usan el documento, la comunidad y el número del carné.
+También pregunta si el viajero necesita asistencia (movilidad reducida, acompañante, Renfe Atendo) y si tiene carné joven. Ninguna de esas respuestas cambia el precio.
 
 Crea un plan para el mes y ábrelo para cambiar trenes con el teclado:
 

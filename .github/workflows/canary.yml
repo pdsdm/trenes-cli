@@ -40,3 +40,20 @@ jobs:
           else
             gh issue create --label canary --title "El canary falla: la web de un operador ha cambiado" --body "$body"
           fi
+  compra:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - uses: browser-actions/setup-chrome@v1
+      - name: Check purchase pages without booking
+        run: |
+          set +e
+          uv run python scripts/canary.py --compra
+          code=$?
+          if [ "$code" -eq 2 ]; then
+            echo "Las webs de compra bloquean el runner. No es un fallo de los ids."
+            exit 0
+          fi
+          exit "$code"

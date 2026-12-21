@@ -148,6 +148,8 @@ def _iryo_cards(plan: Plan) -> bool:
 
 
 def can_guide(plan: Plan, trip: Trip, booking: Booking) -> bool:
+    if has_assistance(plan):
+        return False
     kids = plan.get("children", 0) + plan.get("babies", 0)
     if kids and (booking["operator"] not in ("ouigo", "iryo", "renfe") or len(plan.get("kid_people", [])) != kids):
         return False
@@ -201,7 +203,40 @@ def order(plan: Plan, trip: Trip, booking: Booking, seat: str | None = None) -> 
                  kids_of(plan, people, trains) if booking["operator"] in ("ouigo", "iryo", "renfe") else [])
 
 
+ATENDO_STEP = ("Asistencia en estación (Renfe Atendo): pídela en la web de Renfe "
+               "(https://www.renfe.com/es/gl/viaxar/informacion-util/servicio-de-asistencia/que-es), "
+               "por teléfono en el 91 320 320 (Renfe) o en el 91 774 40 40 (Adif Acerca), o en la oficina de la estación. "
+               "Hasta 30 minutos antes de la salida si la estación tiene servicio permanente, y hasta 12 horas antes si el servicio es puntual.")
+
+
+def assisted_people(plan: Plan) -> list[dict]:
+    saved = store.people()
+    return [saved[p] for p in [*plan["people"], *plan.get("kid_people", [])] if p in saved]
+
+
+def has_assistance(plan: Plan) -> bool:
+    return any(people.assistance(person) for person in assisted_people(plan))
+
+
+def assistance_steps(plan: Plan, operator: str) -> list[str]:
+    found = assisted_people(plan)
+    steps = []
+    if any(p.get("mobility") == "si" for p in found):
+        steps.append("Movilidad reducida: marca tú esa necesidad en la web. La CLI no rellena ese campo.")
+    if any(p.get("companion") == "si" for p in found):
+        steps.append("Acompañante: revisa en la web si pide datos o billete del acompañante. La CLI no lo rellena.")
+    if any(p.get("atendo") == "si" for p in found):
+        steps.append(ATENDO_STEP if operator == "renfe" else
+                     f"Asistencia en estación: Atendo es el servicio de Renfe. Pide la de {operator} en su web.")
+    return steps
+
+
 def link(plan: Plan, trip: Trip, booking: Booking, with_names: bool = True) -> tuple[str, list[str]]:
+    url, steps = route(plan, trip, booking, with_names)
+    return url, [*assistance_steps(plan, booking["operator"]), *steps]
+
+
+def route(plan: Plan, trip: Trip, booking: Booking, with_names: bool = True) -> tuple[str, list[str]]:
     origin, destination = planner.stations(plan)
     choice = booking.get("choice", {})
     trains = {d: _with_choice(t, choice.get(d)) for d, t in trains_of(trip, booking).items()}
