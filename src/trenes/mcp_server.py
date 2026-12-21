@@ -72,10 +72,12 @@ def search_stations(query: str) -> Any:
 def search_trains(origin: str, destination: str, day: str, back: str | None = None, after: str = "00:00",
                   before: str = "23:59", people: str | None = None, adults: int | None = None,
                   cards: str | None = None, operators: str | None = None, sort: str = "time", direct: bool = False,
-                  everything: bool = False, fresh: bool = False) -> Any:
-    """Search trains for a day, or for an outbound and a return day. Day: 2027-02-05, 5/2, friday, today."""
+                  everything: bool = False, fresh: bool = False, children: int | None = None,
+                  babies: int | None = None) -> Any:
+    """Search trains for a day, or for an outbound and a return day. Day: 2027-02-05, 5/2, friday, today.
+    Children are 4 to 13 years old (0 to 8) and babies 0 to 3 years old (0 to 4). They do not combine with people."""
     return run(search.search, origin, destination, day, back, after, before, people, adults, cards, operators, sort,
-               direct, everything, None, False, fresh, False, True)
+               direct, everything, None, False, fresh, False, True, children=children, babies=babies)
 
 
 @server.tool(annotations=LOCAL_READ_ONLY)
@@ -93,10 +95,12 @@ def show_plan(name: str, trip: int | None = None) -> Any:
 @server.tool(annotations=READ_ONLY)
 def monthly_prices(origin: str, destination: str, month: str, weekdays: str | None = None, window: str = "cualquiera",
                    both: bool = False, people: str | None = None, adults: int | None = None, cards: str | None = None,
-                   direct: bool = False, operators: str | None = None, fresh: bool = False) -> Any:
-    """Lowest price of each day of a month. Month: february or 2027-02. Window: 16:00-21:00, tarde, noche."""
+                   direct: bool = False, operators: str | None = None, fresh: bool = False,
+                   children: int | None = None, babies: int | None = None) -> Any:
+    """Lowest price of each day of a month. Month: february or 2027-02. Window: 16:00-21:00, tarde, noche.
+    Children are 4 to 13 years old (0 to 8) and babies 0 to 3 years old (0 to 4). They do not combine with people."""
     return run(search.month_view, origin, destination, month, weekdays, window, both, False, people, adults, cards,
-               direct, operators, False, False, fresh, False, True)
+               direct, operators, False, False, fresh, False, True, children=children, babies=babies)
 
 
 @server.tool(annotations=LOCAL_READ_ONLY)
@@ -136,16 +140,18 @@ def create_plan(origin: str, destination: str, outbound: str, inbound: str | Non
                 adults: int | None = None, cards: str | None = None, max_price: float | None = None,
                 prefer: str = "mejor", arrive_by: str | None = None, direct: bool = False,
                 operators: str | None = None, name: str | None = None, replace: bool = False,
-                confirm: bool = False) -> Any:
+                confirm: bool = False, children: int | None = None, babies: int | None = None) -> Any:
     """Create a plan for many dates, for example outbound viernes@tarde and inbound domingo@noche. It writes a
-    file. With replace it overwrites a plan of the same name. Without confirm it returns a preview."""
+    file. With replace it overwrites a plan of the same name. Without confirm it returns a preview.
+    Children are 4 to 13 years old (0 to 8) and babies 0 to 3 years old (0 to 4). They do not combine with people."""
     arguments = given(origin=origin, destination=destination, outbound=outbound, inbound=inbound, month=month,
                       start=start, end=end, people=people, adults=adults, cards=cards, max_price=max_price,
                       prefer=prefer, arrive_by=arrive_by, direct=direct, operators=operators, name=name,
-                      replace=replace)
+                      replace=replace, children=children, babies=babies)
     if confirm:
         doc = run(plans.plan, origin, destination, outbound, inbound, month, start, end, people, adults, cards,
-                  max_price, prefer, arrive_by, direct, operators, name, replace, False, False, False, True)
+                  max_price, prefer, arrive_by, direct, operators, name, replace, False, False, False, True,
+                  children=children, babies=babies)
         return {"preview": False, "applied": True, "plan": doc}
     try:
         if bool(month) == bool(start and end):
@@ -153,7 +159,7 @@ def create_plan(origin: str, destination: str, outbound: str, inbound: str | Non
         a, b = route(origin, destination)
         first, last = month_range(month) if month else (parse_day(start), parse_day(end))
         days = expand(Rule.parse(outbound), Rule.parse(inbound) if inbound else None, first, last)
-        party(people, adults, cards)
+        party(people, adults, cards, children, babies, [d for pair in days for d in pair if d])
         operator_list(operators)
     except TrenesError as error:
         raise failure(error) from error

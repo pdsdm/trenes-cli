@@ -131,3 +131,30 @@ def test_command_says_what_is_missing(monkeypatch):
     monkeypatch.setitem(sys.modules, "mcp.server.mcpserver", None)
     with pytest.raises(UsageError, match="uv sync --extra mcp"):
         call("mcp")
+
+
+def test_search_trains_counts_children_and_babies(market):
+    found = mcp_server.search_trains("Madrid", "Barcelona", "2027-02-05", adults=2, children=1, babies=1)
+    assert found["adults"] == 2 and found["children"] == 1 and found["babies"] == 1
+
+
+def test_monthly_prices_counts_children_and_babies(offline_clients, monkeypatch, train):
+    def answer(operator, day):
+        return SearchResult(operator, day, "ok", [train(operator, day, "18:00", "21:00", 5000 + day.day)])
+
+    monkeypatch.setattr(planner.renfe, "search", lambda client, a, b, day, adults, window, *kids: answer("renfe", day))
+    monkeypatch.setattr(planner.ouigo, "search", lambda browser, a, b, day, back, cards, *kids: [answer("ouigo", day)])
+    monkeypatch.setattr(planner.iryo, "search", lambda browser, a, b, day, adults: answer("iryo", day))
+    monkeypatch.setattr("trenes.core.schedule.today", lambda: date(2027, 1, 20))
+    found = mcp_server.monthly_prices("Madrid", "Barcelona", "2027-02", "viernes", children=2, babies=1)
+    assert found["children"] == 2 and found["babies"] == 1
+
+
+def test_create_plan_keeps_children_and_babies(market):
+    shown = mcp_server.create_plan("Madrid", "Barcelona", "vie", "dom", month="febrero", name="kids", children=1,
+                                   babies=1)
+    assert shown["arguments"]["children"] == 1 and shown["arguments"]["babies"] == 1
+    made = mcp_server.create_plan("Madrid", "Barcelona", "vie", "dom", month="febrero", name="kids", children=1,
+                                  babies=1, confirm=True)
+    assert made["plan"]["children"] == 1 and made["plan"]["babies"] == 1
+
