@@ -21,3 +21,24 @@ jobs:
       - run: uv build
       - run: uv tool install --python ${{ matrix.python }} dist/*.whl
       - run: trenes estaciones Barcelona
+  clean-install:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv build --out-dir "$RUNNER_TEMP/dist"
+      - run: rm -rf "$GITHUB_WORKSPACE"/* "$GITHUB_WORKSPACE"/.[!.]*
+      - run: uv tool install "$RUNNER_TEMP"/dist/*.whl
+      - run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: First steps
+        env:
+          TRENES_HOME: ${{ runner.temp }}/trenes-home
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          trenes --help
+          trenes estaciones Barcelona
+          trenes personas añadir ana --nombre Ana --apellidos "García López" --descuento familia-general
+          trenes personas lista | grep -q "ana: Ana García López"
+          trenes plan --help
+          trenes perfiles --help
