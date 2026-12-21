@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, Protocol
 
+from trenes.browser import browser_errors
 from trenes.core.errors import ApiChangedError, TrenesError, UpstreamError
 from trenes.core.models import euros
 from trenes.core.schedule import MONTHS
@@ -80,9 +81,9 @@ class Window:
     def open(self, url: str) -> None:
         try:
             self._run(self._open(url), 60)
-        except Exception:
+        except Exception as err:
             self.close()
-            raise UpstreamError("Chrome no ha arrancado.") from None
+            raise UpstreamError(f"Chrome no ha arrancado ({type(err).__name__}).") from None
 
     def ask(self, script: str) -> Any:
         code = f"(async () => {{ {HELPERS}\n{script} }})().then(value => JSON.stringify(value ?? null))"
@@ -90,7 +91,7 @@ class Window:
             try:
                 answer = self._run(self._tab.evaluate(code, await_promise=True), ANSWER_SECONDS)
                 return json.loads(answer) if isinstance(answer, str) else None
-            except Exception:
+            except browser_errors():
                 if last:
                     raise Closed("La ventana de Chrome no responde o está cerrada.") from None
                 time.sleep(1)
@@ -99,7 +100,7 @@ class Window:
         if self._driver:
             try:
                 self._run(self._driver.stop(), 10)
-            except Exception:
+            except browser_errors():
                 pass
             self._driver = None
         if self._thread.is_alive():

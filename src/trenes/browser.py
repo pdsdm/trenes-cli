@@ -5,6 +5,7 @@ import sys
 import threading
 import time
 from contextlib import suppress
+from functools import cache
 from pathlib import Path
 
 from trenes.core.errors import ApiChangedError, BlockedError, TrenesError, UpstreamError
@@ -14,6 +15,15 @@ SPACING = 2.0
 START_SECONDS = 15
 START_POLL = 0.1
 TAB_SECONDS = 10
+
+
+@cache
+def browser_errors() -> tuple[type[BaseException], ...]:
+    from websockets.exceptions import WebSocketException
+    from zendriver.core.connection import ProtocolException
+
+    return (OSError, RuntimeError, LookupError, TypeError, AttributeError, ValueError, ProtocolException,
+            WebSocketException)
 
 
 class Browser:
@@ -38,7 +48,7 @@ class Browser:
         if self._driver:
             try:
                 self._run(self._stop(self._driver))
-            except Exception:
+            except browser_errors():
                 pass
             self._driver = None
         self._loop.call_soon_threadsafe(self._loop.stop)
@@ -67,9 +77,9 @@ class Browser:
         try:
             self._driver = await zendriver.start(headless=True, browser_connection_timeout=START_POLL,
                                                  browser_connection_max_tries=round(START_SECONDS / START_POLL))
-        except Exception:
+        except Exception as err:
             raise UpstreamError(f"Para buscar en {self.name} hace falta Google Chrome. "
-                                "Chrome no ha arrancado.") from None
+                                f"Chrome no ha arrancado ({type(err).__name__}).") from None
         return self._driver
 
     async def _drop(self, driver) -> None:
@@ -78,7 +88,7 @@ class Browser:
         self._driver = None
         try:
             await driver.stop()
-        except Exception:
+        except browser_errors():
             pass
 
     async def _open_tab(self):
@@ -87,7 +97,7 @@ class Browser:
                 driver = await self._start()
                 try:
                     return driver, await asyncio.wait_for(driver.get("about:blank", new_tab=True), TAB_SECONDS)
-                except Exception:
+                except browser_errors():
                     await self._drop(driver)
                     if last:
                         raise
@@ -154,13 +164,13 @@ class Browser:
             raise
         except ValueError:
             raise ApiChangedError(f"La respuesta de {self.name} tiene un formato inesperado.") from None
-        except Exception as err:
+        except browser_errors() as err:
             raise UpstreamError(f"Ha fallado la página de {self.name} ({type(err).__name__}).") from None
         finally:
             if tab:
                 try:
                     await tab.close()
-                except Exception:
+                except browser_errors():
                     async with self._opening:
                         await self._drop(driver)
 
@@ -207,8 +217,9 @@ class Session(Browser):
             self._tab.add_handler(cdp.network.ResponseReceived, self._received)
             self._tab.add_handler(cdp.network.LoadingFinished, self._finished)
             await self._tab.send(cdp.network.enable())
-        except Exception:
-            raise UpstreamError(f"Para buscar en {self.name} hace falta Google Chrome. Chrome no ha arrancado. "
+        except Exception as err:
+            raise UpstreamError(f"Para buscar en {self.name} hace falta Google Chrome. "
+                                f"Chrome no ha arrancado ({type(err).__name__}). "
                                 f"Si hay otra ventana de Chrome de {self.name} abierta, ciérrala.") from None
         return self._driver
 
@@ -247,7 +258,7 @@ class Session(Browser):
                 raise
             except ValueError:
                 raise ApiChangedError(f"La respuesta de {self.name} tiene un formato inesperado.") from None
-            except Exception as err:
+            except browser_errors() as err:
                 raise UpstreamError(f"Ha fallado la página de {self.name} ({type(err).__name__}).") from None
 
     async def _post(self, changes: dict) -> tuple[int, str]:
@@ -271,7 +282,7 @@ class Session(Browser):
                 warned, limit = True, HUMAN_SECONDS
                 print(f"{self.name} pide comprobar que eres una persona. Marca la casilla en la ventana de Chrome.",
                       file=sys.stderr, flush=True)
-                with suppress(Exception):
+                with suppress(*browser_errors()):
                     await self._tab.bring_to_front()
         if self._refused:
             raise BlockedError(f"{self.name} ha rechazado la consulta ({self._refused[0]}). "
@@ -288,7 +299,7 @@ class Session(Browser):
         return answer
 
     async def _checking(self) -> bool:
-        with suppress(Exception):
+        with suppress(*browser_errors()):
             title = await self._tab.evaluate("document.title")
             return any(words in str(title).lower() for words in HUMAN_CHECK)
         return False
@@ -296,7 +307,7 @@ class Session(Browser):
     async def _hide(self) -> None:
         from zendriver import cdp
 
-        with suppress(Exception):
+        with suppress(*browser_errors()):
             window, _ = await self._tab.send(cdp.browser.get_window_for_target(self._tab.target_id))
             await self._tab.send(cdp.browser.set_window_bounds(
                 window, cdp.browser.Bounds(window_state=cdp.browser.WindowState.MINIMIZED)))
