@@ -114,7 +114,7 @@ Después pide, por ejemplo: «Busca trenes a Barcelona todos los viernes de febr
 
 ## Límites
 
-- Niños y bebés cuentan en los precios, pero la compra guiada no los rellena. En Iryo y en la web antigua de Renfe, el precio de un niño es una estimación (`≈`). El asiento exacto lo eliges en la web.
+- Niños y bebés cuentan en los precios. La compra guiada solo los rellena en Ouigo, y solo si son personas guardadas con fecha de nacimiento (`--para`). En Iryo y en la web antigua de Renfe, el precio de un niño es una estimación (`≈`). El asiento exacto lo eliges en la web.
 - Un descuento por persona.
 - Una compra admite 9 viajeros.
 - Las condiciones de un operador pueden prohibir la búsqueda automática. Las [condiciones de Ouigo](https://www.ouigo.com/es/condiciones-generales-de-venta-ouigo) prohíben los robots que extraen contenido. Usa `--operadores renfe,iryo` para no consultar Ouigo.
@@ -123,7 +123,7 @@ Después pide, por ejemplo: «Busca trenes a Barcelona todos los viernes de febr
 
 ## Datos
 
-Los planes, los perfiles, los viajeros, el historial, los precios recientes y los que copias de Iryo están en `~/.config/trenes`. Solo tu usuario puede leerlos. No hay servidor ni telemetría. `trenes personas lista` oculta el número de documento, salvo los tres últimos caracteres. Un enlace de compra de Ouigo contiene los nombres de los viajeros y su tipo de descuento.
+Los planes, los perfiles, los viajeros, el historial, los precios recientes y los que copias de Iryo están en `~/.config/trenes`. Solo tu usuario puede leerlos. No hay servidor ni telemetría. `trenes personas lista` oculta el número de documento, salvo los tres últimos caracteres. Un enlace de compra de Ouigo contiene los nombres de los viajeros, su tipo de descuento y el número del carné.
 
 ## Desarrollo
 
