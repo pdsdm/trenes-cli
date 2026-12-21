@@ -139,7 +139,7 @@ class RenfeShop:
             return not self.session
         if "words(document.body)" in script:
             return self.text
-        if "const wrong" in script or "const kind" in script:
+        if "const wrong" in script or "const kind =" in script:
             return []
         if "split('-')[1]" in script:
             return "003" if "carriageButton" in script else "0"
@@ -316,8 +316,8 @@ def test_renfe_adds_travellers_and_fills_each_form():
     real = shop.ask
     shop.ask = lambda script: 2 if "startsWith('complete-')).length" in script else real(script)
     done, said, scripts = renfe(shop, group=PAIR, total=6224, discounts=[None, None])
-    assert scripts.count("press(button(/^(Añadir|Aumentar|Más).*(adulto|viajero)/i))") == 1
-    assert "[0]);" in scripts and "[1]);" in scripts and '"Luis"' in scripts and "X0000000T" in scripts
+    assert scripts.count("press(pick('persona-button'))") == 1 and scripts.count("press(pick('addPersonsSidebarButton'))") == 1
+    assert '["A"].every' in scripts and scripts.count("[0]);") == 2 and '"Luis"' in scripts and "X0000000T" in scripts
     assert scripts.count("press(pick('traveller-data-submit-button'))") == 2
     assert "0023" in scripts and "0021" in scripts
     assert "pide los datos" not in said and "esperaba 62,24" in said
@@ -342,7 +342,7 @@ def test_renfe_asks_for_the_travellers_when_the_page_has_no_such_button(monkeypa
     shop = RenfeShop(user=("/search",))
     shop.paths = [RENFE[0], RENFE[-1]]
     real = shop.ask
-    shop.ask = lambda script: False if "Añadir|Aumentar" in script else real(script)
+    shop.ask = lambda script: False if "persona-button" in script else real(script)
     done, said, scripts = renfe(shop, group=PAIR, discounts=[None, None])
     assert "Pon 2 viajeros en Chrome" in said and "press(button(/^Buscar billetes/))" not in scripts
 

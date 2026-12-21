@@ -236,3 +236,13 @@ def test_renfe_does_not_press_a_fare_that_is_already_selected():
     done, _ = play(Renfe, pages)
     assert done
     assert any("aria-pressed" in script and "tariffs.find" in script for script in pages.scripts)
+
+
+def test_renfe_adds_the_other_adults_in_the_search_form():
+    pages = renfe()
+    pages.order.travellers = [ANA, {**ANA, "name": "Luis"}]
+    done, said = play(Renfe, pages)
+    assert done
+    assert any("pick('persona-button')" in script for script in pages.scripts)
+    assert any("pick('addPersonsSidebarButton')" in script for script in pages.scripts)
+    assert any('["A"].every' in script for script in pages.scripts)

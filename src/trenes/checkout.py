@@ -551,23 +551,29 @@ class Renfe(Guide):
             self.until("return !!pick('radio-departure') && !!button(/^Buscar billetes/);")
             self.ask("press(pick('radio-departure'));")
         self.sleep(1)
-        if len(self.order.travellers) > 1:
-            if not self.passengers():
-                return
-            if any(self.order.discounts):
-                self.say("Añade en Chrome el descuento de cada viajero: "
-                         f"{self.card_list()}. Guarda y pulsa Buscar billetes. Después sigo yo.")
-                return
-        elif self.order.card:
-            self.discount(self.order.card)
+        if self.kinds() and not self.passengers():
+            return
+        if (any(self.order.discounts) or self.order.card) and not self.person_discounts():
             return
         self.until("return press(button(/^Buscar billetes/));")
 
     def passengers(self) -> bool:
         try:
-            for _ in range(len(self.order.travellers) - 1):
-                self.until("return press(button(/^(Añadir|Aumentar|Más).*(adulto|viajero)/i));")
-                self.sleep(0.5)
+            self.until("return press(pick('persona-button'));")
+            self.until("return !!pick('addDraftTraveler');")
+            for n in range(1, len(kinds)):
+                self.until(f"""
+                    const count = () => shown().filter(e => e.tagName === 'SELECT' && e.id.startsWith('traveler-type-')).length;
+                    if (count() >= {n + 1}) return true;
+                    press(pick('addDraftTraveler'));
+                    await rest(1000);
+                    return count() >= {n + 1};""")
+            self.until(f"""
+                const kinds = shown().filter(e => e.tagName === 'SELECT' && e.id.startsWith('traveler-type-'));
+                return kinds.length === {len(kinds)} && {json.dumps(kinds)}.every((code, i) => put(kinds[i].id, code));""")
+            self.sleep(0.5)
+            self.until("return press(pick('addPersonsSidebarButton'));")
+            self.until(f"return shown().filter(e => e.tagName === 'BUTTON' && e.id.startsWith('footer-')).length === {len(kinds) + 1};")
         except ApiChangedError:
             self.say(f"Pon {len(self.order.travellers)} viajeros en Chrome y pulsa Buscar billetes. Después sigo yo.")
             return False
@@ -577,7 +583,7 @@ class Renfe(Guide):
         names = [person["name"] for person in self.order.travellers]
         return ", ".join(f"{name}: {card or 'sin descuento'}" for name, card in zip(names, self.order.discounts))
 
-    def discount(self, card: str) -> None:
+    def discount(self, card: str) -> bool:
         if card not in RENFE_FAMILY:
             self.say("Añade la Tarjeta Dorada en Chrome: «Descuentos, asistencia y extras», «Descuentos, tarjetas y "
                      "promos». Guarda y pulsa Buscar billetes. Después sigo yo.")
@@ -591,18 +597,28 @@ class Renfe(Guide):
         number = self.order.travellers[0].get("card_number")
         if not number:
             self.say("Escribe en Chrome el número de familia numerosa y guarda. Después pulsa Buscar billetes y sigo yo.")
-            return
+            return False
         try:
             self.until(f"return put('documentNumber', {json.dumps(number)});")
             self.save_family()
         except ApiChangedError:
             self.say("No he podido guardar el descuento. Revisa en Chrome el número de familia numerosa y guarda. "
                      "Después pulsa Buscar billetes y sigo yo.")
-            return
+            return False
         self.say("He añadido el descuento de familia numerosa.")
-        self.until("return press(button(/^Buscar billetes/));")
+        return True
+
+    def person_discounts(self) -> bool:
+        if len(self.order.travellers) > 1:
+            self.say("Añade en Chrome el descuento de cada viajero: "
+                     f"{self.card_list()}. Guarda y pulsa Buscar billetes. Después sigo yo.")
+            return False
+        if self.order.card:
+            return self.discount(self.order.card)
+        return True
 
     def save_family(self) -> None:
+        kinds = self.kinds()
         self.until("""return press(shown().find(e => e.tagName === 'BUTTON' && e.id !== 'saveEditButton' &&
             /^(Guardar|Aplicar|Añadir|Confirmar|Aceptar)/.test((e.innerText || '').trim())));""")
         self.until("return !pick('documentNumber') && press(pick('saveEditButton'));")
@@ -612,6 +628,9 @@ class Renfe(Guide):
     def family(self, card: str) -> None:
         person = self.order.travellers[0]
         self.until("return press(shown().find(e => e.tagName === 'BUTTON' && e.id.startsWith('footer-')));")
+    def kinds(self) -> list[str]:
+        return ["A"] * (len(self.order.travellers) - 1)
+
         self.until("return press(pick('familiaNumerosa'));")
         self.until(f"return put('dropdownLargeFamilyType', {json.dumps(RENFE_FAMILY[card])});")
         if region := person.get("region"):
@@ -655,7 +674,7 @@ class Renfe(Guide):
     def flexibility(self) -> None:
         if names := self.by_hand(True):
             self.say(f"Añade en Chrome: {', '.join(names)}. Después pulsa Continuar.")
-            return
+            return False
         self.sleep(3)
         if self.path().endswith("enhance-flexibility"):
             self.until("return location.pathname.endsWith('enhance-flexibility') ? press(pick('continuar-button')) : true;")
@@ -669,7 +688,7 @@ class Renfe(Guide):
             names.insert(0, "los asientos" if len(self.order.travellers) > 1 or self.round_trip else "el asiento")
         if names:
             self.say(f"Añade en Chrome: {', '.join(names)}. Después pulsa Continuar.")
-            return
+            return False
         self.until("return press(pick('continuar-payment'));")
 
     def seat(self, letters: str) -> None:
@@ -765,8 +784,8 @@ class Renfe(Guide):
         values = {"name": person["name"], "first-surname": first, "email": person["email"]}
         if second:
             values["second-surname"] = second
-        self.until(f"""return press(shown().filter(
-            e => e.tagName === 'BUTTON' && e.id.startsWith('complete-'))[{n}]);""")
+        self.until("""return press(shown().filter(
+            e => e.tagName === 'BUTTON' && e.id.startsWith('complete-'))[0]);""")
         self.until("return !!pick('first-surname') && !!pick('email');")
         wrong = self.ask(f"""
             const wrong = Object.entries({json.dumps(values)}).filter(([id, value]) => !put(id, value)).map(([id]) => id);
