@@ -1,9 +1,11 @@
+from typing import Any
 
 from rich import box
 from rich.table import Table
 
 from trenes.core.errors import UsageError
 from trenes.core.models import OPERATORS, euros, known
+from trenes.core.plans import Plan
 from trenes.core.schedule import WEEKDAYS, day_text
 from trenes.core.stations import title_name
 from trenes.planning import advice, planner
@@ -13,8 +15,7 @@ from .common import Json, OneTrip, PlanName, emit, out
 from .display import label, price_text, print_ages, train_text
 
 
-def price_history(name: PlanName, trip: OneTrip = None, as_json: Json = False) -> None:
-    """Muestra cómo han cambiado los precios del plan."""
+def history_items(name: str, trip: int | None) -> tuple[Plan, list[history.Change]]:
     doc = store.load_plan(name)
     items = history.changes(doc)
     if trip:
@@ -22,12 +23,23 @@ def price_history(name: PlanName, trip: OneTrip = None, as_json: Json = False) -
         items = [i for i in items if i.trip == trip]
     if not items:
         raise UsageError(f"Todavía no hay precios guardados. Ejecuta `trenes actualizar {name}`.")
+    return doc, items
+
+
+def history_data(name: str, trip: int | None = None) -> dict[str, Any]:
+    doc, items = history_items(name, trip)
+    return {"plan": doc["name"], "changes": [
+        {"trip": i.trip, "direction": i.direction, "train": i.key, "first_cents": i.first_cents,
+         "previous_cents": i.previous_cents, "current_cents": i.current_cents, "lowest_cents": i.lowest_cents,
+         "observations": i.observations, "first_seen": i.first_seen.isoformat(),
+         "last_seen": i.last_seen.isoformat(), "estimated": i.estimated} for i in items]}
+
+
+def price_history(name: PlanName, trip: OneTrip = None, as_json: Json = False) -> None:
+    """Muestra cómo han cambiado los precios del plan."""
     if as_json:
-        return emit({"plan": doc["name"], "changes": [
-            {"trip": i.trip, "direction": i.direction, "train": i.key, "first_cents": i.first_cents,
-             "previous_cents": i.previous_cents, "current_cents": i.current_cents, "lowest_cents": i.lowest_cents,
-             "observations": i.observations, "first_seen": i.first_seen.isoformat(),
-             "last_seen": i.last_seen.isoformat(), "estimated": i.estimated} for i in items]})
+        return emit(history_data(name, trip))
+    doc, items = history_items(name, trip)
     table = Table("#", "Tren", "Primero", "Ahora", "Mínimo", "Consultas", "Desde", box=box.SIMPLE_HEAD, pad_edge=False)
     for item in items:
         colour = "green" if item.current_cents < item.first_cents else "red" if item.current_cents > item.first_cents else "white"
@@ -72,14 +84,23 @@ def print_advice(item: advice.Advice) -> None:
     out.print(f"[dim]Comparo con {train.operator.capitalize()}: {scope}. Precios vistos {period}.[/dim]")
 
 
-def give_advice(name: PlanName, trip: OneTrip = None, as_json: Json = False) -> None:
-    """Compara los precios de un plan con los que has visto antes."""
+def advice_items(name: str, trip: int | None) -> tuple[Plan, list[advice.Advice]]:
     doc = store.load_plan(name)
     if trip:
         planner.trip_number(doc, trip)
-    items = advice.for_plan(doc, trip)
+    return doc, advice.for_plan(doc, trip)
+
+
+def advice_data(name: str, trip: int | None = None) -> dict[str, Any]:
+    doc, items = advice_items(name, trip)
+    return {"plan": doc["name"], "advice": [item.to_dict() for item in items]}
+
+
+def give_advice(name: PlanName, trip: OneTrip = None, as_json: Json = False) -> None:
+    """Compara los precios de un plan con los que has visto antes."""
     if as_json:
-        return emit({"plan": doc["name"], "advice": [item.to_dict() for item in items]})
+        return emit(advice_data(name, trip))
+    doc, items = advice_items(name, trip)
     if not items:
         raise UsageError(f"No hay trenes pendientes con precio. Ejecuta `trenes actualizar {doc['name']}`.")
     if trip:

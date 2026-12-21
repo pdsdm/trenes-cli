@@ -1,7 +1,8 @@
 import time
 import webbrowser
+from dataclasses import dataclass
 from datetime import date, timedelta
-from typing import Annotated, Optional
+from typing import Annotated, Any, Optional
 
 import typer
 from rich import box
@@ -10,7 +11,7 @@ from rich.table import Table
 
 from trenes.core import discounts
 from trenes.core.errors import UsageError
-from trenes.core.models import OPERATORS, Train, euros, known, useful
+from trenes.core.models import OPERATORS, SearchResult, Train, euros, known, useful
 from trenes.core.plans import Direction, with_kids
 from trenes.core.schedule import (
     MONTHS,
@@ -21,7 +22,7 @@ from trenes.core.schedule import (
     parse_time,
     parse_weekdays,
 )
-from trenes.core.stations import find, resolve, title_name
+from trenes.core.stations import Station, find, resolve, title_name
 from trenes.operators import iryo as iryo_shop
 from trenes.operators import ouigo as ouigo_shop
 from trenes.operators import renfe as renfe_shop
@@ -64,11 +65,15 @@ from .display import (
 from .iryo import copy_iryo_days, fill_iryo, need_iryo_copies
 
 
+def station_rows(query: str) -> list[dict[str, Any]]:
+    return [s.to_dict() for s in find(query)]
+
+
 def stations(query: Annotated[str, typer.Argument(metavar="NOMBRE")], as_json: Json = False) -> None:
     """Busca una estación o su código."""
-    hits = find(query)
     if as_json:
-        return emit([s.to_dict() for s in hits])
+        return emit(station_rows(query))
+    hits = find(query)
     if not hits:
         resolve(query)
     table = Table("Código", "Estación", "Operadores")
@@ -77,20 +82,38 @@ def stations(query: Annotated[str, typer.Argument(metavar="NOMBRE")], as_json: J
     out.print(table)
 
 
-def search(origin: Origin, destination: Destination,
-           day: Annotated[Optional[str], typer.Option("--fecha", "--date", "-d",
-                                                      help="2027-02-05, 5/2, viernes, hoy o mañana.")] = None,
-           back: Annotated[Optional[str], typer.Option("--vuelta", "--return", "-r", help="Fecha de vuelta.")] = None,
-           after: Annotated[str, typer.Option("--desde", "--after", help="Primera salida, HH:MM.")] = "00:00",
-           before: Annotated[str, typer.Option("--hasta", "--before", help="Última salida, HH:MM.")] = "23:59",
-           people: For = None, adults: Adults = None, cards: Discounts = None, operators: Operators = None,
-           sort: Annotated[str, typer.Option("--orden", "--sort", help="hora o precio")] = "hora",
-           direct: Direct = False,
-           everything: Annotated[bool, typer.Option("--todo", "--all", help="También las conexiones peores.")] = False,
-           open_page: Annotated[Optional[str], typer.Option("--abrir", "--open", help="Abre la web de un operador.")] = None,
-           copy_iryo: CopyIryo = False, fresh: Fresh = False, times: Times = False, as_json: Json = False,
-           children: Children = None, babies: Babies = None) -> None:
-    """Busca una fecha, o una ida y vuelta."""
+@dataclass
+class Search:
+    origin: Station
+    destination: Station
+    first: date
+    last: date | None
+    travellers: list[str | None]
+    kids: int
+    little: int
+    sort: str
+    found: dict[Direction, list[SearchResult]]
+
+    @property
+    def results(self) -> list[SearchResult]:
+        return [r for results in self.found.values() for r in results]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"origin": self.origin.to_dict(), "destination": self.destination.to_dict(),
+                "adults": len(self.travellers), "cards": self.travellers, "children": self.kids, "babies": self.little,
+                "coverage": planner.coverage(self.results),
+                "out": [r.to_dict() for r in self.found["out"]], "back": [r.to_dict() for r in self.found["back"]]}
+
+    def all_failed(self) -> bool:
+        answered = [r for r in self.results if r.status not in ("not_checked", "not_served")]
+        return bool(answered) and all(r.status not in ("ok", "no_trains") for r in answered)
+
+
+def find_trains(origin: str, destination: str, day: str | None, back: str | None, after: str, before: str,
+                people: str | None, adults: int | None, cards: str | None, operators: str | None, sort: str,
+                direct: bool, open_page: str | None = None, copy_iryo: bool = False, fresh: bool = False,
+                times: bool = False, as_json: bool = False, children: int | None = None,
+                babies: int | None = None) -> Search:
     if not day:
         raise UsageError("Falta la fecha. Por ejemplo: -d viernes")
     a, b = route(origin, destination)
@@ -100,7 +123,6 @@ def search(origin: Origin, destination: Destination,
     if last and last < first:
         raise UsageError("La vuelta es anterior a la ida.")
     _, travellers, kids, little, _ = party(people, adults, cards, children, babies, [first, *([last] if last else [])])
-    count = len(travellers)
     sort = {"hora": "time", "precio": "price"}.get(sort, sort)
     if sort not in ("time", "price"):
         raise UsageError("El orden es hora o precio.")
@@ -121,11 +143,29 @@ def search(origin: Origin, destination: Destination,
     if direct:
         for r in [r for results in found.values() for r in results]:
             r.trains = [t for t in r.trains if not t.changes]
+    return Search(a, b, first, last, travellers, kids, little, sort, found)
+
+
+def search(origin: Origin, destination: Destination,
+           day: Annotated[Optional[str], typer.Option("--fecha", "--date", "-d",
+                                                      help="2027-02-05, 5/2, viernes, hoy o mañana.")] = None,
+           back: Annotated[Optional[str], typer.Option("--vuelta", "--return", "-r", help="Fecha de vuelta.")] = None,
+           after: Annotated[str, typer.Option("--desde", "--after", help="Primera salida, HH:MM.")] = "00:00",
+           before: Annotated[str, typer.Option("--hasta", "--before", help="Última salida, HH:MM.")] = "23:59",
+           people: For = None, adults: Adults = None, cards: Discounts = None, operators: Operators = None,
+           sort: Annotated[str, typer.Option("--orden", "--sort", help="hora o precio")] = "hora",
+           direct: Direct = False,
+           everything: Annotated[bool, typer.Option("--todo", "--all", help="También las conexiones peores.")] = False,
+           open_page: Annotated[Optional[str], typer.Option("--abrir", "--open", help="Abre la web de un operador.")] = None,
+           copy_iryo: CopyIryo = False, fresh: Fresh = False, times: Times = False, as_json: Json = False,
+           children: Children = None, babies: Babies = None) -> None:
+    """Busca una fecha, o una ida y vuelta."""
+    result = find_trains(origin, destination, day, back, after, before, people, adults, cards, operators, sort, direct,
+                         open_page, copy_iryo, fresh, times, as_json, children, babies)
+    a, b, first, last, found = result.origin, result.destination, result.first, result.last, result.found
+    travellers, kids, little = result.travellers, result.kids, result.little
     if as_json:
-        emit({"origin": a.to_dict(), "destination": b.to_dict(), "adults": count, "cards": travellers,
-              "children": kids, "babies": little,
-              "coverage": planner.coverage([r for results in found.values() for r in results]),
-              "out": [r.to_dict() for r in found["out"]], "back": [r.to_dict() for r in found["back"]]})
+        emit(result.to_dict())
     sides: tuple[tuple[Direction, date | None], ...] = (("out", first), ("back", last))
     for direction, when in sides:
         if as_json or not when:
@@ -135,7 +175,7 @@ def search(origin: Origin, destination: Destination,
         shown = trains if everything else useful(trains)
         title = f"{escape(title_name(x.name))} → {escape(title_name(y.name))}, {day_text(when, True)}, {who_text(travellers, kids, little)}"
         if shown:
-            print_trains(shown, title, sort=sort)
+            print_trains(shown, title, sort=result.sort)
         elif any(r.status in ("ok", "no_trains") for r in found[direction]):
             out.print(f"[bold]{title}[/bold]: no hay trenes.")
         else:
@@ -154,13 +194,12 @@ def search(origin: Origin, destination: Destination,
             elif r.message and r.status != "not_served":
                 out.print(f"[dim]{escape(r.message)}[/dim]")
     if not as_json:
-        answers = [r for results in found.values() for r in results if r.fetched_at]
+        answers = [r for r in result.results if r.fetched_at]
         print_ages({o: [r.fetched_at for r in answers if r.fetched_at and r.operator == o] for o in OPERATORS},
                    any(r.cached for r in answers))
     if open_page:
         open_search(open_page, a, b, first, last, travellers)
-    results = [r for d in found.values() for r in d if r.status not in ("not_checked", "not_served")]
-    if results and all(r.status not in ("ok", "no_trains") for r in results):
+    if result.all_failed():
         raise typer.Exit(5)
 
 
@@ -261,22 +300,41 @@ def print_month(rows: list[prices.DayPrice], title: str, asked: list[str], detai
         out.print(f"Sin consultar: {', '.join(labels)}. Pueden tener precios más bajos.")
 
 
-def month_view(origin: Origin, destination: Destination,
-               month: Annotated[Optional[str], typer.Option("--mes", "--month", help="febrero o 2027-02")] = None,
-               weekdays: Annotated[Optional[str], typer.Option("--dias", "--days",
-                                                               help="Solo esos días de la semana: viernes,domingo.")] = None,
-               window: Annotated[str, typer.Option("--franja", "--window",
-                                                   help="16:00-21:00, mañana, tarde, noche o cualquiera.")] = "cualquiera",
-               both: Annotated[bool, typer.Option("--ida-y-vuelta", "--round-trip",
-                                                  help="También los precios del sentido contrario.")] = False,
-               detail: Annotated[bool, typer.Option("--detalle", "--detail",
-                                                    help="Una línea por día, con cada operador.")] = False,
-               people: For = None, adults: Adults = None, cards: Discounts = None, direct: Direct = False,
-               operators: Operators = None,
-               copy_iryo: CopyIryo = False, complete: Complete = False,
-               fresh: Fresh = False, times: Times = False, as_json: Json = False, children: Children = None,
-               babies: Babies = None) -> None:
-    """Muestra el precio más bajo de cada día de un mes."""
+@dataclass
+class Month:
+    origin: Station
+    destination: Station
+    days: list[date]
+    weekdays: list[int] | None
+    window: Window
+    direct: bool
+    travellers: list[str | None]
+    kids: int
+    little: int
+    asked: list[str]
+    ways: list[tuple[Station, Station]]
+    found: list[list[prices.DayPrice]]
+
+    @property
+    def quotes(self) -> list[prices.Quote]:
+        return [q for rows in self.found for r in rows for q in r.quotes]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"origin": self.origin.to_dict(), "destination": self.destination.to_dict(),
+                "adults": len(self.travellers), "cards": self.travellers, "children": self.kids, "babies": self.little,
+                "month": f"{self.days[0]:%Y-%m}", "weekdays": self.weekdays, "window": str(self.window),
+                "direct": self.direct, "out": [r.to_dict() for r in self.found[0]],
+                "back": [r.to_dict() for r in self.found[1]] if len(self.found) > 1 else []}
+
+    def all_failed(self) -> bool:
+        answered = [q for q in self.quotes if q.status not in ("not_checked", "not_served")]
+        return bool(answered) and all(q.status == "failed" for q in answered)
+
+
+def find_month(origin: str, destination: str, month: str | None, weekdays: str | None, window: str, both: bool,
+               people: str | None, adults: int | None, cards: str | None, direct: bool, operators: str | None,
+               copy_iryo: bool = False, complete: bool = False, fresh: bool = False, times: bool = False,
+               as_json: bool = False, children: int | None = None, babies: int | None = None) -> Month:
     if not month:
         raise UsageError("Falta el mes. Por ejemplo: --mes febrero")
     a, b = route(origin, destination)
@@ -289,9 +347,10 @@ def month_view(origin: Origin, destination: Destination,
     ways = [(a, b), (b, a)] if both else [(a, b)]
     if copy_iryo:
         copy_iryo_days(ways, [days] * len(ways), fresh)
+
     def keep(trains: list[tuple[str, str, Train]]) -> None:
         save_history(lambda: history.record(trains, len(travellers),
-                                                 with_kids(travellers, kids, little)))
+                                            with_kids(travellers, kids, little)))
 
     stats, start = cache.Stats(), time.monotonic()
     amount = len(days) * len(ways) * len(asked)
@@ -317,23 +376,43 @@ def month_view(origin: Origin, destination: Destination,
         fill_iryo(lambda: sum(len(prices.needs_iryo(rows)) for rows in found), ask_iryo)
     if times:
         print_times(stats, start)
-    quotes = [q for rows in found for r in rows for q in r.quotes]
+    return Month(a, b, days, chosen, hours_wanted, direct, travellers, kids, little, asked, ways, found)
+
+
+def month_view(origin: Origin, destination: Destination,
+               month: Annotated[Optional[str], typer.Option("--mes", "--month", help="febrero o 2027-02")] = None,
+               weekdays: Annotated[Optional[str], typer.Option("--dias", "--days",
+                                                               help="Solo esos días de la semana: viernes,domingo.")] = None,
+               window: Annotated[str, typer.Option("--franja", "--window",
+                                                   help="16:00-21:00, mañana, tarde, noche o cualquiera.")] = "cualquiera",
+               both: Annotated[bool, typer.Option("--ida-y-vuelta", "--round-trip",
+                                                  help="También los precios del sentido contrario.")] = False,
+               detail: Annotated[bool, typer.Option("--detalle", "--detail",
+                                                    help="Una línea por día, con cada operador.")] = False,
+               people: For = None, adults: Adults = None, cards: Discounts = None, direct: Direct = False,
+               operators: Operators = None,
+               copy_iryo: CopyIryo = False, complete: Complete = False,
+               fresh: Fresh = False, times: Times = False, as_json: Json = False, children: Children = None,
+               babies: Babies = None) -> None:
+    """Muestra el precio más bajo de cada día de un mes."""
+    result = find_month(origin, destination, month, weekdays, window, both, people, adults, cards, direct, operators,
+                        copy_iryo, complete, fresh, times, as_json, children, babies)
     if as_json:
-        emit({"origin": a.to_dict(), "destination": b.to_dict(), "adults": len(travellers), "cards": travellers, "children": kids, "babies": little,
-              "month": f"{days[0]:%Y-%m}", "weekdays": chosen, "window": str(hours_wanted), "direct": direct,
-              "out": [r.to_dict() for r in found[0]], "back": [r.to_dict() for r in found[1]] if both else []})
+        emit(result.to_dict())
     else:
+        days, hours_wanted = result.days, result.window
         hours_text = "" if hours_wanted == Window() else f", {hours_wanted}"
-        for (x, y), rows in zip(ways, found):
+        for (x, y), rows in zip(result.ways, result.found):
             print_month(rows, f"{escape(title_name(x.name))} → {escape(title_name(y.name))}, {MONTHS[days[0].month - 1]} "
-                              f"{days[0].year}{hours_text}, {who_text(travellers, kids, little)}", asked, detail)
+                              f"{days[0].year}{hours_text}, {who_text(result.travellers, result.kids, result.little)}",
+                        result.asked, detail)
+        quotes = result.quotes
         if any(q.train and q.train.estimated for q in quotes):
             out.print("[dim]≈ Precio calculado. El precio final está en la web.[/dim]")
         answers = [q for q in quotes if q.fetched_at]
         print_ages({o: [q.fetched_at for q in answers if q.fetched_at and q.operator == o] for o in OPERATORS},
                    any(q.cached for q in answers))
-    answered = [q for q in quotes if q.status not in ("not_checked", "not_served")]
-    if answered and all(q.status == "failed" for q in answered):
+    if result.all_failed():
         raise typer.Exit(5)
 
 

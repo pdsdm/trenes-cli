@@ -1,6 +1,7 @@
 import copy
+from dataclasses import dataclass
 from datetime import date
-from typing import Annotated, Optional
+from typing import Annotated, Any, Optional
 
 import typer
 from rich import box
@@ -229,6 +230,43 @@ def find_changes(name: PlanName, trip: OneTrip = None,
                  apply: Annotated[bool, typer.Option("--aplicar", help="Guarda el cambio en el plan.")] = False,
                  fresh: Fresh = False, as_json: Json = False) -> None:
     """Busca fechas cercanas más baratas para un plan."""
+    found = look_for_changes(name, trip, outbound, inbound, margin, budget, operators, apply, fresh)
+    doc, live, explored, failed, best = found.plan, found.live, found.explored, found.failed, found.best
+    names, margin = found.names, found.margin
+    if as_json:
+        return emit(found.to_dict(apply))
+    print_failed(failed)
+    if apply:
+        show_plan(doc)
+        return
+    for entry in live["trips"]:
+        for note in planner.gaps(entry) if not entry["skip"] else []:
+            if "sin consultar" not in note:
+                out.print(f"[yellow]Viaje {entry['n']}: {escape(note)}[/yellow]")
+    print_iryo_gap(explored)
+    flags = flexible_flags(doc, margin, names)
+    if trip:
+        return print_options(live, next(x for x in explored if x.trip["n"] == trip), flags)
+    print_suggestions(live, explored, best, flags)
+
+
+@dataclass
+class Changes:
+    plan: Plan
+    live: Plan
+    explored: list[flexible.TripOptions]
+    failed: list[str]
+    best: flexible.Combination
+    names: list[str]
+    margin: int
+
+    def to_dict(self, applied: bool) -> dict[str, Any]:
+        return {"applied": applied, **({"plan": self.plan} if applied else {}),
+                **changes_data(self.explored, self.failed, self.best)}
+
+
+def look_for_changes(name: str, trip: int | None, outbound: str | None, inbound: str | None, margin: int | None,
+                     budget: float | None, operators: str | None, apply: bool, fresh: bool) -> Changes:
     if (outbound or inbound) and not (trip and apply):
         raise UsageError("--ida y --vuelta se usan con --viaje y --aplicar.")
     if trip and budget is not None:
@@ -257,18 +295,4 @@ def find_changes(name: PlanName, trip: OneTrip = None,
             flexible.apply(doc, options)
             planner.save(doc)
             remember(doc)
-    if as_json:
-        return emit({"applied": apply, **({"plan": doc} if apply else {}), **changes_data(explored, failed, best)})
-    print_failed(failed)
-    if apply:
-        show_plan(doc)
-        return
-    for entry in live["trips"]:
-        for note in planner.gaps(entry) if not entry["skip"] else []:
-            if "sin consultar" not in note:
-                out.print(f"[yellow]Viaje {entry['n']}: {escape(note)}[/yellow]")
-    print_iryo_gap(explored)
-    flags = flexible_flags(doc, margin, names)
-    if trip:
-        return print_options(live, next(x for x in explored if x.trip["n"] == trip), flags)
-    print_suggestions(live, explored, best, flags)
+    return Changes(doc, live, explored, failed, best, names, margin)

@@ -9,7 +9,7 @@ import typer
 from trenes import ics
 from trenes.core.errors import UsageError
 from trenes.core.models import Train, known, useful
-from trenes.core.plans import Direction, FlexibleSearch, Plan
+from trenes.core.plans import Direction, FlexibleSearch, Plan, Trip
 from trenes.core.schedule import (
     Rule,
     day_text,
@@ -144,20 +144,26 @@ def plan(origin: Origin, destination: Destination,
 
 def plans(as_json: Json = False) -> None:
     """Lista los planes guardados."""
+    names = store.plan_names()
     if as_json:
-        return emit(store.plan_names())
-    if not store.plan_names():
+        return emit(names)
+    if not names:
         print("No hay planes. Crea uno con `trenes plan`.")
-    for item in store.plan_names():
+    for item in names:
         print(item)
+
+
+def plan_view(name: str, trip: int | None = None) -> Plan | Trip:
+    doc = store.load_plan(name)
+    return planner.trip_number(doc, trip) if trip else doc
 
 
 def show(name: PlanName, trip: OneTrip = None,
          as_json: Json = False) -> None:
     """Muestra un plan, o todos los trenes de un viaje."""
-    doc = store.load_plan(name)
     if as_json:
-        return emit(planner.trip_number(doc, trip) if trip else doc)
+        return emit(plan_view(name, trip))
+    doc = store.load_plan(name)
     if not trip:
         return show_plan(doc)
     item = planner.trip_number(doc, trip)
@@ -176,6 +182,12 @@ def edit(name: PlanName, trip: TripNumber,
          no_limit: Annotated[bool, typer.Option("--sin-maximo", help="Acepta un tren que supera el máximo.")] = False,
          as_json: Json = False) -> None:
     """Salta un viaje o elige otro tren."""
+    doc = change_trip(name, trip, skip, outbound, inbound, no_limit)
+    emit(doc) if as_json else show_plan(doc)
+
+
+def change_trip(name: str, trip: int, skip: bool | None, outbound: str | None, inbound: str | None,
+                no_limit: bool) -> Plan:
     with store.lock():
         doc = store.load_plan(name)
         item = planner.trip_number(doc, trip)
@@ -191,12 +203,10 @@ def edit(name: PlanName, trip: TripNumber,
                 planner.pin(doc, item, direction, service, no_limit)
         planner.choose(doc, item)
         planner.save(doc)
-    emit(doc) if as_json else show_plan(doc)
+    return doc
 
 
-def refresh(name: PlanName, complete: Complete = False, as_json: Json = False, trip: OneTrip = None,
-            operators: Operators = None) -> None:
-    """Busca otra vez los viajes sin comprar."""
+def refresh_trips(name: str, trip: int | None, operators: str | None) -> Plan:
     chosen = operator_list(operators) if operators else None
     with store.lock():
         doc = store.load_plan(name)
@@ -204,6 +214,13 @@ def refresh(name: PlanName, complete: Complete = False, as_json: Json = False, t
         planner.refresh(doc, items, progress, operators=chosen)
         planner.save(doc)
         remember(doc)
+    return doc
+
+
+def refresh(name: PlanName, complete: Complete = False, as_json: Json = False, trip: OneTrip = None,
+            operators: Operators = None) -> None:
+    """Busca otra vez los viajes sin comprar."""
+    doc = refresh_trips(name, trip, operators)
     if complete:
         doc = complete_plan(doc["name"])
     emit(doc) if as_json else show_plan(doc)
@@ -213,6 +230,10 @@ def calendar_file(name: PlanName,
                   everything: Annotated[bool, typer.Option("--todo", help="También los viajes sin pagar.")] = False,
                   target: Annotated[Optional[Path], typer.Option("--archivo", help="Archivo de salida.")] = None) -> None:
     """Crea un archivo .ics con los trenes pagados."""
+    print(f"Calendario guardado en {write_calendar(name, everything, target)}.")
+
+
+def write_calendar(name: str, everything: bool, target: Path | None) -> Path:
     doc = store.load_plan(name)
     if not everything and not any(bk["state"] == "paid" for t in doc["trips"] for bk in t["bookings"]):
         raise UsageError("No hay viajes pagados. Añade --todo para incluir los demás.")
@@ -222,4 +243,4 @@ def calendar_file(name: PlanName,
         target.write_bytes(text.encode("utf-8"))
     except OSError:
         raise UsageError(f"No se puede escribir {target}. Comprueba que la carpeta existe y que es un archivo.") from None
-    print(f"Calendario guardado en {target}.")
+    return target
