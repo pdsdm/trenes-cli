@@ -73,6 +73,14 @@ def mcp_server() -> None:
     server.serve()
 
 
+def web_server(port: Annotated[int, typer.Option("--puerto", "--port", min=0, max=65535,
+                                                  help="Puerto local. 0 elige uno libre.")] = 8765) -> None:
+    """Revisa los planes en el navegador, solo desde este ordenador."""
+    from trenes import web
+
+    web.serve(port)
+
+
 def version() -> None:
     """Escribe la versión."""
     print(__version__)
@@ -108,6 +116,7 @@ command("vigilar", alerts.watch_prices)
 command("calendario", plans.calendar_file)
 command("interfaz", interface)
 command("mcp", mcp_server, "server")
+command("web", web_server)
 command("version", version)
 
 

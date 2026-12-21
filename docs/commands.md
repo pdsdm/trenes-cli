@@ -23,6 +23,7 @@
 | `trenes aconsejar` | Dice si un precio es bajo, normal o caro |
 | `trenes vigilar` | Consulta los precios cada pocas horas y avisa |
 | `trenes interfaz` | Abre los planes en una pantalla interactiva |
+| `trenes web` | Revisa los planes en el navegador, solo desde este ordenador |
 | `trenes mcp` | Inicia el servidor MCP para agentes |
 | `trenes comprar` | Abre cada compra lista para que pagues |
 | `trenes tarifas` | Compara las tarifas de un viaje con los extras que necesitas |
@@ -210,6 +211,20 @@ Si un viaje necesita dos compras, la CLI comprueba las dos antes de abrir la pri
 Si la CLI no puede comprobar un precio de Iryo, usa el último que tiene. Si tiene más de 12 horas, necesita tu confirmación o una copia nueva.
 
 La CLI apunta cada compra antes de abrir la web. No la abre otra vez hasta que das el resultado.
+
+## Web local
+
+```sh
+trenes web
+trenes web --puerto 8800
+```
+
+- `trenes web` escribe la dirección, por ejemplo `http://127.0.0.1:8765/`. Ábrela en el navegador. Solo escucha en este ordenador. Ctrl+C lo para. Con `--puerto 0` la CLI elige un puerto libre.
+- Lista de planes. Un plan muestra cada viaje con sus trenes, precios, presupuesto y el estado de cada compra. `calendario` muestra los viajes de un mes (`?mes=2027-02`). `historial` muestra cómo han cambiado los precios (`?viaje=2`). `alternativas` muestra fechas cercanas más baratas.
+- Las alternativas no buscan hasta que abres `?calcular=1`. Esa búsqueda consulta a los operadores como `trenes cambios` y puede tardar.
+- Es de solo lectura. No cambia planes ni abre compras. Cada página muestra el comando de la CLI que hace el cambio.
+- El calendario solo muestra los viajes del plan. Para el precio de cada día de un mes, usa `trenes precios`.
+- Solo acepta peticiones GET. Rechaza cualquier `Host` que no sea `127.0.0.1` o `localhost`, para que otra web no pueda leer tus planes a través de tu navegador.
 
 ## Servidor MCP
 

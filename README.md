@@ -91,6 +91,7 @@ Consulta la [referencia completa](docs/commands.md) o ejecuta `trenes COMANDO --
 | [Ajustar el presupuesto](docs/commands.md#presupuesto-avisos-y-calendario) | `trenes optimizar feb --presupuesto 250` |
 | [Recibir un aviso si baja el precio](docs/commands.md#avisos-de-precios) | `trenes vigilar feb --ahorro 15%` |
 | [Consultar el historial](docs/commands.md#presupuesto-avisos-y-calendario) | `trenes historial feb` |
+| [Revisar el plan en el navegador](docs/commands.md#web-local) | `trenes web` |
 
 ## Comprar
 
