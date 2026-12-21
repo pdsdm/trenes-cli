@@ -20,6 +20,8 @@ from trenes.core.stations import Station, names
 
 from . import renfe_legacy
 
+name = "renfe"
+needs_browser = False
 WEB = "https://venta.rsv.renfe.com"
 FORM = "https://www.renfe.com/es/es/buscador-billetes"
 API = "https://api.rsv.renfe.com"

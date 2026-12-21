@@ -12,6 +12,8 @@ from trenes.core.schedule import MADRID, MONTHS, day_text
 from trenes.core.stations import IRYO_CODES, Station, iryo_serves, names, normalise
 from trenes.storage import store
 
+name = "iryo"
+needs_browser = True
 BASE = "https://iryo.eu/es/booking/travels"
 CLIENT = "eyJjbGllbnRJZCI6ImIyYyIsImNoYW5uZWwiOiIiLCJpc1JlcXVlc3RQYXJhbSI6dHJ1ZX0%3D"
 ITEM = re.compile(r"(?<![\d:.,])(?P<time>[01]?\d|2[0-3]):(?P<minute>[0-5]\d)(?![\d:])(?!\s*h\b)"

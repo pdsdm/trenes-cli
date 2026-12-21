@@ -12,6 +12,8 @@ from trenes.core.errors import ApiChangedError, BlockedError, TrenesError, Upstr
 from trenes.core.models import Fare, Offer, SearchResult, Train
 from trenes.core.stations import Station, ouigo_serves
 
+name = "ouigo"
+needs_browser = False
 BASE = "https://ventas.ouigo.com/es-ES/_deeplink/journey-search"
 API = "/api/Sale/journeysearch"
 LOGIN = "/api/Token/login"
