@@ -557,7 +557,11 @@ class Renfe(Guide):
             return
         self.until("return press(button(/^Buscar billetes/));")
 
+    def kinds(self) -> list[str]:
+        return ["A"] * (len(self.order.travellers) - 1)
+
     def passengers(self) -> bool:
+        kinds = self.kinds()
         try:
             self.until("return press(pick('persona-button'));")
             self.until("return !!pick('addDraftTraveler');")
@@ -605,12 +609,8 @@ class Renfe(Guide):
             return False
         number = person.get("card_number")
         if not number:
-    def kinds(self) -> list[str]:
-        return ["A"] * (len(self.order.travellers) - 1)
-
             self.say(f"Escribe en Chrome el número de familia numerosa{who} y guarda. "
                      "Después pulsa Buscar billetes y sigo yo.")
-        kinds = self.kinds()
             return False
         try:
             self.until(f"return put('documentNumber', {json.dumps(number)});")
@@ -662,6 +662,9 @@ class Renfe(Guide):
             const card = footer && pick(footer.id.slice(7));
             return !pick('saveEditButton') && !!card && !/Sin descuentos/.test(card.innerText);""")
 
+    def family(self, card: str, n: int = 0) -> None:
+        person = self.order.travellers[n]
+        self.open_person(n)
         self.until("return press(pick('familiaNumerosa'));")
         self.until(f"return put('dropdownLargeFamilyType', {json.dumps(RENFE_FAMILY[card])});")
         if region := person.get("region"):
@@ -701,14 +704,11 @@ class Renfe(Guide):
     def by_hand(self, flexible: bool) -> list[str]:
         return [e["name"] for e in self.extras if e["name"] != "incluido" and not {"asiento", "silencio"} & set(e["covers"])
                 and bool({"cambios", "reembolso"} & set(e["covers"])) == flexible]
-    def family(self, card: str, n: int = 0) -> None:
-        person = self.order.travellers[n]
-        self.open_person(n)
 
     def flexibility(self) -> None:
         if names := self.by_hand(True):
             self.say(f"Añade en Chrome: {', '.join(names)}. Después pulsa Continuar.")
-            return False
+            return
         self.sleep(3)
         if self.path().endswith("enhance-flexibility"):
             self.until("return location.pathname.endsWith('enhance-flexibility') ? press(pick('continuar-button')) : true;")
@@ -722,7 +722,7 @@ class Renfe(Guide):
             names.insert(0, "los asientos" if len(self.order.travellers) > 1 or self.round_trip else "el asiento")
         if names:
             self.say(f"Añade en Chrome: {', '.join(names)}. Después pulsa Continuar.")
-            return False
+            return
         self.until("return press(pick('continuar-payment'));")
 
     def seat(self, letters: str) -> None:
