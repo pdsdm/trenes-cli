@@ -5,6 +5,7 @@ import secrets
 import string
 import time
 from datetime import date, datetime, timedelta
+from typing import Any, cast
 from urllib.parse import quote, urlencode, urljoin, urlsplit
 
 import httpx
@@ -82,7 +83,7 @@ def _random(n: int) -> str:
     return "".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(n))
 
 
-def _fetch(http: httpx.Client, origin: Station, destination: Station, day: date, adults: int) -> object:
+def _fetch(http: httpx.Client, origin: Station, destination: Station, day: date, adults: int) -> Any:
     shown = day.strftime("%d/%m/%Y")
     form = {
         "tipoBusqueda": "autocomplete", "currenLocation": "menuBusqueda", "vengoderenfecom": "SI",
@@ -142,7 +143,7 @@ def read_literal(text: str, start: int = 0) -> object:
             part = json.dumps(part)
         elif kind == "string":
             part = re.sub(r"\\(.)", lambda m: "'" if m[1] == "'" else m[0], part)
-        depth += {"open": 1, "close": -1}.get(kind, 0)
+        depth += {"open": 1, "close": -1}.get(kind or "", 0)
         parts.append(part)
         if depth <= 0 and kind in ("string", "word", "number", "close"):
             break
@@ -180,7 +181,7 @@ def _train(row: dict, adults: int) -> Train:
                      leg["cdgoEstacionOrigenTrayecto"], leg["cdgoEstacionDestinoTrayecto"]))
     fares = []
     for fare in row.get("tarifasDisponibles") or []:
-        price = PRICE.fullmatch(fare["precioTarifa"])
+        price = cast(re.Match[str], PRICE.fullmatch(fare["precioTarifa"]))
         cents = int(price[1]) * 100 + int((price[2] or "0").ljust(2, "0"))
         fares.append(Fare(html.unescape(fare.get("titulo") or "Renfe"), cents * adults))
     fares.sort(key=lambda f: f.total_cents)

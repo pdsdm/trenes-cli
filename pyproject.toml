@@ -75,6 +75,7 @@ markers = ["perf: timing measurements, run with pytest -m perf"]
 select = ["E4", "E7", "E9", "F", "I"]
 
 [tool.mypy]
-files = ["src/trenes/core", "src/trenes/storage", "src/trenes/planning", "src/trenes/monitoring"]
+files = ["src/trenes/core", "src/trenes/storage", "src/trenes/planning", "src/trenes/monitoring",
+         "src/trenes/operators"]
 ignore_missing_imports = true
 follow_imports = "silent"

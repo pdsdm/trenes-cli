@@ -7,6 +7,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from datetime import time as clock
+from typing import Any
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
@@ -65,7 +66,7 @@ class Client:
     def close(self) -> None:
         self._http.close()
 
-    def request(self, method: str, url: str, headers: dict[str, str], body: object = None) -> object:
+    def request(self, method: str, url: str, headers: dict[str, str], body: object = None) -> Any:
         for attempt in range(3):
             last = attempt == 2
             try:
@@ -116,7 +117,7 @@ class Client:
             self._headers, self._expires = headers, time.time() + min(int(answer.get("expiresIn") or 1800), 1800) - 60
             return headers
 
-    def post(self, path: str, body: object) -> object:
+    def post(self, path: str, body: object) -> Any:
         return self.request("POST", API + path, self._session(), body)
 
 

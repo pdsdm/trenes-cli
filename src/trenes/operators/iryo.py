@@ -3,6 +3,7 @@ import re
 import subprocess
 import sys
 from datetime import date, datetime, time, timedelta, timezone
+from typing import cast
 from urllib.parse import quote
 
 from trenes.browser import Session
@@ -73,7 +74,7 @@ def parse(doc: dict, origin: Station, destination: Station) -> list[Train]:
                 legs = route["legs"]
                 leaves = datetime.strptime(legs[0]["departure_station"]["departure_timestamp"], "%Y-%m-%dT%H:%M:%S%z")
                 arrives = datetime.strptime(legs[-1]["arrival_station"]["arrival_timestamp"], "%Y-%m-%dT%H:%M:%S%z")
-                fares = {}
+                fares: dict[str, Fare] = {}
                 for bundle in route.get("bundles") or []:
                     name = labels.get(bundle["items"][0]["product_code"])
                     if name and bundle.get("price") is not None:
@@ -118,29 +119,30 @@ def make_train(origin: Station, destination: Station, day: date, leaves: time, a
 
 
 def parse_text(text: str, origin: Station, destination: Station, day: date, adults: int) -> list[Train]:
-    items = []
+    items: list[tuple[str, int | time, int, int]] = []
     for match in ITEM.finditer(text):
         if match["price"]:
             items.append(("price", round(float(match["price"].replace(",", ".")) * 100), match.start(), match.end()))
         else:
             items.append(("time", time(int(match["time"]), int(match["minute"])), match.start(), match.end()))
-    trains, i = {}, 0
+    trains: dict[str, Train] = {}
+    i = 0
     while i + 2 < len(items):
         (a, leaves, *_), (b, arrives, _, arrived), (c, _, first, _) = items[i:i + 3]
         gap = 0
-        if (a, b) == ("time", "time"):
+        if isinstance(leaves, time) and isinstance(arrives, time):
             gap = (arrives.hour * 60 + arrives.minute - leaves.hour * 60 - leaves.minute) % (24 * 60)
-        if c != "price" or not 0 < gap <= MAX_MINUTES:
+        if c != "price" or not isinstance(leaves, time) or not isinstance(arrives, time) or not 0 < gap <= MAX_MINUTES:
             i += 1
             continue
         if NOT_A_FARE.search(normalise(text[arrived:first])):
             i += 2
             continue
         end = i + 2
-        prices = []
+        prices: list[int] = []
         while end < len(items) and items[end][0] == "price" and (not prices or FARE_NAMES.fullmatch(
                 normalise(text[items[end - 1][3]:items[end][2]]))):
-            prices.append(items[end][1])
+            prices.append(cast(int, items[end][1]))
             end += 1
         positive = [p for p in prices if p >= 500]
         if positive:
