@@ -3,7 +3,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 
-from trenes.core import discounts, schedule
+from trenes.core import discounts, family_cards, schedule
 from trenes.core.errors import UsageError
 from trenes.core.stations import normalise
 
@@ -145,6 +145,9 @@ def fill(person: dict, values: dict[str, str]) -> dict:
         if field.key == "document_type" and value != result.get("document_type"):
             result.pop("document", None)
         result[field.key] = value
+    region_name, number = result.get("region"), result.get("card_number")
+    if region_name and number and not family_cards.accepts(region_name, number):
+        raise UsageError(f"El número de carné no es válido. En {region_name} el formato es {family_cards.example(region_name)}.")
     return result
 
 
