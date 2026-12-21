@@ -121,3 +121,11 @@ def test_iryo_with_a_family_discount_opens_the_link(guided, market):
     iryo_plan(market)
     call("comprar", "feb", "--viaje", "1", input="s\nn\n")
     assert guided["orders"] == [] and len(guided["opened"]) == 1
+
+
+def test_ouigo_is_guided_for_two_travellers(guided):
+    call("personas", "añadir", "luis", "--nombre", "Luis", "--apellidos", "Tres", "--descuento", "ninguno")
+    make_plan("--operadores", "ouigo", "--para", "ana,luis", "--reemplazar")
+    call("comprar", "feb", "--viaje", "1", input="s\nana@example.com\n600000000\nn\n")
+    (order,) = guided["orders"]
+    assert [p["name"] for p in order.travellers] == ["Ana", "Luis"] and guided["opened"] == []

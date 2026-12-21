@@ -133,7 +133,7 @@ def card_steps(plan: dict, operator: str) -> list[str]:
 
 
 def can_guide(plan: dict, trip: dict, booking: dict) -> bool:
-    if not plan["people"]:
+    if not plan["people"] or len(plan["people"]) != plan["adults"]:
         return False
     if booking["operator"] == "ouigo":
         return True

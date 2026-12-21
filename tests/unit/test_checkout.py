@@ -270,3 +270,38 @@ def test_renfe_warns_about_another_date_or_traveller_count():
     shop.ask = two
     done, said, scripts = renfe(shop)
     assert "pide los datos de 2 viajeros y tu plan tiene 1" in said and "error-terms" not in scripts
+
+
+LUIS = {"name": "Luis", "surname": "Pérez", "email": "luis@example.com", "phone": "+34611111111",
+        "document_type": "dni", "document": "00000000T", "region": "Madrid", "card_number": "FN-2"}
+
+
+def test_ouigo_fills_every_traveller_with_their_own_discount():
+    ana = {**ANA, "document_type": "nie", "document": "X0000000T", "region": "Baleares", "card_number": "FN-1"}
+    shop = Shop(ALL, "06:40 Madrid 09:45 2 adultos Total 96€")
+    done, said = run(shop, travellers=[ana, LUIS], total_cents=9600, cards=True)
+    names = next(s for s in shop.scripts if "const values" in s)
+    cards = [s for s in shop.scripts if "communityCode" in s]
+    assert done and '"passengers.adults.1.firstName": "Luis"' in names and '"passengers.adults.1.lastName": "P\\u00e9rez"' in names
+    assert "passengers.adults.0.firstName" not in names and "isCustomer', true" in " ".join(shop.scripts)
+    assert len(cards) == 2 and "adult-1_" in cards[0] and "adult-2_" in cards[1]
+    assert all(f'"{text}"' in cards[1] for text in ("DNI espa\\u00f1ol", "00000000T", "madrid", "FN-2"))
+    assert "Los datos del descuento ya están" in said
+
+
+def test_ouigo_stops_when_a_second_traveller_is_missing_discount_data():
+    shop = Shop(ALL, user=("contacts",))
+    shop.absent = ["comunidad autónoma"]
+    done, said = run(shop, travellers=[ANA, LUIS], total_cents=9600, cards=True)
+    assert "Completa en Chrome los datos del descuento: comunidad autónoma." in said
+    assert not any("acknowledged" in s for s in shop.scripts)
+
+
+def test_ouigo_round_trip_adds_the_extras_of_each_way():
+    back = ["/es-ES/options/inbound", "/es-ES/seat-map/inbound/0"]
+    paths = [*ALL[:3], *back, *ALL[3:]]
+    shop = Shop(paths, "06:40 Madrid 09:45 18:00 21:00 Total 96€")
+    done, said = run(shop, total_cents=9600, times=["06:40", "09:45", "18:00", "21:00"],
+                     extras={"out": [FLEX], "back": [{**FLEX, "code": "FXBACK"}]})
+    scripts = " ".join(shop.scripts)
+    assert done and "e2e_options_FLEX_toggle" in scripts and "e2e_options_FXBACK_toggle" in scripts
