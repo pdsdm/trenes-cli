@@ -100,6 +100,14 @@ def test_iryo_fills_the_buyer_and_leaves_the_other_travellers_to_the_user():
     assert not any("next().click()" in s for s in page.scripts if "ilsa-purchaser-email" in s)
 
 
+def test_iryo_guides_a_return_leg_booked_alone():
+    made = order()
+    made.legs = {"back": made.legs["out"]}
+    page = Page(FLOW)
+    done, said = run(page, made)
+    assert done and said[0].startswith("He elegido el tren de las 06:09")
+
+
 def test_iryo_extras_are_left_to_the_user():
     page = Page(FLOW)
     done, said = run(page, order(extras=[{"name": "Mascota", "covers": ["mascota"]}]))

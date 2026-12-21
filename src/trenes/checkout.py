@@ -442,12 +442,18 @@ class Renfe(Guide):
     last = "review-and-pay"
 
     @property
-    def way(self) -> str:
-        return next(iter(self.order.legs))
+    def round_trip(self) -> bool:
+        return len(self.order.legs) > 1
+
+    def way_of(self, step: str) -> str:
+        return ("back" if step == "inbound" else "out") if self.round_trip else next(iter(self.order.legs))
 
     @property
     def extras(self) -> list[dict]:
-        return self.order.extras.get(self.way, [])
+        return [e for way in self.order.legs for e in self.order.extras.get(way, [])]
+
+    def wants_seat(self) -> bool:
+        return any(self.order.wants_seat(way) for way in self.order.legs)
 
     def ask(self, script: str) -> Any:
         return self.page.ask(DEEP + script)
@@ -459,16 +465,19 @@ class Renfe(Guide):
         step = path.rstrip("/").rsplit("/", 1)[-1]
         if step == "search":
             self.search()
-        elif step == "outbound":
-            self.train()
+        elif step in ("outbound", "inbound"):
+            self.train(self.way_of(step))
         elif step == "enhance-flexibility":
             self.flexibility()
         elif step == "customize-travel":
             self.customize()
 
     def search(self) -> None:
-        self.until("return !!pick('radio-departure') && !!button(/^Buscar billetes/);")
-        self.ask("press(pick('radio-departure'));")
+        if self.round_trip:
+            self.until("return !!button(/^Buscar billetes/);")
+        else:
+            self.until("return !!pick('radio-departure') && !!button(/^Buscar billetes/);")
+            self.ask("press(pick('radio-departure'));")
         self.sleep(1)
         if len(self.order.travellers) > 1:
             if not self.passengers():
@@ -548,23 +557,23 @@ class Renfe(Guide):
         if born := person.get("birth"):
             self.until(f"return put('birthdate', {json.dumps(f'{date.fromisoformat(born):%d/%m/%Y}')});")
 
-    def train(self) -> None:
-        leg = self.order.legs[self.way]
+    def train(self, way: str) -> None:
+        leg = self.order.legs[way]
         marks = [f"|{leg.service}|", f"|{leg.day.isoformat()}T{leg.leaves}|"]
         self.until(f"""return press(shown().find(e => e.tagName === 'BUTTON' && e.id.startsWith('result-') &&
             {json.dumps(marks)}.every(mark => e.id.includes(mark))));""")
-        self.fare(leg)
+        self.fare(leg, way)
         self.until("return press(pick('buttonSummaryId'));")
         self.say(f"He elegido el tren de las {leg.leaves} y la tarifa {leg.fare}.")
 
-    def fare(self, leg: Leg) -> None:
+    def fare(self, leg: Leg, way: str) -> None:
         number = self.until(f"""
             const tariffs = shown().filter(e => /^tariff-\\d+-button$/.test(e.id));
             const name = e => (e.getAttribute('aria-label') || '').replace(/^[^:]*(tarifa |: )/, '').replace(/ [\\d.,]+\\s*€$/, '');
             const hit = tariffs.find(e => name(e) === {json.dumps(leg.fare)});
             return press(hit) ? hit.id.split('-')[1] : null;""")
         self.until("return !!pick('buttonSummaryId');")
-        if any("silencio" in e["covers"] for e in self.extras):
+        if any("silencio" in e["covers"] for e in self.order.extras.get(way, [])):
             self.ask(f"press(pick('tariff-{number}-rfCardFareSwitchInputDSId'));")
 
     def by_hand(self, flexible: bool) -> list[str]:
@@ -581,11 +590,11 @@ class Renfe(Guide):
 
     def customize(self) -> None:
         self.until("return !!pick('continuar-payment');")
-        wants_seat, names = self.order.wants_seat(self.way), self.by_hand(False)
-        if wants_seat and self.order.seat and len(self.order.travellers) == 1:
+        wants_seat, names = self.wants_seat(), self.by_hand(False)
+        if wants_seat and self.order.seat and len(self.order.travellers) == 1 and not self.round_trip:
             self.seat(SEATS[self.order.seat])
         elif wants_seat:
-            names.insert(0, "los asientos" if len(self.order.travellers) > 1 else "el asiento")
+            names.insert(0, "los asientos" if len(self.order.travellers) > 1 or self.round_trip else "el asiento")
         if names:
             self.say(f"Añade en Chrome: {', '.join(names)}. Después pulsa Continuar.")
             return
@@ -654,14 +663,14 @@ class Renfe(Guide):
         self.say("Ya estás en la pasarela de pago. Escribe tu tarjeta y paga tú en Chrome.")
 
     def review(self) -> bool:
-        leg = self.order.legs[self.way]
         text = " ".join((self.ask("return words(document.body);") or "").split())
         total = total_of(text)
-        day = f"{leg.day.day} de {MONTHS[leg.day.month - 1]}"
+        moments = [f"{leg.day.day} de {MONTHS[leg.day.month - 1]} · {leg.leaves} - {leg.arrives}"
+                   for leg in self.order.legs.values()]
         forms = self.ask("return shown().filter(e => e.tagName === 'BUTTON' && e.id.startsWith('complete-')).length;")
         if problem := date_problem(text, self.order):
             self.say(f"ATENCIÓN: {problem} Revísalo antes de pagar.")
-        elif f"{day} · {leg.leaves} - {leg.arrives}" not in text:
+        elif any(moment not in text for moment in moments):
             self.say("ATENCIÓN: el tren de la página no coincide con tu plan. Revísalo antes de pagar.")
         elif problem := travellers_problem(text, self.order):
             self.say(f"ATENCIÓN: {problem} Revísalo antes de pagar.")
@@ -743,7 +752,7 @@ if (reject) reject.click();
 class Iryo(Guide):
     @property
     def leg(self) -> Leg:
-        return self.order.legs["out"]
+        return next(iter(self.order.legs.values()))
 
     def ask(self, script: str) -> Any:
         return self.page.ask(IRYO + script)

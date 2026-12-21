@@ -351,3 +351,51 @@ def test_renfe_leaves_the_seats_of_several_travellers_to_the_user():
     done, said, scripts = renfe(RenfeShop(user=("customize",)), group=PAIR, extras=[PLACE], seat="ventana",
                                 discounts=[None, None])
     assert "Añade en Chrome: los asientos" in said and "seat-card-button" not in scripts
+
+
+BACK = Leg("03070", date(2027, 2, 14), "18:00", "21:23", "Básico")
+TWO_WAYS = ["/coext/search", "/coext/search/results/outbound", "/coext/search/results/inbound",
+            "/coext/search/enhance-flexibility", "/coext/search/customize-travel", "/coext/search/review-and-pay"]
+
+
+def renfe_round(shop, text=None, **order):
+    said, clock = [], iter(range(10**6))
+    data = {"travellers": [DNI], "total_cents": 6224, "times": [], "extras": {}, "legs": {"out": LEG, "back": BACK}}
+    done = Renfe(shop, Order(**{**data, **order}), said.append, lambda seconds: None, lambda: next(clock)).run()
+    return done, " ".join(said), "\n".join(shop.scripts)
+
+
+def round_shop(text="9 de febrero · 06:27 - 09:50 14 de febrero · 18:00 - 21:23 Total Precio total 62,24€"):
+    shop = RenfeShop(text)
+    shop.paths = list(TWO_WAYS)
+    return shop
+
+
+def test_renfe_round_trip_picks_both_trains_in_one_booking():
+    shop = round_shop()
+    done, said, scripts = renfe_round(shop)
+    assert done and "|03063|" in scripts and "|03070|" in scripts and "|2027-02-14T18:00|" in scripts
+    assert "radio-departure" not in scripts and "están bien: 62,24" in said
+    assert said.count("He elegido el tren de las") == 2 and "pasarela de pago" in said
+
+
+def test_renfe_round_trip_checks_the_return_train_in_the_review():
+    shop = round_shop("9 de febrero · 06:27 - 09:50 15 de febrero · 18:00 - 21:23 Total Precio total 62,24€")
+    done, said, scripts = renfe_round(shop)
+    assert done and "14/02/2027" in said and "error-terms" not in scripts
+
+
+def test_renfe_round_trip_leaves_the_extras_to_the_user():
+    shop = round_shop()
+    done, said, scripts = renfe_round(shop, extras={"back": [PET]})
+    assert "Añade en Chrome: Mascota" in said
+
+
+def test_a_round_trip_basket_needs_both_dates(monkeypatch):
+    monkeypatch.setattr(checkout, "USER_SECONDS", 50)
+    legs = {"out": LEG, "back": BACK}
+    shop = Shop(ALL[3:], "mar 9 feb 06:40 09:45 dom 15 feb 18:00 21:00 Total 96€")
+    done, said = run(shop, legs=legs, total_cents=9600, times=["06:40", "09:45", "18:00", "21:00"])
+    assert not done and "14/02/2027" in said
+    shop = Shop(ALL[3:], "mar 9 feb 06:40 09:45 dom 14 feb 18:00 21:00 Total 96€")
+    assert run(shop, legs=legs, total_cents=9600, times=["06:40", "09:45", "18:00", "21:00"])[0]

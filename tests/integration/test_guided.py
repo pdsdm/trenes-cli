@@ -85,10 +85,11 @@ def test_renfe_is_guided_with_a_family_discount(guided):
     assert order.card == "familia-general" and guided["opened"] == []
 
 
-def test_renfe_return_trip_opens_the_link(guided):
+def test_renfe_is_guided_for_a_round_trip(guided):
     renfe_plan("--vuelta", "dom")
-    call("comprar", "feb", "--viaje", "1", input="s\nn\n")
-    assert len(guided["opened"]) == 1 and guided["orders"] == []
+    call("comprar", "feb", "--viaje", "1", input="s\nana@example.com\n600000000\ndni\n00000000T\nn\n")
+    (order,) = guided["orders"]
+    assert list(order.legs) == ["out", "back"] and guided["opened"] == []
 
 
 def test_unknown_seat_is_rejected(guided):
