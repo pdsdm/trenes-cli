@@ -129,3 +129,13 @@ def test_ouigo_is_guided_for_two_travellers(guided):
     call("comprar", "feb", "--viaje", "1", input="s\nana@example.com\n600000000\nn\n")
     (order,) = guided["orders"]
     assert [p["name"] for p in order.travellers] == ["Ana", "Luis"] and guided["opened"] == []
+
+
+def test_renfe_is_guided_for_two_travellers(guided):
+    call("personas", "añadir", "luis", "--nombre", "Luis", "--apellidos", "Tres", "--descuento", "ninguno")
+    renfe_plan("--para", "ana,luis")
+    result = call("comprar", "feb", "--viaje", "1",
+                  input="s\ndni\n00000000T\nana@example.com\n600000000\ndni\n00000001R\nn\n")
+    assert "Renfe pide el documento de Luis" in flat(result)
+    (order,) = guided["orders"]
+    assert [p["name"] for p in order.travellers] == ["Ana", "Luis"] and order.discounts == [None, None]

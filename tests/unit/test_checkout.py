@@ -150,9 +150,10 @@ class RenfeShop:
         return True
 
 
-def renfe(shop, person=DNI, total=3112, extras=(), seat=None, card=None):
+def renfe(shop, person=DNI, total=3112, extras=(), seat=None, card=None, group=None, discounts=()):
     said, clock = [], iter(range(10**6))
-    order = Order([person], total, [], {"out": list(extras)}, legs={"out": LEG}, seat=seat, card=card)
+    order = Order(group or [person], total, [], {"out": list(extras)}, legs={"out": LEG}, seat=seat, card=card,
+                  discounts=list(discounts))
     done = Renfe(shop, order, said.append, lambda seconds: None, lambda: next(clock)).run()
     return done, " ".join(said), "\n".join(shop.scripts)
 
@@ -305,3 +306,48 @@ def test_ouigo_round_trip_adds_the_extras_of_each_way():
                      extras={"out": [FLEX], "back": [{**FLEX, "code": "FXBACK"}]})
     scripts = " ".join(shop.scripts)
     assert done and "e2e_options_FLEX_toggle" in scripts and "e2e_options_FXBACK_toggle" in scripts
+
+
+PAIR = [DNI, {**LUIS, "document_type": "nie", "document": "X0000000T"}]
+
+
+def test_renfe_adds_travellers_and_fills_each_form():
+    shop = RenfeShop()
+    real = shop.ask
+    shop.ask = lambda script: 2 if "startsWith('complete-')).length" in script else real(script)
+    done, said, scripts = renfe(shop, group=PAIR, total=6224, discounts=[None, None])
+    assert scripts.count("press(button(/^(Añadir|Aumentar|Más).*(adulto|viajero)/i))") == 1
+    assert "[0]);" in scripts and "[1]);" in scripts and '"Luis"' in scripts and "X0000000T" in scripts
+    assert scripts.count("press(pick('traveller-data-submit-button'))") == 2
+    assert "0023" in scripts and "0021" in scripts
+    assert "pide los datos" not in said and "esperaba 62,24" in said
+
+
+def test_renfe_leaves_the_discounts_of_several_travellers_to_the_user():
+    shop = RenfeShop(user=("/search",))
+    shop.paths = [RENFE[0], RENFE[-1]]
+    done, said, scripts = renfe(shop, group=PAIR, discounts=["familia-general", None], card="familia-general")
+    assert "Añade en Chrome el descuento de cada viajero: Ana: familia-general, Luis: sin descuento." in said
+    assert "press(button(/^Buscar billetes/))" not in scripts and "familiaNumerosa" not in scripts
+
+
+def test_renfe_stops_at_the_traveller_without_a_document():
+    group = [DNI, {**LUIS, "document": None, "document_type": None}]
+    done, said, scripts = renfe(RenfeShop(), group=group, discounts=[None, None])
+    assert "Falta el documento de Luis" in said and "error-terms" not in scripts
+    assert scripts.count("press(pick('traveller-data-submit-button'))") == 1 and "buyerId" not in scripts
+
+
+def test_renfe_asks_for_the_travellers_when_the_page_has_no_such_button(monkeypatch):
+    shop = RenfeShop(user=("/search",))
+    shop.paths = [RENFE[0], RENFE[-1]]
+    real = shop.ask
+    shop.ask = lambda script: False if "Añadir|Aumentar" in script else real(script)
+    done, said, scripts = renfe(shop, group=PAIR, discounts=[None, None])
+    assert "Pon 2 viajeros en Chrome" in said and "press(button(/^Buscar billetes/))" not in scripts
+
+
+def test_renfe_leaves_the_seats_of_several_travellers_to_the_user():
+    done, said, scripts = renfe(RenfeShop(user=("customize",)), group=PAIR, extras=[PLACE], seat="ventana",
+                                discounts=[None, None])
+    assert "Añade en Chrome: los asientos" in said and "seat-card-button" not in scripts

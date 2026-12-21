@@ -127,6 +127,7 @@ class Order:
     legs: dict[str, Leg] = field(default_factory=dict)
     seat: str | None = None
     card: str | None = None
+    discounts: list[str | None] = field(default_factory=list)
 
     def wants_seat(self, way: str) -> bool:
         return any("asiento" in e["covers"] for e in self.extras.get(way, []))
@@ -469,10 +470,31 @@ class Renfe(Guide):
         self.until("return !!pick('radio-departure') && !!button(/^Buscar billetes/);")
         self.ask("press(pick('radio-departure'));")
         self.sleep(1)
-        if self.order.card:
+        if len(self.order.travellers) > 1:
+            if not self.passengers():
+                return
+            if any(self.order.discounts):
+                self.say("Añade en Chrome el descuento de cada viajero: "
+                         f"{self.card_list()}. Guarda y pulsa Buscar billetes. Después sigo yo.")
+                return
+        elif self.order.card:
             self.discount(self.order.card)
             return
         self.until("return press(button(/^Buscar billetes/));")
+
+    def passengers(self) -> bool:
+        try:
+            for _ in range(len(self.order.travellers) - 1):
+                self.until("return press(button(/^(Añadir|Aumentar|Más).*(adulto|viajero)/i));")
+                self.sleep(0.5)
+        except ApiChangedError:
+            self.say(f"Pon {len(self.order.travellers)} viajeros en Chrome y pulsa Buscar billetes. Después sigo yo.")
+            return False
+        return True
+
+    def card_list(self) -> str:
+        names = [person["name"] for person in self.order.travellers]
+        return ", ".join(f"{name}: {card or 'sin descuento'}" for name, card in zip(names, self.order.discounts))
 
     def discount(self, card: str) -> None:
         if card not in RENFE_FAMILY:
@@ -560,10 +582,10 @@ class Renfe(Guide):
     def customize(self) -> None:
         self.until("return !!pick('continuar-payment');")
         wants_seat, names = self.order.wants_seat(self.way), self.by_hand(False)
-        if wants_seat and self.order.seat:
+        if wants_seat and self.order.seat and len(self.order.travellers) == 1:
             self.seat(SEATS[self.order.seat])
         elif wants_seat:
-            names.insert(0, "el asiento")
+            names.insert(0, "los asientos" if len(self.order.travellers) > 1 else "el asiento")
         if names:
             self.say(f"Añade en Chrome: {', '.join(names)}. Después pulsa Continuar.")
             return
@@ -597,9 +619,10 @@ class Renfe(Guide):
         try:
             self.until("return !!pick('payment-continue-button');")
             right = self.review()
-            self.traveller()
-            self.buyer()
-            if right and self.order.travellers[0].get("document"):
+            complete = self.travellers()
+            if complete:
+                self.buyer()
+            if right and complete:
                 self.accept()
                 return True
         except ApiChangedError as error:
@@ -653,13 +676,16 @@ class Renfe(Guide):
             return True
         return False
 
-    def traveller(self) -> None:
-        person = self.order.travellers[0]
+    def travellers(self) -> bool:
+        return all(self.traveller(n, person) for n, person in enumerate(self.order.travellers))
+
+    def traveller(self, n: int, person: dict) -> bool:
         first, second = surnames(person["surname"])
         values = {"name": person["name"], "first-surname": first, "email": person["email"]}
         if second:
             values["second-surname"] = second
-        self.until("return press(shown().find(e => e.tagName === 'BUTTON' && e.id.startsWith('complete-')));")
+        self.until(f"""return press(shown().filter(
+            e => e.tagName === 'BUTTON' && e.id.startsWith('complete-'))[{n}]);""")
         self.until("return !!pick('first-surname') && !!pick('email');")
         wrong = self.ask(f"""
             const wrong = Object.entries({json.dumps(values)}).filter(([id, value]) => !put(id, value)).map(([id]) => id);
@@ -673,15 +699,15 @@ class Renfe(Guide):
         if wrong is None or wrong:
             raise ApiChangedError("No he podido rellenar todos los datos del viajero.")
         if not person.get("document"):
-            self.say("Falta el documento. Escríbelo en Chrome, pulsa Guardar y completa el comprador.")
-            return
+            self.say(f"Falta el documento de {person['name']}. Escríbelo en Chrome, pulsa Guardar y completa "
+                     "los demás viajeros y el comprador.")
+            return False
         self.until("return press(pick('traveller-data-submit-button'));")
         self.until("return !pick('traveller-data-submit-button');")
+        return True
 
     def buyer(self) -> None:
         person = self.order.travellers[0]
-        if not person.get("document"):
-            return
         self.until("return press(shown().find(e => e.tagName === 'BUTTON' && e.id === 'buyerId'));")
         self.until("return !!pick('buyer-data-email');")
         self.sleep(1)

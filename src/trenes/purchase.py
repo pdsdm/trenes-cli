@@ -141,16 +141,18 @@ def can_guide(plan: dict, trip: dict, booking: dict) -> bool:
     if booking["operator"] == "iryo":
         return (len(trains) == 1 and plan["adults"] == 1 and not trains[0].changes
                 and not any(discounts.cards_of(plan)))
-    return (booking["operator"] == "renfe" and len(trains) == 1 and plan["adults"] == 1
-            and not trains[0].changes
+    return (booking["operator"] == "renfe" and len(trains) == 1 and not trains[0].changes
             and trains[0].leaves.date() >= renfe.FIRST_NEW_SHOP_DAY)
 
 
+def renfe_cards(plan: dict) -> list[str | None]:
+    abroad = discounts.is_abroad(*planner.stations(plan))
+    return [None if card in discounts.FAMILY and abroad else card if card in discounts.FAMILY or card == "dorada"
+            else None for card in discounts.cards_of(plan)]
+
+
 def renfe_card(plan: dict) -> str | None:
-    card = discounts.cards_of(plan)[0]
-    if card in discounts.FAMILY:
-        return None if discounts.is_abroad(*planner.stations(plan)) else card
-    return card if card == "dorada" else None
+    return next((card for card in renfe_cards(plan) if card), None)
 
 
 def order(plan: dict, trip: dict, booking: dict, seat: str | None = None) -> Order:
@@ -164,7 +166,8 @@ def order(plan: dict, trip: dict, booking: dict, seat: str | None = None) -> Ord
     return Order([people[p] for p in plan["people"]], booking["total_cents"], [h for pair in hours.values() for h in pair],
                  {d: c["extras"] for d, c in choice.items()},
                  any((card := discounts.CARDS.get(c or "")) and card.ouigo for c in cards), legs, seat,
-                 renfe_card(plan) if booking["operator"] == "renfe" else None)
+                 renfe_card(plan) if booking["operator"] == "renfe" else None,
+                 renfe_cards(plan) if booking["operator"] == "renfe" else [])
 
 
 def link(plan: dict, trip: dict, booking: dict, with_names: bool = True) -> tuple[str, list[str]]:
