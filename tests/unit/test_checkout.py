@@ -158,11 +158,11 @@ def renfe(shop, person=DNI, total=3112, extras=(), seat=None, card=None, group=N
     return done, " ".join(said), "\n".join(shop.scripts)
 
 
-def test_renfe_fills_the_data_and_opens_the_payment_gateway():
+def test_renfe_fills_the_data_and_stops_before_the_payment_button():
     done, said, scripts = renfe(RenfeShop())
-    assert done and "están bien: 31,12" in said and "pasarela de pago. Escribe tu tarjeta y paga tú" in said
+    assert done and "están bien: 31,12" in said and "Pulsa «Pagar con Tarjeta» en Chrome" in said
     assert "|03063|" in scripts and "|2027-02-09T06:27|" in scripts and "00000000T" in scripts and "0021" in scripts
-    assert "error-terms" in scripts and "press(pick('payment-continue-button'))" in scripts
+    assert "error-terms" in scripts and "press(pick('payment-continue-button'))" not in scripts
     assert not re.search(r"cardNumber|cvv|cvc", scripts, re.I)
     assert "seat-card-button" not in scripts
 
@@ -384,7 +384,7 @@ def test_renfe_round_trip_picks_both_trains_in_one_booking():
     done, said, scripts = renfe_round(shop)
     assert done and "|03063|" in scripts and "|03070|" in scripts and "|2027-02-14T18:00|" in scripts
     assert "radio-departure" not in scripts and "están bien: 62,24" in said
-    assert said.count("He elegido el tren de las") == 2 and "pasarela de pago" in said
+    assert said.count("He elegido el tren de las") == 2 and "Pagar con Tarjeta" in said
 
 
 def test_renfe_round_trip_checks_the_return_train_in_the_review():

@@ -24,7 +24,6 @@ POLL_SECONDS = 0.5
 PAGE_SECONDS = 20
 USER_SECONDS = 30 * 60
 ANSWER_SECONDS = 15
-GATEWAY_SECONDS = 60
 COVERED = ("--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding",
            "--disable-background-timer-throttling")
 TOTAL = re.compile(r"\bTotal\s+(?:Precio total\s+)?(\d[\d.]*)(?:,(\d{1,2}))?\s*€")
@@ -820,13 +819,7 @@ class Renfe(Guide):
                 /^Accede$/.test((pick('Login')?.innerText || '').trim());"""):
             self.say("Elige cómo pagar y paga tú en Chrome.")
             return
-        self.until("return press(pick('payment-continue-button'));")
-        try:
-            self.wait("return !location.pathname.endsWith('/review-and-pay');", GATEWAY_SECONDS)
-        except ApiChangedError:
-            self.say("Renfe no ha abierto la pasarela de pago. Mira qué pide la página en Chrome.")
-            return
-        self.say("Ya estás en la pasarela de pago. Escribe tu tarjeta y paga tú en Chrome.")
+        self.say("Pulsa «Pagar con Tarjeta» en Chrome. Se abre la pasarela: escribe tu tarjeta y paga tú.")
 
     def review(self) -> bool:
         text = " ".join((self.ask("return words(document.body);") or "").split())
